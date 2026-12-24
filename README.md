@@ -177,7 +177,8 @@ It warns, but goes on, if a session deleted tests, deleted files that were not i
 After an interruption, start it again: it goes on with the stage that is missing, and first checks
 what the last session did. A failure stays until you remove the problem or commit on top, which
 means that you have seen it. For this, the loop keeps a small file in the Git directory until it
-accepts a session. It never throws away uncommitted work. If tracked files have changes, it lists
+accepts a session. If the loop was killed, start it once before you commit: it cannot tell your
+commits from those of the session yet. It never throws away uncommitted work. If tracked files have changes, it lists
 them and stops.
 
 **What it does not protect you from:** the allowed commands are not a sandbox, because `make` or

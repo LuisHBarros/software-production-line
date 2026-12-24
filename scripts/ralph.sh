@@ -23,6 +23,7 @@ lock=       # the file descriptor of the lock
 detached=   # set while the loop is on the test commit of a fix
 session=()  # what is known about a session that is not accepted yet, like "task=T01"
 state=      # the file with the same, for the next run
+ending=     # set at the end of the loop
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 
@@ -100,7 +101,8 @@ run_session() { # <task> <stage>
   text=$(session_text "$1" "$2")
   count=${GIT_CONFIG_COUNT:-0}
 
-  session=("task=$1" "stage=$2" "before=$(git rev-parse HEAD)" "settings=$(git_settings)")
+  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2")
+  session+=("before=$(git rev-parse HEAD)" "settings=$(git_settings)")
   session+=("${commits[@]/#/earlier=}")
   list ls-files -z --others --exclude-standard
   session+=("${files[@]/#/untracked=}")
@@ -129,12 +131,15 @@ check_session() {
   task=$(recorded task)
   stage=$(recorded stage)
   before=$(recorded before)
-  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$branch" ]] || fail "the branch changed"
+  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$(recorded branch)" ]] ||
+    fail "the branch changed"
   git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
-  [[ -z $(recorded settings) ]] || check_surroundings
+  look_around
+  [[ -z $problem ]] || fail "$problem"
+  require_no_changes
 
   mapfile -t commits < <(recorded earlier)
-  new=$(git rev-list --reverse "$before..HEAD")
+  new=$(git rev-list --reverse "$before..$(ended)")
   for commit in $new; do
     check_commit "$commit" "$task" "$stage"
     warn_about "$commit" "$task"
@@ -142,38 +147,43 @@ check_session() {
   done
 }
 
-# What a session can change without a commit.
-check_surroundings() {
-  local file untracked missing=() rest=()
-  [[ $(git_settings) == "$(recorded settings)" ]] ||
-    fail "the Git configuration or a hook changed"
+# What a session can change without a commit. Sets problem, or forgets how it was before: what
+# changes from then on is not the work of the session.
+look_around() {
+  local entry before untracked missing=() rest=()
+  problem=
+  before=$(recorded settings)
+  [[ -n $before ]] || return 0
+  if [[ $(git_settings) != "$before" ]]; then
+    problem="the Git configuration or a hook changed"
+    return
+  fi
   # Also if Git ignores it, because the next run would read it.
   list_recorded missing
-  for file in "${files[@]}"; do
-    [[ ! -e $file ]] || fail "changed protected files: $file"
+  for entry in "${files[@]}"; do
+    [[ ! -e $entry ]] || { problem="changed protected files: $entry"; return; }
   done
   list_recorded hidden
   rest=("${files[@]}")
   list_hidden
   except "${rest[@]}"
-  ((${#files[@]} == 0)) || fail "changes hidden from Git: $(joined "${files[@]}")"
-  require_no_changes
+  ((${#files[@]} == 0)) || { problem="changes hidden from Git: $(joined "${files[@]}")"; return; }
   list_recorded untracked
   untracked=("${files[@]}")
   list ls-files -z --others --exclude-standard
   except "${untracked[@]}"
-  ((${#files[@]} == 0)) || fail "new files that are not committed: $(joined "${files[@]}")"
+  ((${#files[@]} == 0)) ||
+    { problem="new files that are not committed: $(joined "${files[@]}")"; return; }
 
-  for file in "${untracked[@]}"; do
-    [[ -e $file || -L $file ]] || missing+=("$file")
+  for entry in "${untracked[@]}"; do
+    [[ -e $entry || -L $entry ]] || missing+=("$entry")
   done
   ((${#missing[@]} == 0)) ||
     warn "the session deleted files that were not in Git: $(joined "${missing[@]}")"
 
-  # All of it was right. What changes from now on is not the work of the session.
   rest=()
-  for file in "${session[@]}"; do
-    [[ $file == @(settings|untracked|hidden|missing)=* ]] || rest+=("$file")
+  for entry in "${session[@]}"; do
+    [[ $entry == @(settings|untracked|hidden|missing)=* ]] || rest+=("$entry")
   done
   session=("${rest[@]}")
   save_session || fail "cannot write $state"
@@ -295,24 +305,95 @@ back_to_branch() {
 # A session that the loop did not accept, because it failed or the loop was killed. It is
 # judged again by what the loop wrote down, until a person commits on top.
 check_last_session() {
-  local head ended
-  if [[ ! -s $state ]]; then check_last_task; return; fi
-  mapfile -d '' -t session <"$state"
-  head=$(git rev-parse HEAD)
-  ended=$(recorded ended)
-  ended=${ended:-$head} # after a kill, nobody knows
-  step="$(recorded task) $(recorded stage)"
-  if [[ $ended == "$head" ]]; then
-    check_session
-    if [[ $step == FIX-* ]] && is_ticked "${step% *}"; then check_fix "${step% *}"; fi
-  elif ! git merge-base --is-ancestor "$ended" HEAD; then
-    # A person took its commits away or changed them. What it did outside them may be left.
-    session=("${session[@]/#before=*/before=$head}")
-    check_session
+  local id stage before after
+  if ! find_session; then check_last_task; return; fi
+  id=$(recorded task)
+  stage=$(recorded stage)
+  step="$id $stage"
+  after=$(recorded ended)
+  if [[ -n $after ]] && ! git merge-base --is-ancestor "$after" HEAD; then
+    # A person took commits of the session away or changed them.
+    before=$(before_the_rest)
+    replace_recorded before "$before"
+    replace_recorded ended "$(git rev-parse HEAD)"
+  elif [[ -n $after ]] && person_committed_since "$after"; then
+    accept_session
+    step="before the first session"
+    check_last_task
+    return
+  fi
+
+  check_session
+  if [[ $(recorded before) != "$(ended)" ]]; then
+    if [[ $stage == 2-test ]]; then
+      require_a_test
+      # With the trailer of this stage, main runs the checks.
+      if [[ $(trailer_of "${commits[-1]}") != "$id test" ]] && checks_pass; then
+        fail "the checks pass without the implementation"
+      fi
+    elif [[ $id == FIX-* ]] && is_ticked "$id"; then
+      check_fix "$id"
+    fi
   fi
   accept_session
   step="before the first session"
-  if [[ $ended != "$head" ]]; then check_last_task; fi
+}
+
+# Reads the state of this branch, or of another one if the session changed the branch. False if
+# there is none.
+find_session() {
+  local own=$state head before after
+  head=$(git rev-parse HEAD)
+  for state in "$own" "${own%.*}".*; do
+    [[ -s $state && $state != *.new ]] || continue
+    mapfile -d '' -t session <"$state"
+    [[ $state != "$own" ]] || return 0
+    before=$(recorded before)
+    after=$(recorded ended)
+    if [[ $(recorded feature) == "$feature" && $before != "$head" && ${after:-$head} == "$head" ]] &&
+      git merge-base --is-ancestor "$before" HEAD; then
+      return 0
+    fi
+  done
+  session=()
+  state=$own
+  return 1
+}
+
+# Commits of another feature on top are the work of its sessions.
+person_committed_since() { # <commit>
+  local commit commits trailer
+  commits=$(git rev-list "$1..HEAD")
+  for commit in $commits; do
+    trailer=$(git show -s --format='%(trailers:key=Production-Line,valueonly)' "$commit")
+    [[ -n $trailer && -z $(trailer_of "$commit") ]] || return 0
+  done
+  return 1
+}
+
+# The commit before the first one that still has the changes of a commit of the session, for
+# example after a rebase. HEAD if there is none, or if a person committed something on top.
+before_the_rest() {
+  local before after id commit last='' first=''
+  local -A changes=()
+  before=$(recorded before)
+  after=$(recorded ended)
+  while read -r id _; do changes[$id]=1; done <<<"$(patches "$before..$after")"
+  while read -r id commit; do
+    [[ -n $commit && -n ${changes[$id]-} ]] || continue
+    last=${last:-$commit}
+    first=$commit
+  done <<<"$(patches HEAD --not "$before" "${bases[@]}")"
+  if [[ -n $first && $last == "$(git rev-parse HEAD)" ]]; then
+    git rev-parse "$first^"
+  else
+    git rev-parse HEAD
+  fi
+}
+
+# An ID of the changes of each commit, and the commit. The newest first.
+patches() { # <revisions>
+  git rev-list "$@" | git diff-tree --stdin -r -p --root | git patch-id --stable
 }
 
 # The same without the state file, by the trailers. If a person committed something after the
@@ -405,6 +486,20 @@ save_session() { printf '%s\0' "${session[@]}" >"$state.new" && mv -f "$state.ne
 accept_session() {
   session=()
   rm -f "$state"
+  state=$(state_file)
+}
+
+replace_recorded() { # <key> <value>
+  local entry rest=()
+  for entry in "${session[@]}"; do [[ $entry == "$1="* ]] || rest+=("$entry"); done
+  session=("${rest[@]}" "$1=$2")
+}
+
+# The last commit of the session.
+ended() {
+  local commit
+  commit=$(recorded ended)
+  if [[ -n $commit ]]; then echo "$commit"; else git rev-parse HEAD; fi
 }
 
 list_recorded() { # <key>: puts its values in files
@@ -618,8 +713,10 @@ with_links() { # <file>
 # --- Git. The functions list… put paths in the array files, whatever their names are.
 
 list() { # <Git command that prints paths with -z>
-  mapfile -d '' -t files < <(git "$@")
-  wait "$!" || fail "git $1 failed"
+  # The mark says that Git succeeded. Bash sometimes does not find the process to wait for it.
+  mapfile -d '' -t files < <(git "$@" && printf 'complete\0')
+  ((${#files[@]})) && [[ ${files[-1]} == complete ]] || fail "git $1 failed"
+  unset 'files[-1]'
 }
 
 # Tracked files that are not as in the last commit.
@@ -740,13 +837,14 @@ end() { # <exit code> <result>
   exit "$1"
 }
 
-# For the next run, with the last commit that belongs to the session.
+# For the next run, with the last commit of the session. What the session left is looked at now,
+# because later nobody can tell it from the work of a person.
 keep_failure() {
-  local entry rest=() last
-  last=$(git rev-parse -q --verify "refs/heads/$branch") || last=
-  for entry in "${session[@]}"; do [[ $entry == ended=* ]] || rest+=("$entry"); done
-  session=("${rest[@]}" "ended=$last")
-  save_session
+  local problem
+  [[ -z $ending ]] || return 0
+  ending=1
+  [[ -n $(recorded ended) ]] || replace_recorded ended "$(git rev-parse HEAD)"
+  save_session && look_around
 }
 
 fail() { end 1 "FAILED $step: $1"; } # <reason>

@@ -437,3 +437,33 @@ These need a person or real sessions, which count towards your limits.
 
   Regression test:
   The four cases of R-001 and the kill, each with a second run, in `tests/loop_resume_test.sh`.
+
+- [x] FIX-002 — Close the other ways to lose a failure
+
+  Finding: R-001
+  Severity: P1
+  Risk: High
+  Complexity: Medium
+  Affected files: scripts/ralph.sh, tests/loop_resume_test.sh
+  May change: none
+
+  Root cause:
+  An independent verification of FIX-001 found that the next run does not repeat the checks after
+  stage 2, looks for the state only by the name of the branch, and takes a rebase, a new message or
+  the commits of another feature for a decision of a person. After a session that failed, it also
+  takes later changes of a person for the work of the session.
+
+  Expected behavior:
+  In all these cases the next run ends with the same failure. After a session that failed or took
+  too long and left nothing behind, a person can change files and the Git configuration.
+
+  Proposed correction:
+  Compare commits by their changes, not only by their IDs. Keep the feature and the branch in the
+  state. Look at what a session left as soon as it ends, also if it failed.
+
+  Acceptance criteria:
+  - The verification finds no `DONE` after a `FAILED` that nobody decided on or repaired, except
+    for the limits that `VERIFICATION.md` names.
+
+  Regression test:
+  A second run for each of these cases, in `tests/loop_resume_test.sh`.
