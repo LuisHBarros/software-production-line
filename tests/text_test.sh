@@ -185,6 +185,13 @@ test_stages_use_the_skills_for_reviews() {
   none missing_skills 4-review code-review
   none missing_skills 7-verification fix-verification
 }
+test_stages_use_the_skill_for_learning() {
+  none missing_skills 8-learn engineering-learn
+  local used
+  used=$(links "$root/prompts/9-apply-learnings.md")
+  grep -qxF ../skills/engineering-learn/references/apply.md <<<"$used" ||
+    fail "stage 9 uses references/apply.md"
+}
 test_the_plugin_has_a_manifest() {
   local manifest=$root/.claude-plugin/plugin.json
   [[ -f $manifest ]] || fail "$manifest exists"
