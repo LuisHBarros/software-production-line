@@ -119,7 +119,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - Once, by hand: `codex sandbox` with the same settings commits in both. This starts no
     session.
 
-- [ ] T07 — Refuse to start without approval or on the wrong branch
+- [x] T07 — Refuse to start without approval or on the wrong branch
 
   Requirements: AC-04, AC-08, AC-13, AC-14
   Depends on: T04, T05

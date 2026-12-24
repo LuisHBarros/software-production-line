@@ -18,13 +18,18 @@ main() {
   local id
   read_arguments "$@"
   exec 2>&1
-  [[ -f $feature/PLAN.md && -f $tasks ]] || fail "$feature needs PLAN.md and TASKS.md"
-  [[ $(git branch --show-current) != master ]] || fail "create a feature branch first"
+
+  require_branch
+  require_approved_artifacts
+  read_settings
+  require_feature_branch
   require_no_changes
+  require_current_sources
 
   for ((n = 0; n < max; n++)); do
     id=$(next_task)
     [[ -n $id ]] || { echo "ralph: no open tasks"; exit 0; }
+    require_ready "$id"
     run_task "$id"
   done
   echo "ralph: stopped after $max tasks"
@@ -55,10 +60,82 @@ run_session() { # <task> <stage>
   [[ $(git rev-parse HEAD) != "$before" ]] || fail "nothing was committed"
 }
 
+# --- What the loop needs to start
+
+require_branch() {
+  local name
+  branch=$(git symbolic-ref -q --short HEAD) && return
+  name=$(git for-each-ref --format='%(refname:short)' --contains HEAD refs/heads | paste -sd'|' -)
+  fail "HEAD is detached. To go back: git switch ${name:-<branch>}"
+}
+
+require_approved_artifacts() {
+  local home
+  home=$(project_dir 2>&1) || fail "$home"
+  project=$home/PROJECT.md
+  require_committed "$project"
+  require_committed "$feature/PLAN.md"
+  require_committed "$tasks"
+  "$here/artifacts.sh" "$feature" || fail "the artifacts are not valid"
+  [[ $(setting_in "$project" Status) == APPROVED ]] || fail "$project is not APPROVED"
+  [[ $(setting_in "$feature/PLAN.md" Status) == APPROVED ]] ||
+    fail "$feature/PLAN.md is not APPROVED"
+}
+
+require_committed() { # <file>
+  git cat-file -e "HEAD:$1" 2>/dev/null || fail "$1 is not committed"
+}
+
+# All at once, so that no session can change what the loop goes by.
+read_settings() {
+  local base ref
+  base=$(setting "Base branch")
+  bases=()
+  for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
+    ! git rev-parse -q --verify "$ref^{commit}" >/dev/null || bases+=("$ref")
+  done
+  ((${#bases[@]})) || fail "there is no base branch $base, here or in origin"
+}
+
+require_feature_branch() {
+  local pattern patterns
+  [[ $branch != "$(setting "Base branch")" ]] || fail "$branch is the base branch"
+  mapfile -t patterns < <(items "$(optional_setting "Protected branches" "")")
+  for pattern in "${patterns[@]}"; do
+    # shellcheck disable=SC2053 # it is a pattern
+    [[ $branch != $pattern ]] || fail "$branch is a protected branch"
+  done
+}
+
 require_no_changes() {
   list_changes
   ((${#files[@]} == 0)) || fail "uncommitted changes: $(joined "${files[@]}")"
 }
+
+require_current_sources() {
+  local commit sources
+  commit=$(setting "Discovered at")
+  # Not a branch, which would always be up to date.
+  [[ $commit =~ ^[0-9a-f]{7,64}$ ]] || fail "unknown commit in Discovered at: $commit"
+  git cat-file -e "$commit^{commit}" || fail "unknown commit in Discovered at: $commit"
+  mapfile -t sources < <(items "$(setting Sources)")
+  list diff --name-only --no-renames -z "$commit" HEAD -- "${sources[@]}"
+  ((${#files[@]} == 0)) ||
+    fail "changed since PROJECT.md was written: $(joined "${files[@]}")"
+}
+
+require_ready() { # <task>
+  local other finding review=$feature/REVIEW.md
+  for other in $(task_field "$1" "Depends on" <"$tasks" | ids '(T|FIX-)[0-9]+'); do
+    is_ticked "$other" || fail "$1 depends on $other, which is open"
+  done
+  [[ $1 == FIX-* ]] || return 0
+  require_committed "$review"
+  for finding in $(task_field "$1" Finding <"$tasks" | ids 'R-[0-9]+'); do
+    [[ $(decision "$finding" <"$review") == APPROVED ]] || fail "$finding is not APPROVED"
+  done
+}
+
 # --- Arguments, tasks and the text of a session
 
 read_arguments() {

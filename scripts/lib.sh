@@ -56,3 +56,34 @@ setting_in() {
       exit
     }' <"$1"
 }
+
+# task_field <task> <field>: its value in the TASKS.md on stdin, on the line of the field or on
+# the next one that is not empty. The same rules as in artifacts.sh.
+task_field() {
+  id=$1 name=$2 awk '
+    function trim(text) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", text); return text }
+    /^- \[[ x]\] (T|FIX-)[0-9]+ / {
+      inside = index(substr($0, 7), ENVIRON["id"] " ") == 1
+      found = 0
+      next
+    }
+    /^#/ { found = 0; next }
+    { line = trim($0) }
+    !inside || line == "" { next }
+    line ~ /^[A-Z][A-Za-z ]*:/ {
+      found = index(line, ENVIRON["name"] ":") == 1
+      line = trim(substr(line, index(line, ":") + 1))
+    }
+    found && line != "" { print line; found = 0 }'
+}
+
+# decision <finding>: its Decision in the REVIEW.md on stdin.
+decision() {
+  id=$1 awk '
+    /^##? / { inside = 0 }
+    /^###? R-[0-9]+/ { sub(/[^A-Z0-9-].*/, "", $2); inside = $2 == ENVIRON["id"] }
+    inside && /^- Decision:/ { sub(/^- Decision:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print }'
+}
+
+# ids <pattern>: the words on stdin that match it, one per line.
+ids() { tr -cs 'A-Za-z0-9-' '\n' | { grep -xE "$1" || true; }; }
