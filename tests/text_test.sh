@@ -231,12 +231,28 @@ incomplete_examples() {
   missing_fields "$templates/LEARNINGS.md" "$examples/engineering-learning.md"
 }
 
+# The stages that write tasks say who approves the exceptions, in a paragraph or list item that
+# names the field.
+exceptions_without_approval() {
+  local file items
+  for file in prompts/1-plan.md prompts/5-fix-planning.md; do
+    items=$(awk '/^$/ || /^ *([-|#]|[0-9]+\.)/ { print "" } { printf "%s ", $0 }' "$root/$file" |
+      grep -F '`Red exceptions`' || true)
+    [[ $items == *"the person"* || $items == *"The person"* ]] ||
+      echo "$file: does not say that the person approves: Red exceptions"
+  done
+}
+
 wrong_formats() {
   has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
   has templates/PLAN.md '- Status: PROPOSED'
   has prompts/1-plan.md '`- Status: PROPOSED`'
   [[ $(grep -c '^  May change: <paths, or none>$' "$root/templates/TASKS.md") == 2 ]] ||
     echo "templates/TASKS.md: not every task has: May change"
+  [[ $(grep -c '^  Red exceptions: <.*>$' "$root/templates/TASKS.md") == 2 ]] ||
+    echo "templates/TASKS.md: not every task has: Red exceptions"
+  has examples/task.md '  Red exceptions:'
+  has examples/fix-task.md '  Red exceptions:'
   has prompts/1-plan.md '`May change`'
   has prompts/5-fix-planning.md '`May change`'
   has templates/TASKS.md 'none — <reason>'
@@ -326,6 +342,7 @@ test_the_plugin_has_a_manifest() {
 }
 test_nothing_gives_an_approval() { none approvals; }
 test_formats_match_the_templates() { none wrong_formats; }
+test_the_person_approves_the_red_exceptions() { none exceptions_without_approval; }
 test_the_rules_have_no_literal_parent_path() {
   if grep -nF '../' "$root/production-line.md"; then fail "no ../ in production-line.md"; fi
 }
