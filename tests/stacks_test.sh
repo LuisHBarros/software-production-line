@@ -55,14 +55,16 @@ expect_stages() { # <task and stage>…
 }
 
 completes() { # <stack>
-  local commits i
+  local commits i id
   stack "$1"
   run_loop
   expect_code 0
   [[ ${out##*$'\n'} == "ralph: DONE: no open tasks" ]] || fail "DONE in the last line"
   expect_stages "T01 test" "T01 build" "FIX-001 test" "FIX-001 fix"
   [[ -z $(git status --porcelain) ]] || fail "a clean tree"
-  grep -q $'failed\t' ".git/production-line-red/${feature##*/}-T01" || fail "the evidence of T01"
+  for id in T01 FIX-001; do
+    grep -q $'^failed\t' ".git/production-line-red/${feature##*/}-$id" || fail "the evidence of $id"
+  done
 
   mapfile -t commits < <(git rev-list --reverse main..)
   for i in "${!commits[@]}"; do

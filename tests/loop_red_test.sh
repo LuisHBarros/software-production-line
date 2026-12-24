@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# The red of a task: stage 3 starts only if the new tests ran and failed. red_test.sh has every
-# rule of the verdict. These tests are about what the loop compares, and what it does then.
+# The red of a task: stage 3 starts, and a fix is accepted, only if the new tests ran and failed.
+# red_test.sh has every rule of the verdict. These tests are about what the loop compares, and
+# what it does then.
 # shellcheck disable=SC2016 # code for the stubs, expanded there
 # shellcheck source=helpers.sh
 . "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
 # A session that also writes tests/extra, which passes from the start.
 extra_test='write_test; echo good | tee tests/extra >src/extra; commit test'
+judged=T01 # the task whose red the test is about
 
 # A project with an earlier test that passes.
 red_project() { # [<task or field>…]
@@ -16,8 +18,18 @@ red_project() { # [<task or field>…]
   save
 }
 
-# in_red <code>: runs before the report of each commit that has the test of T01 and no build.
-in_red() { on report "[[ ! -e tests/T01 || -e src/T01 ]] || { $1; }"; }
+# The same for FIX-001. src/extra is there without its test, so that a session can add a test
+# that passes and change nothing but tests.
+fix_project() { # [<task or field>…]
+  red_project "${@:-FIX-001}"
+  echo good >src/extra
+  save
+  judged=FIX-001
+}
+
+# in_red <code>: runs before the report of each commit that has the test of the task, but not
+# its build or fix.
+in_red() { on report "[[ ! -e tests/$judged || -e src/$judged ]] || { $1; }"; }
 
 # red_run <number> "<result> <ID>"…: the whole report of this run on the test commit.
 red_run() {
@@ -66,6 +78,34 @@ expect_rejected() { # <text>…
 }
 
 expect_branch() { [[ $(git branch --show-current) == feature/x ]] || fail "the branch feature/x"; }
+
+expect_fix_accepted() { # <text in the evidence>…
+  expect_done
+  expect_sessions "FIX-001 fix"
+  expect_evidence FIX-001 $'failed\ttests/FIX-001' "$@"
+  expect_out "production-line-red/f-FIX-001"
+  expect_clean
+  expect_branch
+}
+
+# The loop did not go on after the fix, and is back on its branch.
+expect_fix_failed() { # <reason>
+  expect_failed "FIX-001 6-fix-execution" "$1"
+  expect_sessions "FIX-001 fix"
+  expect_clean
+  expect_branch
+}
+
+# The last line and the evidence have these texts.
+expect_fix_rejected() { # <text>…
+  local text
+  expect_fix_failed "red is not valid: "
+  for text in "$@"; do
+    [[ $(last_line) == *"$text"* ]] || fail "the reason in the last line: $text"
+  done
+  expect_evidence FIX-001 "$@"
+  expect_out "production-line-red/f-FIX-001"
+}
 
 # --- The verdict
 
@@ -404,6 +444,198 @@ test_goes_back_to_the_branch_after_a_signal() {
   ralph "$feature"
   expect_accepted
   expect_branch
+}
+
+# --- The regression test of a fix
+
+extra_fix='write_test; cp src/extra tests/extra; commit test; implement; tick; commit fix'
+
+test_accepts_a_regression_test_that_fails() {
+  local before
+  fix_project
+  before=$(git rev-parse --short HEAD)
+  on fix 'write_test; echo new >"tests/old one"; commit test
+    implement; cp "tests/old one" "src/old one"; tick; commit fix'
+  ralph "$feature"
+  expect_fix_accepted "$before" "$(git rev-parse --short HEAD~1)" \
+    $'passed\ttests/old one' $'failed\ttests/old one'
+}
+
+test_judges_a_fix_between_other_tasks() {
+  fix_project T01 FIX-001 T02
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build,FIX-001 fix,T02 test,T02 build"
+  expect_evidence FIX-001 $'passed\ttests/T01' $'failed\ttests/FIX-001'
+  expect_evidence T02 $'passed\ttests/FIX-001' $'failed\ttests/T02'
+}
+
+test_rejects_a_fix_with_a_new_test_that_passes() {
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+}
+
+test_rejects_a_fix_if_only_something_else_fails() {
+  fix_project
+  on fix 'useless_test; commit test; echo fixed >src/fixed; tick; commit fix'
+  on check '[[ ! -s tests/.keep || -e src/fixed ]] || { echo "lint: tests/.keep"; exit 1; }'
+  ralph "$feature"
+  expect_fix_rejected
+}
+
+test_rejects_a_fix_with_a_test_that_could_not_run() {
+  fix_project
+  red_has "passed always passes" "passed tests/old one" "failed tests/FIX-001" \
+    "error tests/bad file"
+  ralph "$feature"
+  expect_fix_rejected "tests/bad file"
+}
+
+test_rejects_a_fix_with_a_new_test_that_is_skipped() {
+  fix_project
+  red_has "passed always passes" "passed tests/old one" "failed tests/FIX-001" \
+    "skipped tests/slow"
+  ralph "$feature"
+  expect_fix_rejected "tests/slow"
+}
+
+# Each run would be a valid red by itself.
+test_rejects_a_fix_with_a_flaky_test() {
+  fix_project
+  red_run 1 "failed tests/FIX-001" "failed tests/old one" "passed always passes"
+  red_run 2 "failed tests/FIX-001" "passed tests/old one" "passed always passes"
+  ralph "$feature"
+  expect_fix_rejected "tests/old one"
+}
+
+# The comparison starts before the first commit of the task, and ends at the last test commit.
+test_judges_all_test_commits_of_a_fix() {
+  fix_project
+  on fix 'cp src/extra tests/extra; commit test; write_test; commit test
+    implement; tick; commit fix'
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+}
+
+test_accepts_the_exceptions_of_a_fix() {
+  fix_project FIX-001 $'Red exceptions:\n  - tests/extra'
+  on fix "$extra_fix"
+  ralph "$feature"
+  expect_fix_accepted $'passed\ttests/extra'
+}
+
+# Only the first of these two has a regression test.
+test_does_not_judge_a_fix_that_needs_no_test() {
+  fix_project FIX-001 FIX-002 "Regression test: none — only the text of a message changes"
+  on fix 'if [[ $id == FIX-001 ]]; then write_test; commit test; implement
+    else cp src/extra tests/extra; fi; tick; commit fix'
+  ralph "$feature"
+  expect_done
+  expect_sessions "FIX-001 fix,FIX-002 fix"
+  expect_evidence FIX-001 $'failed\ttests/FIX-001'
+  [[ ! -e $(evidence_file FIX-002) ]] || fail "no evidence for FIX-002"
+  expect_no_out "production-line-red/f-FIX-002"
+}
+
+# The check does not notice what T01 broke.
+test_rejects_a_fix_if_a_test_fails_before_it() {
+  fix_project T01 FIX-001
+  on report '[[ ! -e src/T01 ]] ||
+    { printf "failed\tbroken\ncomplete\n" >"$PL_TEST_REPORT"; exit; }'
+  ralph "$feature"
+  expect_code 1
+  expect_last_line "ralph: FAILED "
+  [[ $(last_line) == *"before the change"*broken* ]] || fail "the test in the last line"
+  expect_branch
+}
+
+test_goes_back_to_the_branch_after_an_invalid_report_of_a_fix() {
+  fix_project
+  in_red 'exit'
+  ralph "$feature"
+  expect_fix_failed "the test report is not valid: "
+}
+
+test_goes_back_to_the_branch_after_a_slow_report_of_a_fix() {
+  fix_project
+  set_to "Check timeout: 2s"
+  save
+  in_red 'sleep 30'
+  ralph "$feature"
+  expect_fix_failed "the test report took longer than 2s"
+}
+
+test_goes_back_to_the_branch_after_a_signal_in_a_fix() {
+  fix_project
+  in_red 'kill -TERM "$(<"$STUB/pid")"; sleep 5'
+  ralph "$feature"
+  expect_fix_failed "interrupted"
+  [[ $(git log -1 --format=%s) == "fix: FIX-001" ]] || fail "the commits of the session"
+
+  on report ''
+  ralph "$feature"
+  expect_fix_accepted
+}
+
+# No trap runs, so a person has to go back to the branch.
+test_judges_a_fix_after_a_kill_during_the_verdict() {
+  fix_project
+  on fix "$extra_fix"
+  in_red 'touch "$STUB/reached"; kill_loop'
+  ralph "$feature"
+  expect_code 137
+  [[ -e $STUB/reached ]] || fail "a report of the test commit"
+  git switch -q feature/x
+  on report ''
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+}
+
+test_judges_a_fix_after_a_kill_before_the_verdict() {
+  fix_project
+  on fix "$extra_fix; kill_loop"
+  ralph "$feature"
+  expect_code 137
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+}
+
+# The second session only commits the fix.
+test_judges_the_regression_test_of_an_earlier_session() {
+  local before
+  fix_project
+  before=$(git rev-parse --short HEAD)
+  on fix 'write_test; cp src/extra tests/extra; commit test; kill_loop'
+  ralph "$feature"
+  expect_code 137
+  : >"$STUB/sessions"
+  on fix 'implement; tick; commit fix'
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  expect_evidence FIX-001 "$before" "$(git rev-parse --short HEAD~1)"
+}
+
+test_a_rejected_fix_stays() {
+  local first
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  first=$(last_line)
+
+  # The verdict comes from the commits, and replaces what is in the file.
+  echo "red is valid" >"$(evidence_file FIX-001)"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  [[ $(last_line) == "$first" ]] || fail "the same last line as before: $first"
+  ! grep -q "red is valid" "$(evidence_file FIX-001)" || fail "new evidence"
+
+  rm .git/production-line.*
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  [[ $(last_line) == "$first" ]] || fail "the same last line without the state file: $first"
 }
 
 run_tests
