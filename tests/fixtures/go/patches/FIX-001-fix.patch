@@ -1,0 +1,14 @@
+diff --git a/bill.go b/bill.go
+index 5179f6c..6443754 100644
+--- a/bill.go
++++ b/bill.go
+@@ -6,6 +6,9 @@ func Split(total, people int) []int {
+ 	parts := make([]int, people)
+ 	for i := range parts {
+ 		parts[i] = total / people
++		if i < total%people {
++			parts[i]++
++		}
+ 	}
+ 	return parts
+ }

@@ -1,0 +1,32 @@
+diff --git a/bill.go b/bill.go
+index 4996514..de5ec5c 100644
+--- a/bill.go
++++ b/bill.go
+@@ -9,3 +9,8 @@ func Split(total, people int) []int {
+ 	}
+ 	return parts
+ }
++
++// AddTip adds a tip in percent to a total. Half a cent or more is rounded up.
++func AddTip(total, percent int) int {
++	return 0
++}
+diff --git a/bill_test.go b/bill_test.go
+index 5eb631e..26ad6e2 100644
+--- a/bill_test.go
++++ b/bill_test.go
+@@ -10,3 +10,14 @@ func TestSplitEvenly(t *testing.T) {
+ 		t.Errorf("Split(900, 3) = %v, want %v", got, want)
+ 	}
+ }
++
++func TestAddTip(t *testing.T) {
++	for _, tt := range []struct{ total, percent, want int }{
++		{1000, 10, 1100},
++		{1010, 15, 1162}, // the tip is 151.5
++	} {
++		if got := AddTip(tt.total, tt.percent); got != tt.want {
++			t.Errorf("AddTip(%d, %d) = %d, want %d", tt.total, tt.percent, got, tt.want)
++		}
++	}
++}
