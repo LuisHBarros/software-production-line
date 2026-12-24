@@ -25,6 +25,7 @@ main() {
   require_feature_branch
   require_no_changes
   require_current_sources
+  checks_pass || fail "the checks fail"
 
   for ((n = 0; n < max; n++)); do
     id=$(next_task)
@@ -39,12 +40,13 @@ main() {
 run_task() { # <task>
   if [[ $1 == T* ]]; then
     run_session "$1" 2-test
+    if checks_pass; then fail "the checks pass without the implementation"; fi
     run_session "$1" 3-build
   else
     run_session "$1" 6-fix-execution
   fi
   is_ticked "$1" || fail "not marked as completed"
-  "$here/check.sh" || fail "the checks fail"
+  checks_pass || fail "the checks fail"
 }
 
 # A session, and then everything that it must not have done. What it committed is added to
@@ -81,6 +83,15 @@ run_session() { # <task> <stage>
   for commit in $new; do
     ! git rev-parse -q --verify "$commit^2" >/dev/null || fail "a merge was committed"
   done
+}
+
+# False if the checks fail.
+checks_pass() {
+  local passed=1
+  "$here/check.sh" </dev/null || passed=
+  list_changes
+  ((${#files[@]} == 0)) || fail "the checks change tracked files: $(joined "${files[@]}")"
+  [[ -n $passed ]]
 }
 
 # --- What the loop needs to start

@@ -148,7 +148,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - A stub that does each of these things, and one that pushes to a local bare repository.
 
-- [ ] T09 — Require passing checks, then failing, then passing
+- [x] T09 — Require passing checks, then failing, then passing
 
   Requirements: AC-09, AC-10
   Depends on: T08
