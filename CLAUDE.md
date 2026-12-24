@@ -48,12 +48,16 @@ language, a tool or an agent.
   of the other project.
 - **Files and commits carry the state between sessions.** The trailer
   `Production-Line: <feature>/<task> <test|build|fix>` lets the loop continue after an interruption.
+  A session that the loop has not accepted is also described in `production-line.<hash>` in the Git
+  directory, so that the next run finds the same failure.
 - **The loop verifies with Git and exit codes**, never by what a session says.
 - **Only a person decides.** No prompt or script may set `APPROVED`, `REJECTED` or `DEFERRED`, or
   go past a point where a stage stops for approval.
 - **The prompts use the templates, never the examples.** Where they differ, the template is
   right.
-- `How to use it/` is a guide for people. Do not read it for a task unless the task changes it.
+- `How to use it/` is a guide for people. `.claude/settings.json` stops Claude Code from reading or
+  changing it. If a change needs an update there, tell the user the exact text. Do not work around
+  the rule.
 
 ## Change these together
 
