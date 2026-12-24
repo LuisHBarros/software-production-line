@@ -3,7 +3,8 @@
 - Base: <ref and full SHA>
 - Merge base: <full SHA>
 - Reviewed commit: <full SHA>
-- Scope and limitations: <what was reviewed or excluded>
+- Scope and limitations: <what was reviewed or excluded; changed gate paths, and tests
+  removed, skipped or weakened, or none>
 
 ## Acceptance criteria
 

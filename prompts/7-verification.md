@@ -18,15 +18,7 @@ Verify as an independent engineer that the approved findings are really resolved
 
 ## Procedure
 
-For each approved finding:
-
-1. Confirm the original failure scenario.
-2. Inspect the correction, and verify that it addresses the root cause.
-3. Evaluate whether the regression test is effective.
-4. Identify unintended behavior changes and newly introduced defects.
-5. Verify the relevant acceptance criteria.
-6. Classify it as `RESOLVED`, `PARTIALLY_RESOLVED`, `UNRESOLVED`, `INVALID` or `BLOCKED`, with
-   concrete evidence. Passing tests and ticked boxes do not prove correctness.
+Use [fix-verification](../skills/fix-verification/SKILL.md).
 
 ## Limits
 

@@ -259,7 +259,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - The tests of T14. Compare the old prompts with the new files, rule by rule.
 
-- [ ] T16 — Write the skills code-review and fix-verification
+- [x] T16 — Write the skills code-review and fix-verification
 
   Requirements: AC-15, AC-16
   Depends on: T14

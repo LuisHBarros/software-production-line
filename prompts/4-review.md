@@ -24,29 +24,7 @@ requirements or design.
 
 ## Procedure
 
-1. Resolve both revisions to full commit SHAs. Record their merge base and inspect
-   `git diff <base-sha>...<reviewed-sha>`. Read related code, callers, tests and contracts at
-   the reviewed revision. Exclude uncommitted changes and disclose any that affect the review.
-   Never guess a requirement or invent a commit.
-2. Map each acceptance criterion to implementation and test evidence. Challenge the plan
-   against the original request, including missing behavior and invalid assumptions.
-3. Trace relevant success and failure paths. Check authorization, data integrity, concurrency,
-   recovery, API and database compatibility, performance, complexity and operational readiness.
-4. Ask whether the tests would catch a broken implementation. Report unverified behavior.
-5. Prioritize changes introduced or exposed by the branch. Separate existing issues, uncertain
-   risks and optional improvements from confirmed defects. Skip style that automation covers.
-6. Group duplicate symptoms by root cause. Give each finding a stable ID from `R-001` on. Keep
-   the earlier ID of the same issue.
-7. Write the findings with the highest severity first. If there are none, write "No confirmed
-   findings" without the sample block.
-
-- `P0`: critical harm such as data loss or unauthorized access.
-- `P1`: major incorrect behavior or a broken core workflow.
-- `P2`: localized defect with limited impact.
-- `P3`: minor confirmed defect.
-- `BLOCK` for a `P0` or missing evidence that prevents a reliable review.
-- `REQUEST_CHANGES` for other required corrections or unmet criteria.
-- `APPROVE` when all required criteria are supported and no required corrections remain.
+Use [code-review](../skills/code-review/SKILL.md).
 
 ## Limits
 
