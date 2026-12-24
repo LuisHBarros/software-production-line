@@ -10,6 +10,8 @@ Write the tests of task [TASK_ID], and nothing that makes them pass.
 - Tests in `PROJECT.md`: the conventions, and the environments that the tests need.
 - The existing tests and the code around the task.
 - [The check](../scripts/check.sh), which runs all quality gates.
+- [The test report](../scripts/test-report.sh), which prints the result of each test. The loop
+  judges the red of the task by it.
 
 ## Outputs
 
@@ -31,11 +33,13 @@ and Red. Leave Green to stage 3.
 
 - The skill tells you to stop: a check fails that has nothing to do with this task, or no
   meaningful failing test is possible.
+- A new test passes, and `Red exceptions` of the task does not name it. Only the person can add
+  it there.
 - A test needs a declaration that `PLAN.md` does not name.
 
 ## Report
 
 - Task ID and the acceptance criteria that the tests cover.
 - Tests created, and declarations added to production code, if any.
-- The expected failure and the actual failure.
+- The expected failure and the actual failure, and the result of each new test in the report.
 - Remaining gaps in coverage.

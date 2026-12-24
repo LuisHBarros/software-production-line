@@ -154,7 +154,7 @@ the test commits yourself.
   - The same file: a fix with a rejected red, then an unrelated commit on top. The next run rejects it
     again and does not start the next task. After a revert of the fix the task starts again.
 
-- [ ] T07 — Explain the contract to sessions and people
+- [x] T07 — Explain the contract to sessions and people
 
   Requirements: AC-02, AC-04, AC-08, AC-10
   Depends on: T06, T08
