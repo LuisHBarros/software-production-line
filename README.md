@@ -24,7 +24,8 @@ New here? [How to use it](How%20to%20use%20it/README.md) goes through one featur
 
 ## Installation
 
-You need Git, Bash 4.4 or newer, `timeout` from GNU coreutils and an agent. It was tried on Linux
+You need Git, Bash 4.4 or newer, `timeout` from GNU coreutils, `flock` from
+util-linux and an agent. It was tried on Linux
 with Bash 5.3 only. There is nothing to build:
 
 ```sh
@@ -149,8 +150,9 @@ ralph.sh [--agent <name or path>] <feature-dir> [max-tasks] [-- <arguments for t
 It does at most 10 tasks unless you say otherwise. `T01` tasks take two sessions, stages 2 and 3,
 and `FIX-001` tasks one, stage 6.
 
-**Before the first session** it wants `PROJECT.md` and `PLAN.md` approved and committed, valid
-artifacts, an allowed branch, no uncommitted changes, and checks that pass.
+**Before the first session** it wants `PROJECT.md` and `PLAN.md` approved and committed, the files that
+`Check` runs committed, valid artifacts, an allowed branch, no uncommitted changes, and checks that
+pass. Only one loop can run in a worktree.
 
 **After each session** it verifies the result itself, with Git and exit codes:
 
@@ -158,8 +160,11 @@ artifacts, an allowed branch, no uncommitted changes, and checks that pass.
   left behind. The Git configuration and hooks are the same.
 - No session changed a file under `Gate paths` or an approved artifact, unless the task has it
   under `May change`. Only the box of the task changed in `TASKS.md`.
-- After stage 2 the checks fail, after stage 3 they pass, and stage 3 changed no test.
+- Stage 2 changed a test. After it the checks fail, after stage 3 they pass, and stage 3 changed no test.
 - A fix has a commit with only its test, on which the checks fail, and then the correction.
+
+It warns, but goes on, if a session deleted tests, deleted files that were not in Git, or changed a
+`.gitignore`.
 
 **It stops at the first problem.** The last line is the result:
 

@@ -137,7 +137,12 @@ It stops on purpose, and your files stay as they are.
 | `the checks pass without the implementation` | The new tests prove nothing. Look at them, then [repeat the task](#repeat-a-task) |
 | `changed protected files` | A session changed your gates. If that is right, add `May change` to the task yourself and commit. If not, repeat the task |
 | `changed tests` | The build changed a test instead of the code. If the reason is not good, repeat the task. If it is, accept it with `git commit --allow-empty -m "accept the changed test"` |
+| `no commit changes a test` | Is the folder of the new tests under `Test paths`? If not, add it. If yes, repeat the task |
+| `another loop or its session is still running` | Wait for it, or end it |
+| `is not committed` | Commit the file that it names |
 | `took longer than` | Raise `Stage timeout` or `Check timeout` in `PROJECT.md` |
+
+Read the warnings too, above all about deleted tests and about files that are not committed.
 
 Then start the loop again. It goes on where it stopped. **A commit of yours on top of the agent's
 means that you have seen its work**, so read it first. Read a `FAILED` too, before you start again:

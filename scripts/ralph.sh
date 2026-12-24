@@ -53,6 +53,7 @@ main() {
   while [[ -n $id ]]; do
     ((${#finished[@]} < max)) ||
       end 0 "LIMIT: ${#finished[@]} tasks finished, next is $id"
+    ((${#finished[@]} == 0)) || step="before $id"
     require_ready "$id"
     run_task "$id"
     id=$(next_task)

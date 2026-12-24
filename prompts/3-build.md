@@ -31,7 +31,9 @@ and Green. Red is done.
 - The implementation requires a change to the approved design. Explain why.
 - The skill tells you to stop: a check fails that has nothing to do with this task, or a test is
   wrong.
-- The tests of the task already pass before you change anything.
+- The tests of the task already pass before you change anything, unless an earlier session was
+  interrupted: a commit with the trailer of this stage already has the implementation. Then finish
+  what is missing, for example the box.
 
 ## Report
 
