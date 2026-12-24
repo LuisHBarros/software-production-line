@@ -307,4 +307,52 @@ test_the_permission_can_be_a_list() {
   expect_done
 }
 
+
+# Hooks that belong to the project. Gate paths does not name them.
+hooks_project() { # <fields of T01>…
+  project
+  mkdir .githooks
+  echo "exit 0" >.githooks/pre-push
+  chmod +x .githooks/pre-push
+  git config core.hooksPath "${hooks_path:-.githooks}"
+  tasks T01 "$@"
+  save
+  on build 'implement; tick; echo "exit 0 # more" >.githooks/pre-push; commit build'
+}
+
+test_hooks_in_the_project_are_gates() {
+  hooks_project
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: .githooks/pre-push"
+}
+
+test_a_task_can_name_hooks_that_it_may_change() {
+  hooks_project "May change: .githooks/"
+  ralph "$feature"
+  expect_done
+}
+
+test_the_path_of_the_hooks_can_be_absolute() {
+  hooks_path=$T/project/.githooks hooks_project 'May change: `.githooks/`'
+  ralph "$feature"
+  expect_done
+}
+
+test_the_permission_is_not_for_other_git_settings() {
+  local change
+  hooks_project "May change: .githooks/"
+  start=$(git rev-parse HEAD)
+  for change in 'git config user.name somebody' 'git config core.hooksPath other' \
+    'echo "*.local" >.gitignore; git add .gitignore; git commit -qm ignore
+      echo "exit 0" >.githooks/x.local'; do
+    on build "implement; tick; commit build; $change"
+    ralph "$feature"
+    expect_failed "T01 3-build" "the Git configuration or a hook changed"
+    restart
+    git config user.name test
+    git config core.hooksPath .githooks
+    rm -f .githooks/x.local
+  done
+}
+
 run_tests
