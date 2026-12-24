@@ -1,7 +1,7 @@
 # Project — software-production-line
 
 - Status: PROPOSED
-- Discovered at: 930b36916a89d20eca8f6b9d0e0114dbf29a00a5
+- Discovered at: fdc2b6a9fe724cde0fafa144039f3a9ff98d399e
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
@@ -58,7 +58,7 @@ What has no source goes only under Assumptions.
 - `bash -n` and shellcheck on every `*.sh` file, also those that are not committed yet, and
   then the tests (.production-line/check.sh)
 - It fails if shellcheck is not installed (.production-line/check.sh)
-- Last run: exit code 0, 13 s, every gate (`.production-line/check.sh`)
+- Last run: exit code 0, 18 s, every gate (`.production-line/check.sh`)
 
 ## Tests
 
