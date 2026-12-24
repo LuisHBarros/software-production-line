@@ -217,9 +217,10 @@ rejected red starts again, also after a correction of the report script.
 if your Git configuration has a `pushurl` or `pushInsteadOf`: then it warns. It cannot prove that
 a person wrote an approval. A fix task without a regression test may change tests, and with
 `Test paths: none` the red of a fix is not judged. Without its state file, for example in another
-clone, the loop does not judge the commits of a session that have no trailer. A valid red proves
-that a test failed, not that it checks the right thing. Use a container for code that you do not
-trust, and read the commits before you merge.
+clone, the loop does not judge the commits of a session that have no trailer, and it accepts a
+rejected fix if there is a commit on top. A valid red proves that a test failed, not that it checks
+the right thing. Use a container for code that you do not trust, and read the commits before you
+merge.
 
 ## Configuration
 
@@ -361,7 +362,9 @@ Features in `docs/<feature>/` stay there: put `PROJECT.md` in `docs/` as well.
 Every project without a `Test report` needs one, or the loop does not start. Refresh `PROJECT.md`
 with the skill project-discovery, which adds the setting and writes the script. Read both, approve
 `PROJECT.md` again and commit them. Existing `TASKS.md` files stay valid: a task without the field
-`Red exceptions` has none.
+`Red exceptions` has none. If a task already has its test commit but is not finished, revert or
+remove its commits, so that it starts again: the loop cannot make a report of the commits from
+before the setting.
 
 ## Extension points
 
