@@ -19,7 +19,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
 
 ### Phase 1 — Safety net
 
-- [ ] T01 — Test the loop as it is today
+- [x] T01 — Test the loop as it is today
 
   Requirements: AC-16
   Depends on: none
