@@ -94,15 +94,20 @@ Open `REVIEW.md` and change every `Decision: PENDING`:
 | `REJECTED` | It is not a problem |
 | `DEFERRED` | It is one, but not now |
 
-Commit the file.
+Commit the file. If no approved finding needs a fix, skip step 5: you can go on if the review says
+`APPROVE`.
 
 ### 5. Fix and verify
 
 New session, `prompts/5-fix-planning.md`. It adds fix tasks to `TASKS.md`. Read them and commit:
 that is your approval. Then start the loop again, as in step 3.
 
-New session, `prompts/7-verification.md`. It writes `VERIFICATION.md`. If the result is
-`APPROVE`, you merge. If not, go back to stage 5.
+New session, `prompts/7-verification.md`. It writes `VERIFICATION.md`. Commit it, then look at the
+result of each finding:
+
+- `RESOLVED`: nothing to do.
+- `UNRESOLVED` or `PARTIALLY_RESOLVED`: go back to stage 5, which plans a new fix.
+- `BLOCKED`: something was missing to verify it. Provide it and repeat stage 7.
 
 ### 6. Learn
 
@@ -111,6 +116,11 @@ New session, `prompts/8-learn.md`. It proposes how to stop the same mistake from
 `prompts/9-apply-learnings.md` builds the approved ones: `LEARNING_IDS is L-001, L-002`.
 
 Do not skip this. It is why the next feature is easier.
+
+### 7. Merge
+
+Do it after step 6, so that the rules arrive together with the feature. If you merged earlier, make a
+new branch before stage 9, because it commits.
 
 ## If it stops
 
@@ -122,15 +132,16 @@ It stops on purpose, and your files stay as they are.
 | `changed since PROJECT.md was written` | Ask for a refresh with project-discovery, then approve it |
 | `uncommitted changes` | Look at them with `git status`. Commit them or put them away with `git stash` |
 | `is the base branch` | `git switch -c feature/<name>` |
-| `the checks fail`, before the first session | Your project is broken without the agent. Repair that first |
+| `the checks fail`, before the first session | Your project is broken without the agent, or an interrupted session left new files. Look at `git status` and repair it |
 | `the checks fail`, after a stage | Read the last commit. Correct it yourself, tick the box and commit, or [repeat the task](#repeat-a-task) |
 | `the checks pass without the implementation` | The new tests prove nothing. Look at them, then [repeat the task](#repeat-a-task) |
 | `changed protected files` | A session changed your gates. If that is right, add `May change` to the task yourself and commit. If not, repeat the task |
-| `changed tests` | The build changed a test instead of the code. If the reason is not good, repeat the task |
+| `changed tests` | The build changed a test instead of the code. If the reason is not good, repeat the task. If it is, accept it with `git commit --allow-empty -m "accept the changed test"` |
 | `took longer than` | Raise `Stage timeout` or `Check timeout` in `PROJECT.md` |
 
 Then start the loop again. It goes on where it stopped. **A commit of yours on top of the agent's
-means that you have seen its work**, so read it first.
+means that you have seen its work**, so read it first. Read a `FAILED` too, before you start again:
+for some problems, such as a file that was not committed, the next run does not stop again.
 
 ### Repeat a task
 
@@ -155,5 +166,6 @@ Not everything needs ten stages. The skills also work alone, for example:
 
 ## What it costs
 
-A task takes two sessions, and the checks run twice for it. Sessions count towards the limits of
+A task takes two sessions. The loop runs your checks twice for it, and the sessions run them about
+three times more. Sessions count towards the limits of
 your plan. Use `1` as the number of tasks until you trust it in a project.

@@ -50,8 +50,8 @@ in one line: `- <feature>/<R-001>: <reason>`.
 - Each piece of evidence is one line, `- <feature>/<R-001>`. A finding is only once in the
   whole file, as evidence or under `## Without a learning`.
 - `Occurrences` is the number of these lines. Count them, do not add one to the old number.
-- `First observed` and `Last observed` are the dates of the oldest and the newest review that is
-  cited, not today's date.
+- `First observed` and `Last observed` are the commit dates of the `Reviewed commit` of the oldest
+  and the newest review that is cited, not today's date.
 - A second run without new findings changes nothing, not even the wording of a learning.
 
 ## Finish

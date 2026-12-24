@@ -28,6 +28,7 @@ Implement the prevention of the learnings in the first line, and of no others.
 
 ## Stop if
 
+- The current branch is the `Base branch` or a protected one: this stage commits.
 - A learning is not `APPROVED`. Go on with the others.
 - The checks fail before you change anything, or a new rule reports many existing violations.
 

@@ -86,7 +86,7 @@ commit both. From stage 2 on, use a new session for each stage, or [the loop](#t
 | [4 Review](prompts/4-review.md) | `FEATURE_DIR` | `REVIEW.md` | Set the `Decision` of each finding |
 | [5 Fix planning](prompts/5-fix-planning.md) | `FEATURE_DIR` | Fix tasks in `TASKS.md` | Approve the tasks by committing them |
 | [6 Fix execution](prompts/6-fix-execution.md) | `FEATURE_DIR`, `TASK_ID` | A commit with a failing test, one with the fix | |
-| [7 Verification](prompts/7-verification.md) | `FEATURE_DIR` | `VERIFICATION.md` | Merge, or go back to stage 5 |
+| [7 Verification](prompts/7-verification.md) | `FEATURE_DIR` | `VERIFICATION.md` | Go on, or go back to stage 5 |
 | [8 Learn](prompts/8-learn.md) | `FEATURE_DIR` | Proposals in `LEARNINGS.md` | Set the `Status` of each one |
 | [9 Apply learnings](prompts/9-apply-learnings.md) | `LEARNING_IDS` | Lint rules, scripts or tests | |
 
@@ -97,6 +97,8 @@ commit both. From stage 2 on, use a new session for each stage, or [the loop](#t
   `PROPOSED`.
 - A finding with `Leads to: learning` needs a rule, a test or an instruction instead of a
   correction. If you approve it, stage 5 leaves it to stage 8.
+- If no approved finding needs a fix, skip stages 5 to 7. If stage 7 says `BLOCKED`, provide what is
+  missing and repeat it.
 - To repeat a task, revert all its commits. Its box must be `- [ ]` again.
 - IDs are never used again: `AC-01`, `T01`, `FIX-001`, `R-001`, `L-001`.
 
@@ -169,7 +171,8 @@ artifacts, an allowed branch, no uncommitted changes, and checks that pass.
 
 After an interruption, start it again: it goes on with the stage that is missing, and first checks
 what the last session committed. A commit of yours on top of it means that you have seen it. It
-never throws away uncommitted work. If there is some, it lists the files and stops.
+never throws away uncommitted work. If tracked files have changes,
+it lists them and stops.
 
 **What it does not protect you from:** the allowed commands are not a sandbox, because `make` or
 `npm run` can start anything. It never pushes, and it blocks `git push` in the sessions, but not
@@ -221,7 +224,7 @@ Each procedure is in one skill. The stages use them, and you can use them alone.
 
 - **Claude Code:** `claude --plugin-dir ~/software-production-line`. They are called
   `/production-line:code-review` and so on, so they replace none of yours.
-- **Codex:** `ln -s ~/software-production-line/skills/* ~/.agents/skills/`
+- **Codex:** `mkdir -p ~/.agents/skills && ln -s ~/software-production-line/skills/* ~/.agents/skills/`
 - **Any other agent:** name the file, as in the onboarding above.
 
 The loop puts the skills into the text of the session, so it needs none of this.
