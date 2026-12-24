@@ -266,4 +266,33 @@ test_new_plans_can_name_gates() {
   done
 }
 
+
+# A project that uses docs/ has no .production-line/, which comes first.
+adds_another_project_file() { # <code after the file is written>
+  project docs docs
+  echo "ignored/" >.gitignore
+  save
+  on build 'echo garbage >"src/$id"; mkdir -p .production-line
+    sed "s|^- Check:.*|- Check: true|" docs/PROJECT.md >.production-line/PROJECT.md
+    '"$1"'; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: .production-line/PROJECT.md"
+}
+
+test_no_session_can_add_another_project_file() {
+  adds_another_project_file 'git add .production-line'
+}
+
+test_no_session_can_add_another_project_file_that_is_ignored() {
+  adds_another_project_file 'echo "*" >.production-line/.gitignore'
+}
+
+test_the_checks_read_the_project_file_of_the_start() {
+  project docs docs
+  on check '[[ ! -v PRODUCTION_LINE_DIR ]] || echo "$PRODUCTION_LINE_DIR" >>"$STUB/directories"'
+  ralph "$feature"
+  expect_done
+  [[ $(sort -u "$STUB/directories") == docs ]] || fail "docs in every check"
+}
+
 run_tests
