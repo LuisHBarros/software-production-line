@@ -107,6 +107,17 @@ expect_fix_rejected() { # <text>…
   expect_out "production-line-red/f-FIX-001"
 }
 
+expect_same_last_line() { # <line>
+  [[ $(last_line) == "$1" ]] || fail "the same last line as before: $1"
+}
+
+# A commit of a person on top, which has nothing to do with the task.
+commit_a_note() {
+  echo note >>README.md
+  git add README.md
+  git commit -qm "docs: a note"
+}
+
 # --- The verdict
 
 test_accepts_new_and_changed_tests_that_fail() {
@@ -446,6 +457,87 @@ test_goes_back_to_the_branch_after_a_signal() {
   expect_branch
 }
 
+# --- A commit of stage 2 without its trailer. A later run could not tell it from the commit of a
+# person, and would not judge it.
+
+no_trailer='git add src tests; git commit -qm "more work"'
+
+rejects_the_commit() { # <revision> <code of the session>
+  red_project
+  on test "$2"
+  ralph "$feature"
+  expect_rejected "$(git rev-parse --short "$1")"
+}
+
+test_rejects_tests_without_a_trailer() { rejects_the_commit HEAD "write_test; $no_trailer"; }
+test_rejects_a_commit_without_a_trailer_after_the_tests() {
+  rejects_the_commit HEAD "write_test; commit test; echo more >src/more; $no_trailer"
+}
+test_rejects_a_commit_without_a_trailer_before_the_tests() {
+  rejects_the_commit HEAD~1 "echo more >src/more; $no_trailer; write_test; commit test"
+}
+test_rejects_a_commit_with_the_trailer_of_another_stage() {
+  rejects_the_commit HEAD 'write_test; commit test; echo more >src/more; commit build'
+}
+
+extra_without_a_trailer="write_test; commit test
+  echo good | tee tests/extra >src/extra; $no_trailer"
+
+test_a_commit_on_top_does_not_accept_a_commit_without_a_trailer() {
+  local commit first
+  red_project
+  on test "$extra_without_a_trailer"
+  ralph "$feature"
+  expect_rejected "tests/extra"
+  commit=$(git rev-parse --short HEAD)
+  first=$(last_line)
+  ralph "$feature"
+  expect_rejected "tests/extra"
+  expect_same_last_line "$first"
+  for _ in 1 2; do
+    commit_a_note
+    ralph "$feature"
+    expect_rejected "$commit" "tests/extra"
+    expect_same_last_line "$first"
+  done
+
+  git revert --no-edit HEAD~2 HEAD~3
+  on test 'write_test; commit test'
+  ralph "$feature"
+  expect_accepted "T01 test,T01 test,T01 build"
+}
+
+# The commit on top says that the person has seen how the session ended, not that red is valid.
+test_a_failed_session_does_not_hide_a_commit_without_a_trailer() {
+  local commit
+  red_project
+  on test "$extra_without_a_trailer; exit 3"
+  ralph "$feature"
+  expect_failed "T01 2-test" "the session failed (exit 3)"
+  commit=$(git rev-parse --short HEAD)
+  commit_a_note
+  ralph "$feature"
+  expect_rejected "$commit"
+}
+
+# The person takes back only the commit without the trailer. The red of the other one is valid.
+goes_on_after() { # <what the person does>
+  red_project
+  on test "write_test; commit test; echo more >src/more; $no_trailer"
+  ralph "$feature"
+  expect_rejected "$(git rev-parse --short HEAD)"
+  eval "$1"
+  ralph "$feature"
+  expect_accepted
+}
+
+test_goes_on_after_the_commit_without_a_trailer_is_reverted() {
+  goes_on_after 'git revert --no-edit HEAD'
+}
+test_goes_on_after_the_commit_without_a_trailer_is_removed() {
+  goes_on_after 'git reset -q --hard HEAD~1'
+}
+
 # --- The regression test of a fix
 
 extra_fix='write_test; cp src/extra tests/extra; commit test; implement; tick; commit fix'
@@ -636,6 +728,55 @@ test_a_rejected_fix_stays() {
   ralph "$feature"
   expect_fix_rejected "tests/extra"
   [[ $(last_line) == "$first" ]] || fail "the same last line without the state file: $first"
+}
+
+# A commit on top does not accept a rejected fix, although its box is ticked. T02 does not start.
+fix_stays_rejected() { # <reason>
+  local first
+  expect_fix_failed "$1"
+  first=$(last_line)
+  for _ in 1 2; do
+    commit_a_note
+    ralph "$feature"
+    expect_fix_failed "$1"
+    expect_same_last_line "$first"
+  done
+}
+
+fix_starts_again_after() { # <what the person does with the two commits below the two notes>
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  fix_stays_rejected "tests/extra"
+
+  eval "$1"
+  on fix 'write_test; commit test; implement; tick; commit fix'
+  ralph "$feature"
+  expect_done
+  expect_sessions "FIX-001 fix,FIX-001 fix,T02 test,T02 build"
+  expect_evidence FIX-001 "red is valid" $'failed\ttests/FIX-001'
+}
+
+test_a_rejected_fix_starts_again_after_a_revert() {
+  fix_starts_again_after 'git revert --no-edit HEAD~2 HEAD~3'
+}
+test_a_rejected_fix_starts_again_after_its_commits_are_removed() {
+  fix_starts_again_after 'git rebase -q --onto HEAD~4 HEAD~2'
+}
+
+test_a_commit_on_top_does_not_accept_a_useless_regression_test() {
+  fix_project FIX-001 T02
+  on fix 'useless_test; commit test; echo fixed >src/fixed; tick; commit fix'
+  ralph "$feature"
+  fix_stays_rejected "the checks pass on the test commit"
+}
+
+test_a_commit_on_top_does_not_accept_a_fix_without_a_valid_report() {
+  fix_project FIX-001 T02
+  in_red 'exit'
+  ralph "$feature"
+  fix_stays_rejected "the test report is not valid: "
 }
 
 run_tests
