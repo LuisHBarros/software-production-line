@@ -63,6 +63,33 @@ project_command() {
   printf '%s\n' "${command[@]}"
 }
 
+# invalid_reason: why the test report on stdin is not valid, or nothing if it is. Without a
+# locale, so that the same report gets the same answer everywhere.
+invalid_reason() {
+  LC_ALL=C awk '
+    function invalid(text) { if (reason == "") reason = "line " (NR - 1) " " text }
+    function check(line,   tab, result, id) {
+      tab = index(line, "\t")
+      result = tab ? substr(line, 1, tab - 1) : line
+      id = tab ? substr(line, tab + 1) : ""
+      if (result !~ /^(passed|failed|error|skipped)$/) {
+        gsub(/[[:cntrl:]]/, "?", result)
+        invalid("has an unknown result: " result)
+      } else if (id == "") invalid("has an empty ID")
+      else if (id ~ /[[:cntrl:]]/) invalid("has an ID with a control character")
+      else if (id in seen) invalid("has an ID that is there twice: " id)
+      seen[id] = 1
+    }
+    # The last line is no test.
+    NR > 1 { check(last) }
+    { last = $0 }
+    END {
+      if (last != "complete") reason = "the last line of the report is not: complete"
+      else if (NR == 1) reason = "the report has no test"
+      if (reason != "") print reason
+    }'
+}
+
 # items <list>: the items of a list separated by commas, one per line.
 items() {
   tr ',' '\n' <<<"$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d'

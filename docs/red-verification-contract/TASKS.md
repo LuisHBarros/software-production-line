@@ -35,7 +35,7 @@ the test commits yourself.
   - `tests/check_test.sh` passes without changes.
   - The variable `PL_TEST_REPORT` of an outer run does not reach the tests inside it.
 
-- [ ] T02 — Decide if red is valid from two reports
+- [x] T02 — Decide if red is valid from two reports
 
   Requirements: AC-01, AC-02, AC-03, AC-04
   Depends on: T01
