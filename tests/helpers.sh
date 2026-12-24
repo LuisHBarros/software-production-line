@@ -49,6 +49,7 @@ project() {
   git config commit.gpgsign false
   mkdir -p docs/f src tests
   touch src/.keep tests/.keep
+  project_md docs "Features: docs"
   echo "# Plan" >docs/f/PLAN.md
   cat >check.sh <<'SH'
 #!/usr/bin/env bash
