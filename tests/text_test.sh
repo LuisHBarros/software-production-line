@@ -245,6 +245,8 @@ wrong_formats() {
   has prompts/5-fix-planning.md '`Leads to: learning`'
   has prompts/7-verification.md '`Leads to: learning`'
   has prompts/8-learn.md '`Leads to: learning`'
+  has templates/LEARNINGS.md '- <feature>/<R-001>: <reason>'
+  has skills/engineering-learn/SKILL.md '`## Without a learning`'
   has prompts/2-test.md '`Production-Line: <feature>/[TASK_ID] test`'
   has prompts/3-build.md '`Production-Line: <feature>/[TASK_ID] build`'
   has prompts/6-fix-execution.md '`Production-Line: <feature>/[TASK_ID] test`'

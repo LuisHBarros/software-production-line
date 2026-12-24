@@ -189,6 +189,10 @@ MD
 ### Verification
 
 - none
+
+## Without a learning
+
+- g/R-002: a typing mistake, and the compiler reports it now
 MD
 }
 
@@ -379,6 +383,25 @@ test_rejects_a_finding_cited_by_two_learnings() {
   change "$learnings" 's|^- f/R-002|- g/R-001|'
   artifacts "$f"
   expect_problem "$learnings" "$(line "$learnings" "- g/R-001")" g/R-001
+}
+
+test_rejects_a_cited_finding_that_is_also_without_a_learning() {
+  valid_set
+  change "$learnings" 's|^- g/R-002:|- g/R-001:|'
+  artifacts
+  expect_problem "$learnings" "$(line "$learnings" "- g/R-001:")" g/R-001
+  # Also if the section comes first.
+  change "$learnings" -e '/^## Without a learning/,$d' \
+    -e 's|^## L-001|## Without a learning\n\n- g/R-001: once\n\n&|'
+  artifacts
+  expect_problem "$learnings" "$(line "$learnings" "- g/R-001")" g/R-001
+}
+
+test_rejects_a_finding_twice_without_a_learning() {
+  valid_set
+  change "$learnings" '$a - g/R-002: once more'
+  artifacts
+  expect_problem "$learnings" "$(line "$learnings" "- g/R-002")" g/R-002
 }
 
 test_rejects_wrong_occurrences() {
