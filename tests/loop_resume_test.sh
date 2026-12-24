@@ -453,4 +453,27 @@ test_goes_on_after_a_revert_that_was_reverted() {
   expect_sessions "T01 test,T01 build"
 }
 
+
+# The part of the fix that stayed is older than the new test, but not a part of the new attempt.
+test_forgets_a_fix_whose_test_was_reverted() {
+  resume_project FIX-001
+  first fix "$test echo part >src/part; commit fix; exit 3"
+  ralph "$feature"
+  expect_code 1
+  git revert --no-edit HEAD~1
+  ralph "$feature"
+  expect_done
+  ralph "$feature"
+  expect_done
+  expect_sessions "FIX-001 fix,FIX-001 fix"
+}
+
+test_finds_another_project_file_after_a_kill() {
+  project docs docs
+  first build "$build"'mkdir .production-line; cp docs/PROJECT.md .production-line/
+    git add .production-line; git commit -qm more -m "Production-Line: f/$id build"; kill_loop'
+  ralph "$feature"
+  expect_found "changed protected files: .production-line/PROJECT.md"
+}
+
 run_tests

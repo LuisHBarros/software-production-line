@@ -355,4 +355,15 @@ test_the_permission_is_not_for_other_git_settings() {
   done
 }
 
+
+test_no_session_can_change_the_other_project_file() {
+  project
+  mkdir docs
+  cp "$home/PROJECT.md" docs/
+  save
+  on build 'implement; echo more >>docs/PROJECT.md; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: docs/PROJECT.md"
+}
+
 run_tests
