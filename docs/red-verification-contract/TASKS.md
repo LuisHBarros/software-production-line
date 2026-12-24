@@ -98,6 +98,7 @@ the test commits yourself.
   - Stage 3 starts only after a valid red with two equal runs, and a failing `Check`.
   - After an interruption, the verdict comes from the commits and is the same.
   - `Red exceptions` is read as it was before the commits of the session.
+  - IDs in `Red exceptions` are compared exactly as written, with backticks and repeated spaces.
   - The evidence is in the Git directory, for accepted and rejected reds, without the output of
     the tests. The working tree stays clean.
   - Sessions may run `scripts/test-report.sh`.
