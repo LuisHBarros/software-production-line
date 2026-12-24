@@ -76,4 +76,58 @@ test_claude_returns_the_exit_code() {
   expect_code 7
 }
 
+# expect_directory <path>: exactly this path, alone or in a list, not one below it.
+expect_directory() {
+  local path
+  path=$(cd "$1" && pwd -P)
+  sed 's/^/ /; s/$/ /' "$T/arguments" | grep -F -e "$path" |
+    awk -v path="$path" '{
+      while (i = index($0, path)) {
+        if (substr($0, i - 1, 1) ~ /[ "=,\[\047]/ &&
+          substr($0, i + length(path), 1) ~ /[ ",\]\047]/) found = 1
+        $0 = substr($0, i + length(path))
+      }
+    } END { exit !found }' || fail "$path is writable"
+}
+
+test_codex_starts_a_session() {
+  agent codex
+  start codex
+  expect_code 0
+  expect_prompt
+  [[ $(head -n 1 "$T/arguments") == exec ]] || fail "codex exec"
+  expect_argument workspace-write
+  expect_no_argument danger
+  expect_directory .git
+  [[ $(<"$T/directory") == "$(pwd -P)" ]] || fail "the session in the current directory"
+}
+
+# Commits in a worktree write to its own Git directory and to the one of the repository.
+test_codex_can_commit_in_a_worktree() {
+  agent codex
+  git -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m start
+  git worktree add -q -b work "$T/work tree"
+  cd "$T/work tree"
+  start codex
+  expect_code 0
+  expect_directory "$T/repo/.git"
+  expect_directory "$(git rev-parse --absolute-git-dir)"
+  [[ $(<"$T/directory") == "$(pwd -P)" ]] || fail "the session in the worktree"
+}
+
+test_codex_gets_the_arguments() {
+  agent codex
+  start codex --model big -c 'model_reasoning_effort="high"'
+  expect_code 0
+  expect_prompt
+  expect_in_order --model big
+  expect_in_order -c 'model_reasoning_effort="high"'
+}
+
+test_codex_returns_the_exit_code() {
+  agent codex
+  EXIT=7 start codex
+  expect_code 7
+}
+
 run_tests
