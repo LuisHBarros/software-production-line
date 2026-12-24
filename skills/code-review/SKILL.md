@@ -28,7 +28,7 @@ with evidence. Change nothing.
 
 - Trace the relevant success and failure paths.
 - Check authorization, data integrity, concurrency, recovery, compatibility of APIs and
-  databases, performance, complexity and operational readiness.
+  databases, performance and operational readiness.
 
 ## 4. Tests and gates
 

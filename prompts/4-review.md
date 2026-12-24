@@ -2,8 +2,8 @@ Feature directory: [FEATURE_DIR]
 
 # Stage 4 — Review
 
-Review one feature branch in a fresh session. Find concrete defects, and gaps in the approved
-requirements or design.
+Review one feature branch in a fresh session. Find concrete defects, gaps in the approved
+requirements or design, and design that makes the next mistake easy.
 
 ## Inputs
 
@@ -19,14 +19,17 @@ requirements or design.
 - Only a Markdown report with the structure of [the review template](../templates/REVIEW.md),
   without a code fence around it. The caller saves it as `REVIEW.md`.
 - In direct-write mode, write that file instead, and nothing else.
-- A finding that is solved by a rule, a test or an instruction, and not by a correction of this
-  code, has the line `- Leads to: learning`. All others lead to a fix and do not have the line.
+- A finding that no correction of this code solves, but a rule, a test or an instruction, has the
+  line `- Leads to: learning`. All others lead to a fix and do not have the line.
 - If the existing `REVIEW.md` already has decisions, leave it as it is and return the new
   report separately, so that the person can merge the two.
 
 ## Procedure
 
-Use [code-review](../skills/code-review/SKILL.md).
+1. Use [code-review](../skills/code-review/SKILL.md) to find defects and gaps.
+2. Use [architecture-review](../skills/architecture-review/SKILL.md) on the same branch to find
+   what makes the next mistake easy.
+3. Write one report with the findings of both.
 
 ## Limits
 

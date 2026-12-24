@@ -305,7 +305,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - `artifacts.sh` rejects a fix task for such a finding, and an unknown value. It accepts a
     finding without the field, and a directory with only a `REVIEW.md`.
 
-- [ ] T24 — Write the skill architecture-review
+- [x] T24 — Write the skill architecture-review
 
   Requirements: AC-15, AC-21
   Depends on: T23
