@@ -173,7 +173,7 @@ check_tests_unchanged() { # <commit>
 # The regression test must be committed before the fix, and must have failed then.
 check_fix() { # <task>
   local commit last_test='' after='' changed_tests
-  [[ $(task_field "$1" "Regression test" <"$tasks") != "none — "* ]] || return 0
+  ! needs_no_test "$1" || return 0
   ((${#tests[@]})) || return 0 # nothing tells a test from the fix
 
   for commit in "${commits[@]}"; do
@@ -197,6 +197,8 @@ check_fix() { # <task>
   if checks_pass; then fail "the checks pass on the test commit"; fi
   back_to_branch || fail "git switch $branch failed"
 }
+
+needs_no_test() { [[ $(task_field "$1" "Regression test" <"$tasks") == "none — "* ]]; } # <task>
 
 back_to_branch() {
   [[ -n $detached ]] || return 0
@@ -233,18 +235,23 @@ find_interrupted_work() { # <task, or nothing>
   [[ -n $1 ]] || return 0
   find_attempt "$1"
   ((${#commits[@]})) || return 0
-  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || commits=()
+  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || needs_no_test "$1" || commits=()
 }
 
 # Puts the commits of the last attempt at a task in commits, from its first test on. An older
-# attempt ends where its box was ticked.
+# attempt ends where its box was ticked. Commits that were reverted do not count.
 find_attempt() { # <task>
-  local ticked='' tested='' history commit trailer
+  local ticked='' tested='' history commit trailer other
+  local -A reverted=()
   commits=()
   is_ticked "$1" || ticked=1
   history=$(git rev-list --first-parent HEAD --not "${bases[@]}")
-  for commit in $history; do
+  for commit in $history; do # the newest first, so also a revert can be reverted
+    [[ -z ${reverted[$commit]-} ]] || continue
     trailer=$(trailer_of "$commit")
+    if [[ -z $trailer ]]; then
+      for other in $(reverted_by "$commit"); do reverted[$other]=1; done
+    fi
     [[ ${trailer% *} == "$1" ]] || continue
     if ticks "$commit" "$1"; then
       [[ -z $ticked ]] || break
@@ -255,6 +262,13 @@ find_attempt() { # <task>
   done
   [[ -n $tested ]] || return 0
   while [[ $(trailer_of "${commits[0]}") != "$1 test" ]]; do commits=("${commits[@]:1}"); done
+}
+
+# The commits that git revert names in the message of this one.
+reverted_by() { # <commit>
+  local id
+  git show -s --format=%B "$1" | sed -nE 's/.*This reverts commit ([0-9a-f]{7,64}).*/\1/p' |
+    while read -r id; do git rev-parse -q --verify "$id^{commit}" || true; done
 }
 
 # Does this commit tick the box of the task?
