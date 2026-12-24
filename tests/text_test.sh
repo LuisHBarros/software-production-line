@@ -48,6 +48,7 @@ broken_links() {
   local file link target
   while read -r file; do
     while read -r link; do
+      link=${link//%20/ }
       target=$root/$file
       [[ $link == \#* ]] || target=$(dirname "$target")/${link%%#*}
       if [[ ! -e $target ]]; then
