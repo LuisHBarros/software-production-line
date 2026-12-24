@@ -50,7 +50,7 @@
 - Confidence: High
 - File: scripts/ralph.sh, `check_last_task` and `run_session`
 - Requirement: AC-06, AC-08, AC-10
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — The loop records nothing about a session that it did not accept. The next run judges
 only the commits, by the stage in the trailer that the session wrote, and takes the current Git

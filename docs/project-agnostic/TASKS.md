@@ -409,3 +409,31 @@ These need a person or real sessions, which count towards your limits.
 - At the end: stage 4 in a new session, on the whole branch.
 
 ## Review fixes
+
+- [ ] FIX-001 — Keep a failure when the loop starts again
+
+  Finding: R-001
+  Severity: P1
+  Risk: High
+  Complexity: Medium
+  Affected files: scripts/ralph.sh, tests/loop_resume_test.sh
+  May change: none
+
+  Root cause:
+  The loop knows what a session was allowed to do only while it runs. The next run sees commits
+  and trailers, which the session wrote itself.
+
+  Expected behavior:
+  The next run ends with the same failure, until a person commits on top or cleans up.
+
+  Proposed correction:
+  A state file in the Git directory: the task, the stage, HEAD, a hash of the Git settings and
+  the untracked files before the session. It is deleted when the loop accepts the session.
+
+  Acceptance criteria:
+  - AC-06, AC-08 and AC-10 also hold when the loop is started again.
+  - A run after a commit on top, or after the problem was removed, goes on as before.
+  - Another feature or branch is not affected.
+
+  Regression test:
+  The four cases of R-001 and the kill, each with a second run, in `tests/loop_resume_test.sh`.

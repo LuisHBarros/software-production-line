@@ -256,9 +256,15 @@ findings go to stage 8, or become a new request for stage 0.
 These checks use Git and exit codes only, so they are the same for every language. The step
 where the checks must fail also catches a `check.sh` that never fails.
 
-**Recovery** uses no state file. Commits of a stage end with a trailer, for example
+**Recovery** uses the commits. Those of a stage end with a trailer, for example
 `Production-Line: bookmarks/T01 test`. With it the loop knows that stage 2 is done and goes on
 with stage 3. Uncommitted work stops the loop, which lists it and changes nothing.
+
+A small state file in the Git directory, never committed, describes a session that the loop has
+not accepted: its task and stage, and how Git was before it. The next run judges the session by
+it, so a failure stays until a person commits on top or cleans up. The loop deletes the file when
+it accepts the session. (Changed after the review, with the approval of R-001. The approved plan
+had no state file.)
 
 **Learn** counts occurrences from the evidence list instead of adding one. A finding that is
 already cited, even by a rejected learning, is skipped.
