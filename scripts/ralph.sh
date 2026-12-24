@@ -39,12 +39,12 @@ main() {
 
   check_last_task
   id=$(next_task)
-  find_committed_tests "$id"
-  if ((${#commits[@]})); then
-    if checks_pass; then fail "$id: the checks pass without the implementation"; fi
-  else
+  find_interrupted_work "$id"
+  if ((${#commits[@]} == 0)); then
     checks_pass || fail "the checks fail"
-  fi
+  elif [[ $(trailer_of "${commits[-1]}") == "$id test" ]]; then
+    if checks_pass; then fail "$id: the checks pass without the implementation"; fi
+  fi # with a part of the implementation, both are possible
 
   while [[ -n $id ]]; do
     ((${#finished[@]} < max)) ||
@@ -56,7 +56,8 @@ main() {
   end 0 "DONE: no open tasks"
 }
 
-# With commits from an earlier run, the tests of the task are there already.
+# With commits from an earlier run, the tests of the task are there already, and maybe a part
+# of the implementation.
 run_task() { # <task>
   if [[ $1 == T* ]]; then
     if ((${#commits[@]} == 0)); then
@@ -225,18 +226,18 @@ check_last_task() {
   step="before the first session"
 }
 
-# Puts the commits of an open task in commits if it was interrupted after its tests. If it
-# got further, a person opened the box again: then it starts from the beginning.
-find_committed_tests() { # <task, or nothing>
+# Puts the commits of an open task in commits if it was interrupted after its tests. Without
+# tests, or if a person opened the box again, the task starts from the beginning.
+find_interrupted_work() { # <task, or nothing>
   commits=()
   [[ -n $1 ]] || return 0
   find_attempt "$1"
   ((${#commits[@]})) || return 0
-  [[ $(trailer_of "${commits[-1]}") == *" test" ]] || commits=()
+  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || commits=()
 }
 
-# Puts the commits of the last attempt at a task in commits. An older attempt ends where its
-# box was ticked, or with an implementation that has newer tests.
+# Puts the commits of the last attempt at a task in commits, from its first test on. An older
+# attempt ends where its box was ticked.
 find_attempt() { # <task>
   local ticked='' tested='' history commit trailer
   commits=()
@@ -245,13 +246,15 @@ find_attempt() { # <task>
   for commit in $history; do
     trailer=$(trailer_of "$commit")
     [[ ${trailer% *} == "$1" ]] || continue
-    if [[ $trailer == *" test" ]]; then tested=1; elif [[ -n $tested ]]; then break; fi
     if ticks "$commit" "$1"; then
       [[ -z $ticked ]] || break
       ticked=1
     fi
+    [[ $trailer != *" test" ]] || tested=1
     commits=("$commit" "${commits[@]}")
   done
+  [[ -n $tested ]] || return 0
+  while [[ $(trailer_of "${commits[0]}") != "$1 test" ]]; do commits=("${commits[@]:1}"); done
 }
 
 # Does this commit tick the box of the task?
