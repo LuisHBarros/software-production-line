@@ -18,6 +18,7 @@ tests=()    # Test paths
 commits=()  # of the current task, the oldest first
 finished=() # "T01: <commit> <commit>"
 child=      # the command that has a time limit
+marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
 lock=       # the file descriptor of the lock
 detached=   # set while the loop is on the test commit of a fix
 # The places where the scripts look for it. No session can add one.
@@ -589,19 +590,33 @@ lock_worktree() {
 # for a command in the foreground. timeout ends the command and all its processes.
 limited() { # <limit> <command>…
   status=0
-  timeout -k 3 "$1" "${@:2}" <&0 & child=$!
+  env "$marker=1" timeout -k 3 "$1" "${@:2}" <&0 & child=$!
   wait "$child" || status=$?
-  stop_child
+  stop_processes
 }
 
 took_too_long() { ((status == 124 || status == 137)); }
 
 # timeout has its own process group, with the ID of its process.
-stop_child() {
+stop_processes() {
+  local pids try
   [[ -n $child ]] || return 0
   if kill -TERM "$child" 2>/dev/null; then wait "$child" || true; fi
   kill -KILL -- "-$child" 2>/dev/null || true
+  # More than once, because a process may just be starting another one.
+  for try in {1..20}; do
+    mapfile -t pids < <(marked_processes)
+    ((${#pids[@]})) || break
+    kill -KILL "${pids[@]}" 2>/dev/null || true
+    ((try == 1)) || sleep 0.05
+  done
   child=
+}
+
+# Those that left the process group, for example with setsid. Only Linux can find them.
+marked_processes() {
+  [[ -r /proc/self/environ ]] || return 0
+  grep -lzxF "$marker=1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 || true
 }
 
 # Every end of the loop, also after Ctrl-C and after an error in this script.
@@ -609,7 +624,7 @@ end() { # <exit code> <result>
   trap '' INT TERM HUP
   trap - EXIT
   local task
-  stop_child
+  stop_processes
   back_to_branch || warn "HEAD is still on the test commit. To go back: git switch $branch"
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
