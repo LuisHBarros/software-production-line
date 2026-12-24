@@ -87,7 +87,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
 
 ### Phase 3 — The loop
 
-- [ ] T05 — Start sessions through an adapter
+- [x] T05 — Start sessions through an adapter
 
   Requirements: AC-07
   Depends on: T03
