@@ -13,6 +13,7 @@
 - Sources: pyproject.toml, README.md, scripts/check.sh
 - Features: docs
 - Learnings: docs/LEARNINGS.md
+- Test report: `python3 scripts/report_tests.py`
 
 ## Languages and frameworks
 

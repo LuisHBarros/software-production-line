@@ -321,6 +321,101 @@ test_needs_a_committed_check() {
 }
 
 
+# --- The test report. The check of the project passes in all of these tests.
+
+test_needs_the_test_report_setting() {
+  project
+  sed -i '/^- Test report:/d' "$home/PROJECT.md"
+  git commit -qam "no test report"
+  ralph "$feature"
+  expect_refused "the artifacts are not valid"
+  expect_out "Test report is missing"
+}
+
+expect_invalid_report() { # <reason>
+  expect_refused "the test report is not valid: "
+  [[ $(last_line) == *"$1"* ]] || fail "the reason in the last line: $1"
+}
+
+test_needs_a_test_report_that_runs() {
+  project
+  set_to "Test report: no-such-command --all"
+  save
+  ralph "$feature"
+  expect_invalid_report "no-such-command was not found or is not executable"
+}
+
+test_needs_a_valid_test_report() {
+  project
+  on report 'exit 0'
+  ralph "$feature"
+  expect_invalid_report "complete"
+  on report 'printf "passed\ta\n" >"$PL_TEST_REPORT"; exit'
+  ralph "$feature"
+  expect_invalid_report "complete"
+  on report 'echo complete >"$PL_TEST_REPORT"; exit'
+  ralph "$feature"
+  expect_invalid_report "no test"
+  on report 'printf "passed\ta b\nfailed\ta b\ncomplete\n" >"$PL_TEST_REPORT"; exit'
+  ralph "$feature"
+  expect_invalid_report "twice: a b"
+}
+
+# The output of the tests is not the reason, also if it looks like one.
+test_gives_the_reason_and_not_the_output_of_the_tests() {
+  project
+  on report 'echo "test-report: from a test" >&2; echo "from a test"
+    echo complete >"$PL_TEST_REPORT"; exit'
+  ralph "$feature"
+  expect_invalid_report "no test"
+  [[ $(last_line) != *"from a test"* ]] || fail "no output of the tests in the last line"
+}
+
+test_needs_passing_tests_in_the_report() {
+  local id
+  project
+  echo old >tests/old
+  echo old >"tests/one, two"
+  echo good | tee tests/good >src/good
+  set_to "Check: true"
+  save
+  ralph "$feature"
+  expect_refused "tests fail before the change: "
+  for id in tests/old "tests/one, two"; do
+    [[ $(last_line) == *"$id"* ]] || fail "the test in the last line: $id"
+  done
+  [[ $(last_line) != *tests/good* ]] || fail "no test that passes in the last line"
+}
+
+# A test that cannot run is no better than one that fails. A skipped one does not matter.
+test_needs_tests_in_the_report_that_can_run() {
+  project
+  on report 'printf "%s\t%s\n" passed good error "bad file" skipped slow >"$PL_TEST_REPORT"
+    echo complete >>"$PL_TEST_REPORT"; exit'
+  ralph "$feature"
+  expect_refused "tests fail before the change: bad file"
+  [[ $(last_line) != *slow* ]] || fail "no skipped test in the last line"
+}
+
+test_needs_a_test_report_that_changes_nothing() {
+  project
+  echo one >"src/my file"
+  save
+  on report 'echo formatted >"src/my file"'
+  ralph "$feature"
+  expect_refused "src/my file"
+}
+
+# Without this the loop would not see that a session changes it.
+test_needs_a_committed_test_report() {
+  project
+  git rm -q --cached "$home/test-report.sh"
+  git commit -qm "without the test report"
+  ralph "$feature"
+  expect_refused "$home/test-report.sh is not committed"
+}
+
+
 test_checks_the_findings_on_every_line() {
   project
   review R-001 APPROVED R-002 PENDING

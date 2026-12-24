@@ -188,6 +188,16 @@ unchecked_artifacts() {
   uses skills/project-discovery/SKILL.md ../../templates/check.sh
 }
 
+# Everything that says which settings a project needs has the report, as a required one.
+missing_test_report() {
+  grep -q '^- Test report: <' "$root/templates/PROJECT.md" ||
+    echo "templates/PROJECT.md: does not have the setting"
+  grep -qF '| `Test report` | ' "$root/skills/project-discovery/SKILL.md" ||
+    echo "skills/project-discovery/SKILL.md: does not explain the setting"
+  grep -qF '| `Test report` | yes | ' "$root/README.md" ||
+    echo "README.md: does not say that the setting is required"
+}
+
 # The words that belong to one project, language, tool, database, branch or agent.
 project_words() {
   local tools='go-museion|go (test|build|vet|run|mod)|gofmt|golangci|golang|python3?|pytest|unittest'
@@ -307,6 +317,7 @@ test_discovery_fills_in_the_template() {
     grep -qF "\`$key\`" "$skill" || fail "it explains the setting $key"
   done <<<"$found"
 }
+test_the_test_report_is_a_required_setting() { none missing_test_report; }
 test_architecture_review_has_eight_kinds_with_evidence() { none incomplete_kinds; }
 # The project for architecture-review has design problems, but no defects.
 test_architecture_fixture_passes_its_checks() {

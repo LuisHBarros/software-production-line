@@ -15,8 +15,7 @@ report() {
 # A repository whose Test report is $1, by default report.sh with the code $2.
 reported() { # [command] [code]
   repository
-  project_md .production-line
-  sed -i "/^- Learnings:/a - Test report: ${1:-./report.sh}" .production-line/PROJECT.md
+  project_md .production-line "Test report: ${1:-./report.sh}"
   printf '#!/usr/bin/env bash\n%s\n' "${2:-}" >report.sh
   chmod +x report.sh
 }
@@ -159,10 +158,7 @@ test_an_id_with_control_characters_is_not_valid() {
 
 # check.sh and test-report.sh have the same rules, and check.sh says the same as always.
 expect_both_refuse() { # <command> <reason of check.sh> <reason of test-report.sh>
-  project_md .production-line "Check: $1"
-  C=$1 awk '{ print } /^- Learnings:/ { print "- Test report: " ENVIRON["C"] }' \
-    .production-line/PROJECT.md >new
-  mv new .production-line/PROJECT.md
+  project_md .production-line "Check: $1" "Test report: $1"
   run "$root/scripts/check.sh"
   expect_code 1
   [[ $out == "check: $2" ]] || fail "check.sh says: check: $2"
@@ -191,8 +187,7 @@ test_refuses_a_command_that_cannot_run() {
     expect_both_refuse "$command --all" "$command was not found or is not executable" \
       "$command was not found or is not executable"
   done
-  project_md .production-line
-  sed -i '/^- Learnings:/a - Test report: ./report.sh' .production-line/PROJECT.md
+  project_md .production-line "Test report: ./report.sh"
   report
   expect_invalid ./report.sh
   [[ $err != *"it ran"* ]] || fail "the command does not run"

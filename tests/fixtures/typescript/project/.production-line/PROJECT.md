@@ -13,6 +13,7 @@
 - Sources: package.json, README.md, .production-line/check.sh
 - Features: .production-line/features
 - Learnings: .production-line/LEARNINGS.md
+- Test report: `node .production-line/test-report.mjs`
 
 ## Languages and frameworks
 

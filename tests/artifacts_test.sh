@@ -319,7 +319,7 @@ test_rejects_a_missing_setting() {
   local key
   valid_set
   cp "$project" "$T/project"
-  for key in Status "Discovered at" Check "Base branch" "Test paths" "Gate paths" \
+  for key in Status "Discovered at" Check "Test report" "Base branch" "Test paths" "Gate paths" \
     "Allowed commands" Sources Features Learnings; do
     cp "$T/project" "$project"
     change "$project" "/^- $key:/d"

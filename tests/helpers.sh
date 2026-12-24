@@ -80,8 +80,24 @@ for t in tests/*; do
 done
 event "check passes"
 SH
-  chmod +x "$home/check.sh"
-  project_md "$home" "Check: $home/check.sh" "Gate paths: gates.conf, gates/" \
+  # The same tests for the report, and one that always passes: a report needs a test.
+  cat >"$home/test-report.sh" <<'SH'
+#!/usr/bin/env bash
+. "$STUB/functions"
+. "$STUB/report"
+{
+  printf 'passed\talways passes\n'
+  for t in tests/*; do
+    [[ -f $t ]] || continue
+    if cmp -s "$t" "src/${t##*/}"; then result=passed; else result=failed; fi
+    printf '%s\t%s\n' "$result" "$t"
+  done
+  echo complete
+} >"$PL_TEST_REPORT"
+SH
+  chmod +x "$home/check.sh" "$home/test-report.sh"
+  project_md "$home" "Check: $home/check.sh" "Test report: $home/test-report.sh" \
+    "Gate paths: gates.conf, gates/" \
     "Allowed commands: make, go test" "Sources: $home/check.sh" "Features: ${feature%/f}"
   printf '%s\n' "# Plan" "" "- Status: APPROVED" "" "## Acceptance Criteria" "" \
     "- AC-01: It works." >"$feature/PLAN.md"
@@ -148,8 +164,8 @@ save() {
 }
 
 # The adapter $STUB/agent. on <stage> <code> replaces what the agent does in the stage test,
-# build or fix. on check <code> runs before the check of the project. The code can use $id
-# and the functions below.
+# build or fix. on check <code> runs before the check of the project, and on report <code> before
+# its test report. The code can use $id and the functions below.
 stubs() {
   export STUB=$T/stub
   mkdir "$STUB"
@@ -158,6 +174,7 @@ stubs() {
   on build 'implement; tick; commit build'
   on fix 'fails || { write_test; commit test; }; implement; tick; commit fix'
   on check ''
+  on report ''
   cat >"$STUB/functions" <<'SH'
 event() { echo "$1" >>"$STUB/events"; }
 # True in the check with this number, counted over all runs of the loop.
@@ -222,6 +239,7 @@ project_md() {
 - Sources: check.sh
 - Features: $1/features
 - Learnings: $1/LEARNINGS.md
+- Test report: ./report.sh
 
 ## Tests
 

@@ -73,6 +73,25 @@ test_the_check_is_always_a_gate() {
   expect_failed "T01 3-build" "changed protected files: verify.sh"
 }
 
+# Nor this one. A session could decide with it how its own tests are judged.
+test_the_test_report_is_always_a_gate() {
+  project
+  start=$(git rev-parse HEAD)
+  on test 'write_test; echo "#" >>"${feature%/features/f}/test-report.sh"; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: $home/test-report.sh"
+  expect_sessions "T01 test"
+
+  restart
+  cp "$home/test-report.sh" results.sh
+  set_to "Test report: bash results.sh --all"
+  save
+  on test 'write_test; commit test'
+  on build 'implement; tick; echo "#" >>results.sh; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: results.sh"
+}
+
 test_no_session_can_change_an_artifact() {
   local file
   project

@@ -187,8 +187,7 @@ test_items_are_one_per_line() {
 test_a_command_is_one_word_per_line() {
   repository
   touch a_test.go b_test.go
-  project_md .production-line
-  echo "- Test report: bash  report.sh --all *_test.go" >>.production-line/PROJECT.md
+  project_md .production-line "Test report: bash  report.sh --all *_test.go"
   lib project_command "Test report"
   expect_value $'bash\nreport.sh\n--all\n*_test.go'
 }
@@ -201,6 +200,7 @@ test_a_command_that_cannot_run_is_an_error() {
   project_md .production-line "Check: ./check.sh | cat"
   lib project_command Check
   expect_error "Check has shell operators or quotes: ./check.sh | cat"
+  sed -i '/^- Test report:/d' .production-line/PROJECT.md
   lib project_command "Test report"
   expect_error ".production-line/PROJECT.md: the setting Test report is missing"
 }
@@ -213,7 +213,7 @@ test_the_template_has_every_setting() {
   for key in Status "Discovered at"; do
     grep -q "^- $key: " <<<"$head" || fail "$key at the top"
   done
-  for key in Check "Base branch" "Protected branches" "Test paths" "Gate paths" \
+  for key in Check "Test report" "Base branch" "Protected branches" "Test paths" "Gate paths" \
     "Allowed commands" Sources Features Learnings "Stage timeout" "Check timeout"; do
     grep -q "^- $key: " <<<"$settings" || fail "$key under Settings"
   done
