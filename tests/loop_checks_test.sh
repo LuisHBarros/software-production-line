@@ -79,4 +79,77 @@ test_stops_if_a_fix_does_not_work() {
   expect_sessions "FIX-001 fix"
 }
 
+
+# The checks fail, but there is no test that says what the task needs.
+test_stops_if_stage_2_writes_no_test() {
+  project
+  echo old | tee tests/old >src/old
+  save
+  on test 'echo broken >src/old; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "no commit changes a test"
+  expect_sessions "T01 test"
+}
+
+test_finds_a_missing_test_after_a_kill() {
+  project
+  echo old | tee tests/old >src/old
+  save
+  on test 'echo broken >src/old; commit test; kill_loop'
+  ralph "$feature"
+  ralph "$feature"
+  expect_code 1
+  expect_out "no commit changes a test"
+  expect_sessions "T01 test"
+}
+
+test_needs_no_test_without_test_paths() {
+  project
+  set_to "Test paths: none"
+  echo old | tee tests/old >src/old
+  save
+  on test 'echo broken >src/old; commit test'
+  on build 'echo old >src/old; tick; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+test_warns_about_deleted_tests() {
+  project
+  tasks T01 FIX-001
+  echo old | tee "tests/old one" >"src/old one"
+  echo old | tee "tests/old two" >"src/old two"
+  save
+  on test 'git rm -q "tests/old one"; write_test; commit test'
+  on fix 'git rm -q "tests/old two"; write_test; commit test; implement; tick; commit fix'
+  ralph "$feature"
+  expect_done
+  grep -q '^ralph: warning: .*deletes tests: tests/old one$' "$STUB/out" || fail "one in stage 2"
+  grep -q '^ralph: warning: .*deletes tests: tests/old two$' "$STUB/out" || fail "one in the fix"
+}
+
+test_does_not_warn_about_other_deleted_files() {
+  project
+  seq 50 >tests/long
+  seq 50 >src/long
+  echo old >src/old
+  save
+  on test 'git mv tests/long tests/longer; git mv src/long src/longer; git rm -q src/old
+    write_test; commit test'
+  ralph "$feature"
+  expect_done
+  expect_no_out "deletes tests"
+}
+
+test_names_files_that_an_interrupted_session_may_have_left() {
+  project
+  on test 'echo new >"tests/left over"; kill_loop'
+  ralph "$feature"
+  on check '[[ ! -f "tests/left over" ]] || ls tests/'
+  ralph "$feature"
+  expect_code 1
+  expect_last_line "ralph: FAILED before the first session: the checks fail"
+  grep -q '^ralph: warning: .*tests/left over' "$STUB/out" || fail "a warning with the name"
+}
+
 run_tests
