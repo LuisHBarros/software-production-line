@@ -252,4 +252,13 @@ test_warns_about_a_changed_gitignore() {
   grep -q '^ralph: warning: .*src/\.gitignore.*not committed' "$STUB/out" || fail "a warning"
 }
 
+
+# The name of the branch gets longer, but it is the same branch.
+test_a_new_tag_does_not_change_the_branch() {
+  project
+  on test 'write_test; commit test; git tag feature/x'
+  ralph "$feature"
+  expect_done
+}
+
 run_tests

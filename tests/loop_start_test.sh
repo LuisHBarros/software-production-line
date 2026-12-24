@@ -338,4 +338,33 @@ test_checks_the_dependencies_in_a_list() {
   expect_refused "T01 depends on T03, which is open"
 }
 
+
+# Git then calls the branch heads/main.
+test_a_tag_does_not_hide_the_base_branch() {
+  project
+  git switch -q main
+  git merge -q --ff-only feature/x
+  git tag main
+  ralph "$feature"
+  expect_refused "main is the base branch"
+}
+
+test_a_tag_does_not_hide_a_protected_branch() {
+  project
+  set_to "Protected branches: release/*"
+  save
+  git switch -qc release/1.0
+  git tag release/1.0
+  ralph "$feature"
+  expect_refused "release/1.0 is a protected branch"
+}
+
+test_names_the_branch_of_a_detached_head_with_a_tag() {
+  project
+  git tag feature/x
+  git switch -q --detach
+  ralph "$feature"
+  expect_refused "git switch feature/x"
+}
+
 run_tests
