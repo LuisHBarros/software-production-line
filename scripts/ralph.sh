@@ -139,18 +139,24 @@ run_session() { # <task> <stage>
   new=$(git rev-list --reverse "$before..HEAD")
   for commit in $new; do
     check_commit "$commit" "$1" "$2"
-    list_committed "$commit" ":(glob)**/.gitignore"
-    ((${#files[@]} == 0)) || warn "$(short "$commit") changes $(joined "${files[@]}"):" \
-      "look for files that are not committed"
-    list_committed "$commit" "${tests[@]}"
-    if ((${#files[@]})); then # a test that only moved is not deleted
-      list diff-tree -r --name-only -M --diff-filter=D -z "$commit^" "$commit" -- "${tests[@]}"
-      ((${#files[@]} == 0)) || warn "$(short "$commit") deletes tests: $(joined "${files[@]}")"
-    fi
-    [[ " $1 test $1 build $1 fix " == *" $(trailer_of "$commit") "* ]] ||
-      warn "$(short "$commit") has no trailer, so a new run cannot continue there"
+    warn_about "$commit" "$1"
     commits+=("$commit")
   done
+}
+
+# What is allowed, but worth a look.
+warn_about() { # <commit> <task>
+  local id
+  id=$(git rev-parse --short "$1")
+  [[ " $2 test $2 build $2 fix " == *" $(trailer_of "$1") "* ]] ||
+    warn "$id has no trailer, so a new run cannot continue there"
+  list_committed "$1" ":(glob)**/.gitignore"
+  ((${#files[@]} == 0)) ||
+    warn "$id changes $(joined "${files[@]}"): look for files that are not committed"
+  ((${#tests[@]})) || return 0
+  # A test that only moved is not deleted.
+  list diff-tree -r --name-only -M --diff-filter=D -z "$1^" "$1" -- "${tests[@]}"
+  ((${#files[@]} == 0)) || warn "$id deletes tests: $(joined "${files[@]}")"
 }
 
 # False if the checks fail. Checks that take too long say nothing, so they are an error.
@@ -576,8 +582,6 @@ git_settings() {
   for file in "${files[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
   git hash-object --no-filters -- "${files[@]}"
 }
-
-short() { git rev-parse --short "$1"; } # <commit>
 
 joined() { # <path>…
   local text
