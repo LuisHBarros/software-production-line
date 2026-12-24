@@ -111,6 +111,12 @@ MD
 - Severity: P3
 - Decision: PENDING
 
+### R-006 — Amounts have no type of their own
+
+- Severity: P3
+- Decision: APPROVED
+- Leads to: learning
+
 ## Recommendation
 
 REQUEST_CHANGES — see R-001.
@@ -271,6 +277,12 @@ test_accepts_the_files_that_exist_so_far() {
   expect_valid
   rm "$tasks"
   artifacts "$f"
+  expect_valid
+}
+
+test_accepts_a_directory_with_only_a_review() {
+  valid_set
+  artifacts "${f%/f}/g"
   expect_valid
 }
 
@@ -525,6 +537,28 @@ test_rejects_a_finding_without_a_decision() {
   artifacts "$f"
   n=$(line "$review" "# R-003")
   expect_problem "$review" "$n-$((n + 4))" Decision
+}
+
+test_rejects_an_unknown_value_of_leads_to() {
+  local value
+  valid_set
+  for value in ' task' ''; do
+    change "$review" "s/^- Leads to:.*/- Leads to:$value/"
+    artifacts "$f"
+    expect_problem "$review" "$(line "$review" "- Leads to:")" "Leads to"
+  done
+}
+
+test_rejects_a_fix_of_a_finding_that_leads_to_a_learning() {
+  local n
+  valid_set
+  change "$tasks" 's/Finding: R-001/Finding: R-001, R-006/'
+  artifacts "$f"
+  expect_problem "$tasks" "$(line "$tasks" R-006)" R-006
+  change "$tasks" -e 's/Finding: R-001, R-006/Finding: R-001/' -e 's/^  R-002/  R-006/'
+  artifacts "$f"
+  n=$(line "$tasks" R-006)
+  expect_problem "$tasks" "$((n - 1))-$n" R-006
 }
 
 test_rejects_a_verification_of_an_unknown_finding() {
