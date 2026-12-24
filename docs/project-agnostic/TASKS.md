@@ -38,7 +38,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
 
 ### Phase 2 — The project owns its configuration
 
-- [ ] T02 — Read the settings from PROJECT.md
+- [x] T02 — Read the settings from PROJECT.md
 
   Requirements: AC-04, AC-19
   Depends on: T01
