@@ -53,7 +53,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - Projects in `.production-line/`, in `docs/`, in `$PRODUCTION_LINE_DIR` and with none.
   - Values with spaces, lists, and a missing key.
 
-- [ ] T03 — Let check.sh run the project's own check
+- [x] T03 — Let check.sh run the project's own check
 
   Requirements: AC-05
   Depends on: T02
