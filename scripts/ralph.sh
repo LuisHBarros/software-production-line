@@ -113,7 +113,7 @@ run_session() { # <task> <stage>
   ! took_too_long || fail "the session took longer than $stage_timeout"
   ((status == 0)) || fail "the session failed (exit $status)"
 
-  [[ $(git symbolic-ref -q --short HEAD) == "$branch" ]] || fail "the branch changed"
+  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$branch" ]] || fail "the branch changed"
   git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
   [[ $(git rev-parse HEAD) != "$before" ]] || fail "nothing was committed"
   [[ $(git_settings) == "$settings" ]] || fail "the Git configuration or a hook changed"
@@ -332,9 +332,13 @@ trailer_of() { # <commit>
 
 require_branch() {
   local names
-  branch=$(git symbolic-ref -q --short HEAD) && return
-  # The first line is not a branch, but "(HEAD detached at …)".
-  names=$(git branch --format='%(refname:short)' --contains HEAD | sed 1d | paste -sd'|' -)
+  # The short name of Git is longer if there is a tag with the same name.
+  if branch=$(git symbolic-ref -q HEAD); then
+    branch=${branch#refs/heads/}
+    return
+  fi
+  names=$(git for-each-ref --format='%(refname:lstrip=2)' --contains HEAD refs/heads |
+    paste -sd'|' -)
   fail "HEAD is detached. To go back: git switch ${names:-<branch>}"
 }
 
