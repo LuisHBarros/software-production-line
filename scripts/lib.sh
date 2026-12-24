@@ -40,6 +40,9 @@ optional_setting() {
   printf '%s\n' "${value:-$2}"
 }
 
+# project_command <setting>
+project_command() { echo "project_command: not implemented" >&2; return 1; }
+
 # items <list>: the items of a list separated by commas, one per line.
 items() {
   tr ',' '\n' <<<"$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d'

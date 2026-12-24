@@ -5,6 +5,8 @@
 
 # shellcheck disable=SC2034 # the test files use it
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Where tests/report.sh wants the results of this file, if it runs the tests.
+results_dir=${PL_TEST_RESULTS:-}
 # The tests may run inside a session of the loop, which sets some of these.
 unset "${!GIT_@}" "${!PL_@}" "${!PRODUCTION_LINE_@}"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -39,11 +41,17 @@ run_tests() {
   done
   wait
   for t in "${tests[@]}"; do
-    [[ $(<"$work/$t.code") == 0 ]] && continue
+    if [[ $(<"$work/$t.code") == 0 ]]; then
+      printf 'passed\t%s %s\n' "$name" "$t" >>"$work/results"
+      continue
+    fi
+    printf 'failed\t%s %s\n' "$name" "$t" >>"$work/results"
     failed=$((failed + 1))
     echo "--- FAIL $name $t"
     sed 's/^/    /' "$work/$t.log"
   done
+  # All results at once, so that a file that stops earlier has none.
+  [[ -z $results_dir ]] || mv "$work/results" "$results_dir/$name"
   echo "$name: $((${#tests[@]} - failed)) of ${#tests[@]} passed"
   ((failed == 0))
 }

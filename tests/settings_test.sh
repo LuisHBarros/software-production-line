@@ -183,6 +183,28 @@ test_items_are_one_per_line() {
   expect_value make
 }
 
+# The files match the pattern, which must not be expanded.
+test_a_command_is_one_word_per_line() {
+  repository
+  touch a_test.go b_test.go
+  project_md .production-line
+  echo "- Test report: bash  report.sh --all *_test.go" >>.production-line/PROJECT.md
+  lib project_command "Test report"
+  expect_value $'bash\nreport.sh\n--all\n*_test.go'
+}
+
+test_a_command_that_cannot_run_is_an_error() {
+  repository
+  project_md .production-line "Check: ./missing.sh --all"
+  lib project_command Check
+  expect_error "./missing.sh was not found or is not executable"
+  project_md .production-line "Check: ./check.sh | cat"
+  lib project_command Check
+  expect_error "Check has shell operators or quotes: ./check.sh | cat"
+  lib project_command "Test report"
+  expect_error ".production-line/PROJECT.md: the setting Test report is missing"
+}
+
 test_the_template_has_every_setting() {
   local file=$root/templates/PROJECT.md key head settings
   [[ -f $file ]] || fail "templates/PROJECT.md"
