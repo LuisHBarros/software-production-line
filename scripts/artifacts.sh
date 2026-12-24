@@ -100,77 +100,68 @@ check_tasks() {
   criteria=$(ids AC "$2")
   findings=$(findings "$3")
   learnings=$(learnings_of "$3")
+  # First the file itself, and then what task_fields prints about it.
   file=$1 plan=$2 review=$3 criteria=$criteria findings=$findings learnings=$learnings \
     awk "$common"'
-    # The value of a field is on its line or on the next one that is not empty.
-    function check_field(text,  count, words, i, found) {
-      # An empty value or a scenario is fine. Without a test the reason is needed.
-      if (field == "Regression test") {
-        if (tolower(text) ~ /^none([^a-z]|$)/ && text !~ /^none — [^ <]/)
-          problem(NR, "no regression test without a reason: write \"none — <reason>\"")
-        field = ""
-        return
-      }
-      count = split(text, words, /[^A-Za-z0-9-]+/)
-      for (i = 1; i <= count; i++) {
-        if (field == "Requirements" && words[i] ~ /^AC-[0-9]+$/) {
-          if (!known("criteria", words[i]))
-            problem(NR, words[i] " is not in " ENVIRON["plan"])
-        } else if (field == "Finding" && words[i] ~ /^R-[0-9]+$/) {
-          found = has_finding = 1
-          if (!known("findings", words[i]))
-            problem(NR, words[i] " is not in " ENVIRON["review"])
-          if (known("learnings", words[i]))
-            problem(NR, words[i] " leads to a learning in " ENVIRON["review"] ", not to a fix")
-        } else if (field == "Depends on" && words[i] ~ /^(T|FIX-)[0-9]+$/) {
-          found = 1
-          needed[++needs] = words[i]
-          needed_on[needs] = NR
-        } else if (field == "Depends on" && words[i] == "none") found = 1
-      }
-      if (field == "Depends on" && !found)
-        problem(field_line, "Depends on has no task: write none if there is none")
-      field = ""
-    }
-    function end_field() { if (field != "") check_field("") }
-    function end_task() {
-      end_field()
-      if (id ~ /^FIX/ && !has_finding) problem(task_line, id " has no Finding")
-    }
-
-    /^- \[[ x]\] (T|FIX-)[0-9]+ +[^ ]/ {
-      end_task()
+    !fields && /^- \[[ x]\] (T|FIX-)[0-9]+ +[^ ]/ {
       id = substr($0, 7)
       sub(/ .*/, "", id)
       if (id in seen) problem(NR, id " is already on line " seen[id])
-      else seen[id] = NR
-      task_line = NR
-      has_finding = 0
+      else {
+        seen[id] = NR
+        order[++tasks] = id
+      }
       next
     }
-    /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[ \]/ {
-      end_field()
+    !fields && /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[ \]/ {
       problem(NR, "an open box that is not a task: write \"- [ ] T01 — title\"")
-      next
     }
-    /^#/ { end_field(); next }
-    { line = trim($0) }
-    line == "" { next }
-    line ~ /^(Requirements|Depends on|Finding|Regression test):/ {
-      end_field()
-      field = line
-      sub(/:.*/, "", field)
-      field_line = NR
-      if (value(line) != "") check_field(value(line))
-      next
+    !fields { next }
+
+    {
+      split($0, part, "\t")
+      id = part[1]; field = part[2]; start = part[3]; line = part[4]; text = part[5]
+      count = split(text, words, /[^A-Za-z0-9-]+/)
     }
-    line ~ /^[A-Z][A-Za-z ]*:/ { end_field(); next }
-    field != "" { check_field(line) }
+    # An empty value or a scenario is fine. Without a test the reason is needed.
+    field == "Regression test" && text != "" && !(start in tested) {
+      tested[start] = 1
+      if (tolower(text) ~ /^none([^a-z]|$)/ && text !~ /^none — [^ <]/)
+        problem(line, "no regression test without a reason: write \"none — <reason>\"")
+    }
+    field == "Requirements" {
+      for (i = 1; i <= count; i++)
+        if (words[i] ~ /^AC-[0-9]+$/ && !known("criteria", words[i]))
+          problem(line, words[i] " is not in " ENVIRON["plan"])
+    }
+    field == "Finding" {
+      for (i = 1; i <= count; i++) {
+        if (words[i] !~ /^R-[0-9]+$/) continue
+        has_finding[id] = 1
+        if (!known("findings", words[i]))
+          problem(line, words[i] " is not in " ENVIRON["review"])
+        if (known("learnings", words[i]))
+          problem(line, words[i] " leads to a learning in " ENVIRON["review"] ", not to a fix")
+      }
+    }
+    field == "Depends on" {
+      if (!(start in needs)) needs[start] = 0
+      for (i = 1; i <= count; i++) {
+        if (words[i] == "none") needs[start] = 1
+        if (words[i] !~ /^(T|FIX-)[0-9]+$/) continue
+        needs[start] = 1
+        if (!(words[i] in seen)) problem(line, "there is no task " words[i])
+      }
+    }
+
     END {
-      end_task()
-      for (i = 1; i <= needs; i++)
-        if (!(needed[i] in seen)) problem(needed_on[i], "there is no task " needed[i])
-    }' <"$1"
+      for (i = 1; i <= tasks; i++)
+        if (order[i] ~ /^FIX/ && !(order[i] in has_finding))
+          problem(seen[order[i]], order[i] " has no Finding")
+      for (start in needs)
+        if (!needs[start])
+          problem(start, "Depends on has no task: write none if there is none")
+    }' - fields=1 <(task_fields <"$1") <"$1" | sort -t: -k2,2n -s
 }
 
 check_review() {

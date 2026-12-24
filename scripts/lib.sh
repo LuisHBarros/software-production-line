@@ -57,24 +57,43 @@ setting_in() {
     }' <"$1"
 }
 
-# task_field <task> <field>: its value in the TASKS.md on stdin, on the line of the field or on
-# the next one that is not empty. The same rules as in artifacts.sh.
-task_field() {
-  id=$1 name=$2 awk '
-    function trim(text) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", text); return text }
-    /^- \[[ x]\] (T|FIX-)[0-9]+ / {
-      inside = index(substr($0, 7), ENVIRON["id"] " ") == 1
-      found = 0
+# task_fields: the fields of every task in the TASKS.md on stdin. Prints for each of their lines,
+# separated by tabs: the task, the field, the line where the field starts, this line, the text.
+# The text can start after empty lines. It ends at the next field, heading or empty line.
+task_fields() {
+  awk '
+    function print_line(text) {
+      gsub(/`/, "", text)
+      gsub(/[[:space:]]+/, " ", text)
+      sub(/^ ?([-*+] )? */, "", text)
+      sub(/ $/, "", text)
+      if (text != "") started = 1
+      print id "\t" field "\t" start "\t" NR "\t" text
+    }
+    /^- \[[ x]\] (T|FIX-)[0-9]+ +[^ ]/ {
+      id = substr($0, 7)
+      sub(/ .*/, "", id)
+      field = ""
       next
     }
-    /^#/ { found = 0; next }
-    { line = trim($0) }
-    !inside || line == "" { next }
-    line ~ /^[A-Z][A-Za-z ]*:/ {
-      found = index(line, ENVIRON["name"] ":") == 1
-      line = trim(substr(line, index(line, ":") + 1))
+    /^#/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[ \]/ { field = ""; next }
+    /^[[:space:]]*[A-Z][A-Za-z ]*:/ {
+      field = $0
+      sub(/^[[:space:]]+/, "", field)
+      sub(/:.*/, "", field)
+      start = NR
+      started = 0
+      if (id != "") print_line(substr($0, index($0, ":") + 1))
+      next
     }
-    found && line != "" { print line; found = 0 }'
+    /^[[:space:]]*$/ { if (started) field = ""; next }
+    id != "" && field != "" { print_line($0) }'
+}
+
+# task_field <task> <field>: the lines of one of them.
+task_field() {
+  task_fields | id=$1 name=$2 awk -F '\t' '
+    $1 == ENVIRON["id"] && $2 == ENVIRON["name"] && $5 != "" { print $5 }'
 }
 
 # decision <finding>: its Decision in the REVIEW.md on stdin.
