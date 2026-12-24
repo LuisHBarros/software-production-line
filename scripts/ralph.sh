@@ -4,6 +4,7 @@
 # each stage in a fresh session of the agent: T tasks with stages 2 and 3, FIX tasks with
 # stage 6. It stops at the first task that is not finished. It never pushes, reviews or
 # approves. The agent is adapters/<name>.sh or a path, by default $PRODUCTION_LINE_AGENT.
+# The last line is the result: "ralph: DONE", "ralph: LIMIT" or "ralph: FAILED".
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -15,29 +16,36 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 step="before the first session"
 tests=()    # Test paths
 commits=()  # of the current task, the oldest first
+finished=() # "T01: <commit> <commit>"
+child=      # the command that has a time limit
 detached=   # set while the loop is on the test commit of a fix
 
 main() {
   local id
   read_arguments "$@"
   exec 2>&1
+  trap 'fail "an unexpected error"' EXIT
+  trap 'fail "interrupted"' INT TERM HUP
 
+  command -v timeout >/dev/null || fail "timeout is not installed"
   require_branch
   require_approved_artifacts
   read_settings
   require_feature_branch
   require_no_changes
   require_current_sources
-  checks_pass || fail "the checks fail"
 
-  for ((n = 0; n < max; n++)); do
-    id=$(next_task)
-    [[ -n $id ]] || { echo "ralph: no open tasks"; exit 0; }
+  checks_pass || fail "the checks fail"
+  id=$(next_task)
+
+  while [[ -n $id ]]; do
+    ((${#finished[@]} < max)) ||
+      end 0 "LIMIT: ${#finished[@]} tasks finished, next is $id"
     require_ready "$id"
     run_task "$id"
+    id=$(next_task)
   done
-  echo "ralph: stopped after $max tasks"
-  exit 0
+  end 0 "DONE: no open tasks"
 }
 
 run_task() { # <task>
@@ -53,13 +61,13 @@ run_task() { # <task>
     check_fix "$1"
   fi
   checks_pass || fail "the checks fail"
+  finished+=("$1: $(git show -s --format=%h "${commits[@]}" | paste -sd' ' -)")
 }
 
 # A session, and then everything that it must not have done. What it committed is added to
 # the commits of the task.
 run_session() { # <task> <stage>
   local before settings untracked text count commit new
-  local status=0
   step="$1 $2"
   before=$(git rev-parse HEAD)
   settings=$(git_settings)
@@ -70,10 +78,12 @@ run_session() { # <task> <stage>
 
   echo "== $step"
   # The last three make Git replace every URL that it pushes to.
-  env PL_TASK="$1" PL_STAGE="$2" PL_ALLOWED_COMMANDS="$(allowed_commands)" \
+  limited "$stage_timeout" \
+    env PL_TASK="$1" PL_STAGE="$2" PL_ALLOWED_COMMANDS="$(allowed_commands)" \
     GIT_CONFIG_COUNT=$((count + 1)) \
     "GIT_CONFIG_KEY_$count=url.push-is-blocked://.pushInsteadOf" "GIT_CONFIG_VALUE_$count=" \
-    "$adapter" "${agent_arguments[@]}" <<<"$text" || status=$?
+    "$adapter" "${agent_arguments[@]}" <<<"$text"
+  ! took_too_long || fail "the session took longer than $stage_timeout"
   ((status == 0)) || fail "the session failed (exit $status)"
 
   [[ $(git symbolic-ref -q --short HEAD) == "$branch" ]] || fail "the branch changed"
@@ -92,13 +102,13 @@ run_session() { # <task> <stage>
   done
 }
 
-# False if the checks fail.
+# False if the checks fail. Checks that take too long say nothing, so they are an error.
 checks_pass() {
-  local passed=1
-  "$here/check.sh" </dev/null || passed=
+  limited "$check_timeout" "$here/check.sh" </dev/null
+  ! took_too_long || fail "the checks took longer than $check_timeout"
   list_changes
   ((${#files[@]} == 0)) || fail "the checks change tracked files: $(joined "${files[@]}")"
-  [[ -n $passed ]]
+  ((status == 0))
 }
 
 # --- What a session may commit
@@ -228,7 +238,12 @@ read_settings() {
   done
   artifacts=("$project" "$(setting Learnings)" "$feature"/{PLAN,REVIEW,VERIFICATION}.md)
   artifacts=("${artifacts[@]/#/:(literal)}")
-  ((${#tests[@]})) || warn "Test paths is none: test integrity was not checked"
+
+  stage_timeout=$(optional_setting "Stage timeout" 60m)
+  check_timeout=$(optional_setting "Check timeout" 30m)
+  # timeout takes 0 for no limit.
+  [[ $stage_timeout =~ ^[1-9][0-9]*[smhd]?$ && $check_timeout =~ ^[1-9][0-9]*[smhd]?$ ]] ||
+    fail "Stage timeout and Check timeout must be like 60m"
 }
 
 require_feature_branch() {
@@ -374,11 +389,43 @@ joined() { # <path>…
   echo "${text%, }"
 }
 
-fail() { # <reason>
-  back_to_branch || true
-  echo "ralph: $step: $1"
-  exit 1
+# --- Time limits and the end
+
+# Sets status to the exit code. In the background, because a signal for the loop would wait
+# for a command in the foreground. timeout ends the command and all its processes.
+limited() { # <limit> <command>…
+  status=0
+  timeout -k 3 "$1" "${@:2}" <&0 & child=$!
+  wait "$child" || status=$?
+  stop_child
 }
+
+took_too_long() { ((status == 124 || status == 137)); }
+
+# timeout has its own process group, with the ID of its process.
+stop_child() {
+  [[ -n $child ]] || return 0
+  if kill -TERM "$child" 2>/dev/null; then wait "$child" || true; fi
+  kill -KILL -- "-$child" 2>/dev/null || true
+  child=
+}
+
+# Every end of the loop, also after Ctrl-C and after an error in this script.
+end() { # <exit code> <result>
+  trap '' INT TERM HUP
+  trap - EXIT
+  local task
+  stop_child
+  back_to_branch || warn "HEAD is still on the test commit. To go back: git switch $branch"
+  if ((${#finished[@]} && ${#tests[@]} == 0)); then
+    warn "Test paths is none: test integrity was not checked"
+  fi
+  for task in "${finished[@]}"; do echo "ralph: finished $task"; done
+  echo "ralph: $2"
+  exit "$1"
+}
+
+fail() { end 1 "FAILED $step: $1"; } # <reason>
 
 warn() { echo "ralph: warning: $1"; }
 

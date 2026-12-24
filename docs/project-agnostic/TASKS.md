@@ -195,7 +195,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - One commit for both, test after the fix, a test that never fails, and `none` with and
     without a reason.
 
-- [ ] T12 — Limit the time and report the result
+- [x] T12 — Limit the time and report the result
 
   Requirements: AC-11, AC-13
   Depends on: T09
