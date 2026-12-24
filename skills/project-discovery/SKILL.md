@@ -10,12 +10,14 @@ guess: the scripts use the settings, and later sessions believe the facts.
 
 ## Rules
 
-- Every fact names its source: a file and line, `build.yml:12`, or a command that you ran, with
-  its result. What you conclude, remember or expect has no source.
+- Every fact names its source: a command that you ran, with its result, or a file with a line.
+  Where lines move often, name a section, target or function instead. Do not cite `TASKS.md` or
+  `REVIEW.md`.
+- A conclusion is a fact only if it follows from the lines that you cite, all of them. What you
+  remember or expect has no source.
 - What has no source goes only under Assumptions, with what would confirm it. Do not fill a
   section because it is there. Write "none found" and where you looked.
-- What the documentation says and what the configuration does can differ. The configuration is
-  the fact. Report the difference.
+- If the documentation and the configuration differ, the configuration is the fact. Report it.
 - Run commands that only read, and the build, lint and test commands of the project. Ask before
   you run one that installs something, uses the network, starts a service or changes data.
   Never deploy, publish or migrate.
@@ -63,14 +65,15 @@ build or review. Do not describe what it sees by opening the file.
 
 ## 3. Run the checks
 
-Find the command that runs all quality gates. Compare it with CI: a check that only runs there
-is a gap to report. If there is no single command, or it needs shell operators, write a script
-at `.production-line/check.sh`, or next to `PROJECT.md` if that is in `docs/`, from
-[the check template](../../templates/check.sh). It contains only commands that the project
-already has, and it fails if a tool is missing. Make it executable.
+Find the command that runs all quality gates, and compare it with CI. If there is no single
+command, or it needs shell operators, write a script from
+[the check template](../../templates/check.sh) to `check.sh` next to `PROJECT.md`. It contains
+only commands that the project already has, and fails if a tool is missing. Make it executable.
 
-Run it once on the current commit. Note the exit code and the time, and compare
-`git status --short` before and after.
+Run it once on the current commit, and compare `git status --short` before and after. Write the
+exit code and the time under Quality gates. If it needs the network, a service or an install and
+nobody answers your question, run the gates that do not. Record which passed and which were not
+run, and list those under Assumptions.
 
 ## 4. Settings
 
@@ -82,12 +85,12 @@ the source in the section that describes it.
 | `Status` | `PROPOSED`, always |
 | `Discovered at` | The full SHA of `git rev-parse HEAD` |
 | `Check` | The command from step 3, from the root of the repository, without quotes or shell operators |
-| `Base branch` | The branch that work is merged into. Its source is the remote, CI or the documentation, not its name |
+| `Base branch` | The branch that work is merged into, from the remote, CI or the documentation. Without those, the only or the longest-lived branch, also listed under Assumptions |
 | `Protected branches` | Other branches that nobody commits to directly, for example `release/*` |
 | `Test paths` | Pathspecs of all tests, their helpers, test data and snapshots, or `none` if tests are inside source files |
-| `Gate paths` | Pathspecs of what defines the checks: build file, configuration of linters, tests and coverage, CI, hooks, check scripts |
-| `Allowed commands` | The commands that a session needs to build and test. Approval lets sessions run them without asking, so keep the list short, without commands that deploy, publish or push |
-| `Sources` | The files that define commands, gates and conventions. A later change to one of them makes this file outdated |
+| `Gate paths` | Pathspecs of what defines the checks: build file, configuration of linters, tests and coverage, CI, hooks, check scripts. Leave out a check script that is not committed yet: the loop protects the file in `Check` anyway |
+| `Allowed commands` | What a session needs to build and test. Each item is the beginning of a command line, one or more words, and every command that starts with it runs without asking. If a program can also deploy, publish, migrate or install, take the narrow form: `<program> test`, not `<program>` |
+| `Sources` | The files whose change usually alters commands, gates or conventions. Each change stops the loop until a person approves again, so take a file that also changes in normal work, such as a README or a manifest, only if a setting depends on it |
 | `Features` | `.production-line/features`, or `docs` for a project that already uses it |
 | `Learnings` | `.production-line/LEARNINGS.md`, or `docs/LEARNINGS.md` |
 | `Stage timeout` | Only if 60 minutes for a session are not right |
@@ -101,24 +104,28 @@ nothing and nobody notices:
 2. No listed file may be production code.
 3. Look the other way round. Search `git ls-files` for tests and gate files, by name, folder and
    content, that no item covers.
-4. A file can be a gate and also change in normal work, for example a package manifest. Keep it
-   under `Gate paths` and report that such tasks need `May change`.
+4. A gate file can also change in normal work, such as a package manifest, or be a test, which
+   goes under both settings. Report it: a task that changes it needs `May change`.
 
-Every file under `Sources` must be committed in `Discovered at`, without changes since. A check
-script that you have just written is therefore not a source. The loop protects it anyway.
+Every file under `Sources` must be committed in `Discovered at`, without changes since. A new
+check script is therefore not a source.
 
 ## 5. What would stop the loop
 
 The loop runs without a person: it wants a commit with failing tests, then one that passes, and
-it stops at anything unexpected. Look for each of these, and report every one that applies, with
-its source and what the person can do:
+it stops at anything unexpected. Look for each of these problems, which stop the loop or weaken
+it. They go into your report, not into the file, with the source and what the person can do:
 
 - The checks fail now, or sometimes, or need a tool that is not installed.
 - The checks need the network, a database, a container, a service or a secret. Say if it is
   available here, and if an agent in a sandbox can reach it.
 - The checks change tracked files, for example because they format the code, or leave new files
   that Git does not ignore.
-- The checks do not run the tests, or skip a tool or test silently if something is missing.
+- The checks do not run the tests, pass with no tests at all, do not see a test in another
+  folder, or skip a tool or test silently if something is missing.
+- The result changes without a change of the code, for example with a tool at its latest version
+  or a list of known vulnerabilities.
+- A gate runs only in CI.
 - The checks ask for input, or take longer than `Check timeout`.
 - A commit hook runs the tests or the checks. It refuses the commit with the failing tests of
   stage 2.
@@ -149,8 +156,10 @@ approves the commands that sessions may run. The person then commits it, with th
 1. List what changed: `git diff --name-only <Discovered at> HEAD -- <each file in Sources>`. If
    the commit does not exist any more, compare every source with the file.
 2. Read those changes, and look for new files that should be a source.
-3. Correct only what differs. Keep the other facts and what a person added as they are. Remove a
+3. Open every other citation in the file again, because facts also come from files that are not
+   under `Sources`.
+4. Correct only what differs. Keep the other facts and what a person added as they are. Remove a
    fact whose source is gone.
-4. Run the checks again, repeat the test of the two path settings, and go through step 5.
-5. Update `Discovered at`, and set the status back to `PROPOSED`, even if only the commit
+5. Run the checks again, repeat the test of the two path settings, and go through step 5.
+6. Update `Discovered at`, and set the status back to `PROPOSED`, even if only the commit
    changed. Report each difference, so that the person can approve it quickly.

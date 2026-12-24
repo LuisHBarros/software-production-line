@@ -5,7 +5,8 @@
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
-Every fact names its source in parentheses: a file and line, or a command that was run.
+Every fact names its source in parentheses: a file with a line or a name in it, or a command that
+was run.
 What has no source goes only under Assumptions.
 
 ## Settings
@@ -18,8 +19,8 @@ Paths are Git pathspecs, relative to the root of the repository. -->
 - Protected branches: <more branches that sessions must not work on; optional>
 - Test paths: <files that contain only tests and their data, or none>
 - Gate paths: <files that define the checks, which sessions must not change>
-- Allowed commands: <programs that a session may run without asking>
-- Sources: <files that define the commands, gates and conventions>
+- Allowed commands: <beginnings of command lines, one or more words each, that run without asking>
+- Sources: <files whose change usually alters the commands, gates or conventions>
 - Features: <directory with one folder for each feature>
 - Learnings: <path of LEARNINGS.md>
 - Stage timeout: <longest time for a session; optional, 60m>
@@ -46,6 +47,7 @@ Paths are Git pathspecs, relative to the root of the repository. -->
 ## Quality gates
 
 - <gate, what it rejects and the tools it needs> (<source>)
+- Last run: <exit code, time, and gates that were not run> (<command>)
 
 ## Tests
 
