@@ -163,4 +163,75 @@ test_a_signal_ends_the_session() {
   [[ -f tests/T01 ]] || fail "the file of the session"
 }
 
+
+# The lock. A session can go on after its loop was killed.
+test_refuses_to_start_while_an_old_session_runs() {
+  project
+  on test 'if [[ -e $STUB/later ]]; then write_test; commit test; else
+    touch "$STUB/later"; kill -9 "$(<"$STUB/pid")"; sleep 5 & echo $! >"$STUB/old"; wait; fi'
+  ralph "$feature"
+  : >"$STUB/sessions"
+  ralph "$feature"
+  expect_refused "another loop or its session is still running"
+  kill "$(<"$STUB/old")"
+  ralph "$feature"
+  expect_done
+}
+
+test_refuses_a_second_loop() {
+  local first
+  project
+  on test 'touch "$STUB/ready"; while [[ ! -e $STUB/go ]]; do sleep 0.05; done
+    write_test; commit test'
+  "$timeout" 20 "$root/scripts/ralph.sh" --agent "$STUB/agent" "$feature" >"$T/first" 2>&1 &
+  first=$!
+  while [[ ! -e $STUB/ready ]]; do sleep 0.05; done
+  ralph "$feature"
+  touch "$STUB/go"
+  wait "$first" || fail "the first loop completes the task"
+  expect_failed "before the first session" "another loop or its session is still running"
+  expect_sessions "T01 test,T01 build"
+}
+
+test_another_worktree_can_have_its_own_loop() {
+  project
+  git worktree add -q -b other "$T/other"
+  on test '[[ $PWD != */project ]] && { write_test; commit test; exit; }
+    (cd "$T/other" && : >"$STUB/inner" &&
+      "$root/scripts/ralph.sh" --agent "$STUB/agent" "$feature") >"$STUB/inner" 2>&1
+    write_test; commit test'
+  export T root
+  ralph "$feature"
+  expect_done
+  grep -qx "ralph: DONE: no open tasks" "$STUB/inner" || fail "DONE in the other worktree"
+}
+
+# Without the marker nobody can find this process. It must not keep the lock.
+test_a_process_that_stays_does_not_keep_the_lock() {
+  project
+  on build 'implement; tick; commit build
+    env -i "$(command -v setsid)" "$(command -v sleep)" 3 & sleep 0.2'
+  ralph "$feature"
+  expect_done
+  ralph "$feature"
+  expect_done
+}
+
+# Every command of PATH except this one.
+without_command() {
+  local dirs dir
+  mkdir "$T/bin"
+  IFS=: read -ra dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do ln -s "$dir"/* "$T/bin/" 2>/dev/null || true; done
+  rm "$T/bin/$1"
+}
+
+test_warns_without_flock() {
+  project
+  without_command flock
+  PATH=$T/bin ralph "$feature"
+  expect_done
+  grep -q '^ralph: warning: flock is not installed' "$STUB/out" || fail "a warning"
+}
+
 run_tests
