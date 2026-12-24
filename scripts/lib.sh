@@ -54,5 +54,5 @@ setting_in() {
       gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
       if (value !~ /^<.*>$/) print value
       exit
-    }' "$1"
+    }' <"$1"
 }

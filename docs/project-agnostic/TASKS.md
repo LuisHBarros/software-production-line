@@ -69,7 +69,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - Exit codes 0, 1 and 7. A command with arguments. No command, one that does not exist, and
     a file that is not executable.
 
-- [ ] T04 — Check the artifacts
+- [x] T04 — Check the artifacts
 
   Requirements: AC-13, AC-16, AC-17, AC-18
   Depends on: T02
