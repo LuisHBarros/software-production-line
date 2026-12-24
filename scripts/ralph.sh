@@ -41,8 +41,9 @@ main() {
   id=$(next_task)
   find_interrupted_work "$id"
   if ((${#commits[@]} == 0)); then
-    checks_pass || fail "the checks fail"
+    checks_pass || fail_at_the_start
   elif [[ $(trailer_of "${commits[-1]}") == "$id test" ]]; then
+    [[ $id != T* ]] || require_a_test
     if checks_pass; then fail "$id: the checks pass without the implementation"; fi
   fi # with a part of the implementation, both are possible
 
@@ -56,12 +57,20 @@ main() {
   end 0 "DONE: no open tasks"
 }
 
+fail_at_the_start() {
+  list ls-files -z --others --exclude-standard
+  ((${#files[@]} == 0)) || warn "files that are not committed, maybe left by an interrupted" \
+    "session: $(joined "${files[@]}")"
+  fail "the checks fail"
+}
+
 # With commits from an earlier run, the tests of the task are there already, and maybe a part
 # of the implementation.
 run_task() { # <task>
   if [[ $1 == T* ]]; then
     if ((${#commits[@]} == 0)); then
       run_session "$1" 2-test
+      require_a_test
       if checks_pass; then fail "the checks pass without the implementation"; fi
     fi
     run_session "$1" 3-build
@@ -130,6 +139,11 @@ run_session() { # <task> <stage>
     list_committed "$commit" ":(glob)**/.gitignore"
     ((${#files[@]} == 0)) || warn "$(short "$commit") changes $(joined "${files[@]}"):" \
       "look for files that are not committed"
+    list_committed "$commit" "${tests[@]}"
+    if ((${#files[@]})); then # a test that only moved is not deleted
+      list diff-tree -r --name-only -M --diff-filter=D -z "$commit^" "$commit" -- "${tests[@]}"
+      ((${#files[@]} == 0)) || warn "$(short "$commit") deletes tests: $(joined "${files[@]}")"
+    fi
     [[ " $1 test $1 build $1 fix " == *" $(trailer_of "$commit") "* ]] ||
       warn "$(short "$commit") has no trailer, so a new run cannot continue there"
     commits+=("$commit")
@@ -183,6 +197,17 @@ check_box() { # <commit> <task> <stage>
 check_tests_unchanged() { # <commit>
   list_committed "$1" "${tests[@]}"
   ((${#files[@]} == 0)) || fail "changed tests: $(joined "${files[@]}")"
+}
+
+# Checks can also fail because of other changes.
+require_a_test() {
+  local commit
+  ((${#tests[@]})) || return 0 # nothing tells a test from the code
+  for commit in "${commits[@]}"; do
+    list_committed "$commit" "${tests[@]}"
+    ((${#files[@]} == 0)) || return 0
+  done
+  fail "no commit changes a test"
 }
 
 # The regression test must be committed before the fix, and must have failed then.
