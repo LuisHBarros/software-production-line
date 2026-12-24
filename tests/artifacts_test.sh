@@ -286,6 +286,17 @@ test_accepts_a_directory_with_only_a_review() {
   expect_valid
 }
 
+test_accepts_a_fix_without_a_regression_test_that_says_why() {
+  valid_set
+  change "$tasks" 's/^  The credit fails after.*/  none — only a comment changes/'
+  artifacts "$f"
+  expect_valid
+  change "$tasks" -e 's/^  Regression test:$/  Regression test: none — only a comment changes/' \
+    -e '/^  none — /d'
+  artifacts "$f"
+  expect_valid
+}
+
 # --- PROJECT.md, always checked
 
 test_rejects_an_unknown_status_of_the_project() {
@@ -511,6 +522,22 @@ test_rejects_a_finding_without_a_review() {
   rm "$review" "$verification"
   artifacts "$f"
   expect_problem "$tasks" "$(line "$tasks" "Finding: R-001")" R-001
+}
+
+test_rejects_a_fix_without_a_regression_test_that_does_not_say_why() {
+  local value n
+  valid_set
+  cp "$tasks" "$T/tasks"
+  for value in 'none' 'none —' 'none — <reason>' 'None' 'none, it is trivial'; do
+    cp "$T/tasks" "$tasks"
+    change "$tasks" "s/^  The credit fails after.*/\\n  $value/"
+    artifacts "$f"
+    n=$(line "$tasks" "  $value")
+    expect_problem "$tasks" "$((n - 2))-$n" reason
+    change "$tasks" -e "s/^  Regression test:\$/  Regression test: $value/" -e "${n}d"
+    artifacts "$f"
+    expect_problem "$tasks" "$(line "$tasks" "Regression test: $value")" reason
+  done
 }
 
 # --- REVIEW.md and VERIFICATION.md
