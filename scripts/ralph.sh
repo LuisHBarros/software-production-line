@@ -79,12 +79,14 @@ run_task() { # <task>
 # A session, and then everything that it must not have done. What it committed is added to
 # the commits of the task.
 run_session() { # <task> <stage>
-  local before settings untracked text count commit new file missing=()
+  local before settings untracked hidden text count commit new file missing=()
   step="$1 $2"
   before=$(git rev-parse HEAD)
   settings=$(git_settings)
   list ls-files -z --others --exclude-standard
   untracked=("${files[@]}")
+  list_hidden
+  hidden=("${files[@]}")
   for file in "${project_files[@]}"; do [[ -e $file ]] || missing+=("$file"); done
   text=$(session_text "$1" "$2")
   count=${GIT_CONFIG_COUNT:-0}
@@ -107,16 +109,29 @@ run_session() { # <task> <stage>
   for file in "${missing[@]}"; do
     [[ ! -e $file ]] || fail "changed protected files: $file"
   done
+  list_hidden
+  except "${hidden[@]}"
+  ((${#files[@]} == 0)) || fail "changes hidden from Git: $(joined "${files[@]}")"
   require_no_changes
   list ls-files -z --others --exclude-standard
   except "${untracked[@]}"
   ((${#files[@]} == 0)) || fail "new files that are not committed: $(joined "${files[@]}")"
 
+  missing=()
+  for file in "${untracked[@]}"; do
+    [[ -e $file || -L $file ]] || missing+=("$file")
+  done
+  ((${#missing[@]} == 0)) ||
+    warn "the session deleted files that were not in Git: $(joined "${missing[@]}")"
+
   new=$(git rev-list --reverse "$before..HEAD")
   for commit in $new; do
     check_commit "$commit" "$1" "$2"
+    list_committed "$commit" ":(glob)**/.gitignore"
+    ((${#files[@]} == 0)) || warn "$(short "$commit") changes $(joined "${files[@]}"):" \
+      "look for files that are not committed"
     [[ " $1 test $1 build $1 fix " == *" $(trailer_of "$commit") "* ]] ||
-      warn "$(git rev-parse --short "$commit") has no trailer, so a new run cannot continue there"
+      warn "$(short "$commit") has no trailer, so a new run cannot continue there"
     commits+=("$commit")
   done
 }
@@ -335,7 +350,9 @@ read_settings() {
   read -ra check <<<"$(setting Check)"
   for word in "${check[@]}"; do
     word=${word#"$PWD"/}
-    [[ ! -f $word || $word == /* ]] || gates+=(":(literal)$word")
+    [[ -f $word && $word != /* && $word != ../* ]] || continue
+    require_committed "$word"
+    gates+=(":(literal)$word")
   done
   artifacts=("$project" "${project_files[@]}" "$(setting Learnings)")
   artifacts+=("$feature"/{PLAN,REVIEW,VERIFICATION}.md)
@@ -484,6 +501,14 @@ list_changes() {
   files=("${files[@]#???}")
 }
 
+# Files that git status leaves out: tracked, but marked as unchanged or not checked out.
+list_hidden() {
+  local path hidden=()
+  list ls-files -v -z
+  for path in "${files[@]}"; do [[ $path != [[:lower:]S]\ * ]] || hidden+=("${path#??}"); done
+  files=("${hidden[@]}")
+}
+
 # The files that a commit changes in these places.
 list_committed() { # <commit> [<pathspec>…]
   files=()
@@ -511,6 +536,8 @@ git_settings() {
   for file in "${found[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
   git hash-object --no-filters -- "${found[@]}"
 }
+
+short() { git rev-parse --short "$1"; } # <commit>
 
 joined() { # <path>…
   local text
@@ -556,7 +583,7 @@ end() { # <exit code> <result>
 
 fail() { end 1 "FAILED $step: $1"; } # <reason>
 
-warn() { echo "ralph: warning: $1"; }
+warn() { echo "ralph: warning: $*"; }
 
 # Bash has read the whole file before main starts, so a session can change this script.
 main "$@"
