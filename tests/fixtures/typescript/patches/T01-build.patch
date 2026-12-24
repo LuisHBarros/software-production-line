@@ -1,0 +1,17 @@
+diff --git a/src/duration.ts b/src/duration.ts
+index 30a3792..7b842fe 100644
+--- a/src/duration.ts
++++ b/src/duration.ts
+@@ -11,5 +11,11 @@ export function parse(text: string): number {
+ 
+ /** Writes seconds as the shortest duration that `parse` reads. */
+ export function format(seconds: number): string {
+-  return '';
++  let text = '';
++  for (const [unit, size] of Object.entries(units)) {
++    const amount = Math.floor(seconds / size);
++    if (amount > 0) text += amount + unit;
++    seconds %= size;
++  }
++  return text || '0s';
+ }

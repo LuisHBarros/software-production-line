@@ -1,0 +1,27 @@
+diff --git a/src/duration.ts b/src/duration.ts
+index 2024f35..30a3792 100644
+--- a/src/duration.ts
++++ b/src/duration.ts
+@@ -8,3 +8,8 @@ export function parse(text: string): number {
+   }
+   return seconds;
+ }
++
++/** Writes seconds as the shortest duration that `parse` reads. */
++export function format(seconds: number): string {
++  return '';
++}
+diff --git a/test/duration.test.ts b/test/duration.test.ts
+index dd12ae9..0fbc04a 100644
+--- a/test/duration.test.ts
++++ b/test/duration.test.ts
+@@ -6,3 +6,9 @@ import * as duration from '../src/duration.ts';
+ test('parse adds hours, minutes and seconds', () => {
+   assert.equal(duration.parse('1h30m5s'), 5405);
+ });
++
++test('format leaves out the units that are zero', () => {
++  assert.equal(duration.format(5405), '1h30m5s');
++  assert.equal(duration.format(3600), '1h');
++  assert.equal(duration.format(0), '0s');
++});

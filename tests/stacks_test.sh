@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The loop on a small Go project, with its real test runner. The agent of
-# tests/fixtures/agent.sh applies prepared patches.
+# The loop on a Go, a Python and a TypeScript project, with their real test runners. The
+# agent of tests/fixtures/agent.sh applies prepared patches.
 # shellcheck source=helpers.sh
 . "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
@@ -14,10 +14,14 @@ core() {
 core_before=$(core)
 
 # A repository with the project of a stack, on a feature branch, and a copy of its patches.
-stack() { # <go>
+stack() { # <go / python / typescript>
   case $1 in
     go) feature=.production-line/features/tips check=.production-line/check.sh
       runtime=go assertion='--- FAIL: Test' ;;
+    python) feature=docs/unique-slugs check=scripts/check.sh
+      runtime=python3 assertion='AssertionError: ' ;;
+    typescript) feature=.production-line/features/format-duration
+      check=.production-line/check.sh runtime=node assertion='[ERR_ASSERTION]' ;;
   esac
   cp -R "$fixtures/$1/patches" "$T/patches"
   cp -R "$fixtures/$1/project" "$T/project"
@@ -76,6 +80,8 @@ completes() { # <stack>
 }
 
 test_go_completes() { completes go; }
+test_python_completes() { completes python; }
+test_typescript_completes() { completes typescript; }
 
 # The agent ticks the box all the same, so only the real tests can tell.
 stops_without_the_build() { # <stack>
@@ -87,6 +93,8 @@ stops_without_the_build() { # <stack>
 }
 
 test_go_stops_without_the_build() { stops_without_the_build go; }
+test_python_stops_without_the_build() { stops_without_the_build python; }
+test_typescript_stops_without_the_build() { stops_without_the_build typescript; }
 
 test_stops_without_the_tests() {
   stack go
@@ -128,5 +136,7 @@ stops_without_the_runtime() { # <stack>
 }
 
 test_go_stops_without_the_runtime() { stops_without_the_runtime go; }
+test_python_stops_without_the_runtime() { stops_without_the_runtime python; }
+test_typescript_stops_without_the_runtime() { stops_without_the_runtime typescript; }
 
 run_tests
