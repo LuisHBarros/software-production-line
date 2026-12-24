@@ -82,9 +82,9 @@ fail_at_the_start() {
 # With commits from an earlier run, the tests of the task are there already, and maybe a part
 # of the implementation.
 run_task() { # <task>
+  if ((${#commits[@]} == 0)) && needs_red "$1"; then require_passing_tests; fi
   if [[ $1 == T* ]]; then
     if ((${#commits[@]} == 0)); then
-      require_passing_tests
       run_session "$1" 2-test
       judge_red "$1"
       accept_session
@@ -266,10 +266,13 @@ require_passing_tests() {
 
 # --- The red of a task
 
-# Stage 3 starts only if the tests in commits ran and failed, twice with the same results. The
-# verdict comes from the commits alone, so that a new run comes to the same one.
+# Stage 3 starts, and a fix is accepted, only if the tests in commits ran and failed, twice with
+# the same results. The verdict comes from the commits alone, so that a new run comes to the same
+# one.
 judge_red() { # <task>
   local before after first second reasons evidence verdict="red is valid"
+  local passed="the checks pass without the implementation"
+  [[ $1 == T* ]] || passed="the checks pass on the test commit"
   require_a_test
   before=$(git rev-parse "${commits[0]}^")
   after=${commits[-1]}
@@ -282,7 +285,7 @@ judge_red() { # <task>
     require_passing_tests
   fi
   go_to "$after"
-  if checks_pass; then fail "the checks pass without the implementation"; fi
+  if checks_pass; then fail "$passed"; fi
   make_report
   first=$report
   make_report
@@ -400,11 +403,10 @@ require_a_test() {
   fail "no commit changes a test"
 }
 
-# The regression test must be committed before the fix, and must have failed then.
+# The regression test must be committed before the fix, and its red must be valid.
 check_fix() { # <task>
-  local commit last_test='' after='' changed_tests
-  ! needs_no_test "$1" || return 0
-  ((${#tests[@]})) || return 0 # nothing tells a test from the fix
+  local all=("${commits[@]}") commit last_test='' after='' changed_tests
+  needs_red "$1" || return 0
 
   for commit in "${commits[@]}"; do
     list_committed "$commit" "${tests[@]}"
@@ -412,19 +414,25 @@ check_fix() { # <task>
   done
   [[ -n $last_test ]] || fail "no commit with a regression test"
 
-  for commit in "${commits[@]}"; do
+  commits=()
+  for commit in "${all[@]}"; do
     list_committed "$commit" "${tests[@]}"
     changed_tests=("${files[@]}")
     list_committed "$commit" .
     except "${changed_tests[@]}"
     ((${#files[@]} == 0)) || fail "the test commit also changes: $(joined "${files[@]}")"
+    commits+=("$commit")
     [[ $commit != "$last_test" ]] || break
   done
   [[ -n $after ]] || fail "no fix after the test commit"
 
-  go_to "$last_test"
-  if checks_pass; then fail "the checks pass on the test commit"; fi
-  back_to_branch || fail "git switch $branch failed"
+  judge_red "$1"
+  commits=("${all[@]}")
+}
+
+# Without test paths nothing tells the test of a fix from the fix.
+needs_red() { # <task>
+  [[ $1 == T* ]] || { ((${#tests[@]})) && ! needs_no_test "$1"; }
 }
 
 needs_no_test() { [[ $(task_field "$1" "Regression test" <"$tasks") == "none — "* ]]; } # <task>

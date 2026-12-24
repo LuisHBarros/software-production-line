@@ -109,7 +109,7 @@ the test commits yourself.
   - `tests/stacks_test.sh`: in Go, Python and TypeScript, a test that does not load, one that is
     skipped and one that already passes are rejected. A valid red is accepted.
 
-- [ ] T06 — Judge the red of FIX tasks
+- [x] T06 — Judge the red of FIX tasks
 
   Requirements: AC-05, AC-06, AC-07, AC-08, AC-09
   Depends on: T05
