@@ -195,8 +195,9 @@ project_words() {
   tools+='|dialect|master|claude|codex|gemini|copilot|anthropic|openai'
   local file
   while read -r file; do
-    [[ $file != scripts/ralph.sh ]] || continue # until T19 is complete
-    grep -niE "\\b($tools)\\b|lint/rules|\`make |\\bmake (lint|test|check|cover|build)\\b" "$root/$file" |
+    # The only exception is the name of the default agent.
+    sed 's/^  adapter=${PRODUCTION_LINE_AGENT:-claude}$//' "$root/$file" |
+      grep -niE "\\b($tools)\\b|lint/rules|\`make |\\bmake (lint|test|check|cover|build)\\b" |
       sed "s|^|$file:|" || true
   done < <(git -C "$root" ls-files --cached --others --exclude-standard \
     production-line.md prompts skills templates scripts)
