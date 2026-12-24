@@ -13,6 +13,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Where the loop is, for the message about a failure.
 step="before the first session"
+tests=()    # Test paths
 
 main() {
   local id
@@ -81,7 +82,7 @@ run_session() { # <task> <stage>
 
   new=$(git rev-list --reverse "$before..HEAD")
   for commit in $new; do
-    ! git rev-parse -q --verify "$commit^2" >/dev/null || fail "a merge was committed"
+    check_commit "$commit" "$1" "$2"
   done
 }
 
@@ -92,6 +93,46 @@ checks_pass() {
   list_changes
   ((${#files[@]} == 0)) || fail "the checks change tracked files: $(joined "${files[@]}")"
   [[ -n $passed ]]
+}
+
+# --- What a session may commit
+
+# The same rules after a session and at the start of the loop, one commit at a time.
+check_commit() { # <commit> <task> <stage>
+  ! git rev-parse -q --verify "$1^2" >/dev/null || fail "a merge was committed"
+  check_protected_files "$1" "$2"
+  check_box "$1" "$2" "$3"
+  [[ $3 != 3-build ]] || check_tests_unchanged "$1"
+}
+
+check_protected_files() { # <commit> <task>
+  local may_change changed
+  list_committed "$1" "${artifacts[@]}"
+  ((${#files[@]} == 0)) || fail "changed protected files: $(joined "${files[@]}")"
+
+  # As it was before the commit, so that a session cannot give itself the permission.
+  mapfile -t may_change < <(items "$(git show "$1^:$tasks" | task_field "$2" "May change")")
+  list_committed "$1" "${may_change[@]}"
+  changed=("${files[@]}")
+  list_committed "$1" "${gates[@]}"
+  except "${changed[@]}"
+  ((${#files[@]} == 0)) || fail "changed protected files: $(joined "${files[@]}")"
+}
+
+check_box() { # <commit> <task> <stage>
+  local before after open=$'\n'"- [ ] $2 " done=$'\n'"- [x] $2 "
+  # The dot keeps the empty lines at the end, and the first line gets a line break too.
+  before=$'\n'$(git show "$1^:$tasks"; echo .)
+  after=$'\n'$(git show "$1:$tasks" || true; echo .)
+  [[ $after != "$before" ]] || return 0
+  [[ $after == "${before/"$open"/"$done"}" ]] ||
+    fail "changed more than its box in TASKS.md"
+  [[ $3 != 2-test ]] || fail "marked as completed before the implementation"
+}
+
+check_tests_unchanged() { # <commit>
+  list_committed "$1" "${tests[@]}"
+  ((${#files[@]} == 0)) || fail "changed tests: $(joined "${files[@]}")"
 }
 
 # --- What the loop needs to start
@@ -123,6 +164,7 @@ require_committed() { # <file>
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
   local base ref
+  local check word
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -133,6 +175,20 @@ read_settings() {
   # Git prefers the longest URL that matches, so these win over the one that blocks a push.
   ! git config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
     warn "with these settings a session can push"
+
+  # none means that nothing tells the tests from the code.
+  mapfile -t tests < <(items "$(setting "Test paths")")
+  [[ ${tests[*]} != none ]] || tests=()
+  mapfile -t gates < <(items "$(setting "Gate paths")")
+  # What the check runs is always a gate, for example ./check.sh or bash check.sh.
+  read -ra check <<<"$(setting Check)"
+  for word in "${check[@]}"; do
+    word=${word#"$PWD"/}
+    [[ ! -f $word || $word == /* ]] || gates+=(":(literal)$word")
+  done
+  artifacts=("$project" "$(setting Learnings)" "$feature"/{PLAN,REVIEW,VERIFICATION}.md)
+  artifacts=("${artifacts[@]/#/:(literal)}")
+  ((${#tests[@]})) || warn "Test paths is none: test integrity was not checked"
 }
 
 require_feature_branch() {
@@ -242,6 +298,12 @@ list() { # <Git command that prints paths with -z>
 list_changes() {
   list status --porcelain -z --no-renames --untracked-files=no
   files=("${files[@]#???}")
+}
+
+# The files that a commit changes in these places.
+list_committed() { # <commit> [<pathspec>…]
+  files=()
+  (($# == 1)) || list diff-tree -r --name-only --no-renames -z "$1^" "$1" -- "${@:2}"
 }
 
 except() { # <path>…: removes them from files

@@ -161,7 +161,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - Failing checks at the start, tests that never fail, and a build that does not fix them.
 
-- [ ] T10 — Protect gates, tests and artifacts
+- [x] T10 — Protect gates, tests and artifacts
 
   Requirements: AC-06, AC-10
   Depends on: T09
