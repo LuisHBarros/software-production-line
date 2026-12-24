@@ -322,7 +322,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - The tests of T14, and one that finds the eight kinds in the skill, each with its evidence.
   - The fixture builds and its own tests pass: these are design problems, not defects.
 
-- [ ] T18 — Write the skill project-discovery
+- [x] T18 — Write the skill project-discovery
 
   Requirements: AC-03, AC-04, AC-15
   Depends on: T14
