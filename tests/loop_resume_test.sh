@@ -332,4 +332,51 @@ test_the_stages_ask_for_the_trailer() {
   grep -q 'Production-Line: .*/FIX-001 fix' "$STUB/prompt-fix" || fail "both in stage 6"
 }
 
+
+# The session was killed after a part of its work, or did not tick its box.
+goes_on() { # <task> <stage> <first code> <later code> <sessions>
+  resume_project "$1"
+  first "$2" "$3"
+  sed -i "/^  else/,/^  fi/{/^    /c\\    $4
+}" "$STUB/$2"
+  ralph "$feature"
+  ralph "$feature"
+  expect_done
+  expect_sessions "$5"
+  ralph "$feature"
+  expect_done
+}
+
+test_goes_on_after_a_part_of_the_build() {
+  goes_on T01 build 'echo part >src/part; commit build; kill_loop' \
+    'implement; tick; commit build' "T01 test,T01 build,T01 build"
+}
+
+test_goes_on_after_a_part_of_the_fix() {
+  goes_on FIX-001 fix 'write_test; commit test; echo part >src/part; commit fix; kill_loop' \
+    'implement; tick; commit fix' "FIX-001 fix,FIX-001 fix"
+}
+
+test_goes_on_after_a_build_without_its_box() {
+  goes_on T01 build 'implement; commit build' 'tick; commit build' \
+    "T01 test,T01 build,T01 build"
+}
+
+test_goes_on_after_a_fix_without_its_box() {
+  goes_on FIX-001 fix 'write_test; commit test; implement; commit fix' 'tick; commit fix' \
+    "FIX-001 fix,FIX-001 fix"
+}
+
+# The second session does not get better by starting a new attempt.
+test_a_test_after_a_part_of_the_fix_is_found_in_every_run() {
+  resume_project FIX-001
+  on fix 'write_test; commit test; echo part >src/part; commit fix
+    useless_test; commit test; implement; tick; commit fix'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "the test commit also changes: src/part"
+  ralph "$feature"
+  expect_code 1
+  [[ $(last_line) == *"the test commit also changes: src/part" ]] || fail "the same reason"
+}
+
 run_tests
