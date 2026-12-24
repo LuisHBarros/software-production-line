@@ -1,0 +1,146 @@
+# Tasks — red-verification-contract
+
+A task is done when its test was seen failing and then passing,
+and the quality gates pass.
+
+<!-- Keep "- [ ] ID — title" on one line: ralph.sh reads it.
+     "May change" is for Gate paths of PROJECT.md. Any other gate path stays as it is. -->
+
+Do not run the loop from this checkout: these tasks change the scripts that it calls. Use the
+framework from a worktree of `f6a13a6`. That old loop accepts every failing check as red, so read
+the test commits yourself.
+
+## Implementation
+
+- [ ] T01 — Run the tests of the project and validate their report
+
+  Requirements: AC-01, AC-02
+  Depends on: none
+  Risk: Medium
+  May change: none
+
+  Expected behavior:
+  - `scripts/test-report.sh` runs the command in `Test report`, and prints the report if it is
+    valid, also with failed tests.
+  - It fails with the reason for each kind of invalid report in `PLAN.md`, and if the command is
+    missing, not found or not executable.
+  - `check.sh` and `test-report.sh` share the rules for commands in `lib.sh`. The messages of
+    `check.sh` do not change.
+  - `templates/test-report.sh` fails until a project fills it in.
+  - `tests/report.sh` reports the tests of this repository. It belongs to the test commit, because
+    it is under `Test paths`.
+
+  Verification:
+  - `tests/test_report_test.sh`: a valid report, one with failures, and each invalid one.
+  - `tests/check_test.sh` passes without changes.
+  - The variable `PL_TEST_REPORT` of an outer run does not reach the tests inside it.
+
+- [ ] T02 — Decide if red is valid from two reports
+
+  Requirements: AC-01, AC-02, AC-03, AC-04
+  Depends on: T01
+  Risk: High
+  May change: none
+
+  Expected behavior:
+  - `scripts/red.sh` applies rules 1 to 5 of the verdict in `PLAN.md`.
+  - It names every reason, with the ID of the test.
+
+  Verification:
+  - `tests/red_test.sh`: one valid and one invalid case for each rule, with and without
+    exceptions.
+  - IDs with spaces, commas and characters of regular expressions.
+
+- [ ] T03 — Let a task name the exceptions from red
+
+  Requirements: AC-04
+  Depends on: none
+  Risk: Low
+  May change: none
+
+  Expected behavior:
+  - Both kinds of task in `templates/TASKS.md`, and both task examples, have `Red exceptions`.
+  - `artifacts.sh` rejects a placeholder in the field, and accepts a task without the field.
+  - Prompts 1 and 5 say when to fill it in, and that the person approves it with the task.
+
+  Verification:
+  - `tests/artifacts_test.sh`: `none`, a list, no field, and a placeholder.
+  - `tests/text_test.sh`: the template, the examples and the prompts.
+
+- [ ] T04 — Refuse to start without a valid test report
+
+  Requirements: AC-10
+  Depends on: T01
+  Risk: Medium
+  May change: none
+
+  Expected behavior:
+  - `Test report` is a required setting in `artifacts.sh`, the project template, the skill
+    project-discovery and the table in `README.md`.
+  - The loop starts no session if the setting is missing, the first report is not valid, or a test
+    fails in it. It says which.
+  - The files that the command names are gate paths.
+  - `Check timeout` also limits the report.
+
+  Verification:
+  - `tests/loop_start_test.sh`: each reason to refuse, without any session.
+  - `tests/loop_protected_test.sh`: a session that changes the report script is stopped.
+  - The stub and the three test projects get a report. Their tests pass.
+
+- [ ] T05 — Judge the red of T tasks
+
+  Requirements: AC-01, AC-02, AC-03, AC-04, AC-06, AC-07, AC-08, AC-09
+  Depends on: T02, T03, T04
+  Risk: High
+  May change: none
+
+  Expected behavior:
+  - Stage 3 starts only after a valid red with two equal runs, and a failing `Check`.
+  - After an interruption, the verdict comes from the commits and is the same.
+  - `Red exceptions` is read as it was before the commits of the session.
+  - The evidence is in the Git directory, for accepted and rejected reds, without the output of
+    the tests. The working tree stays clean.
+  - Sessions may run `scripts/test-report.sh`.
+
+  Verification:
+  - `tests/loop_red_test.sh`: each reason to reject, a flaky test, a timeout, and an interruption
+    before and after the verdict.
+  - `tests/stacks_test.sh`: in Go, Python and TypeScript, a test that does not load, one that is
+    skipped and one that already passes are rejected. A valid red is accepted.
+
+- [ ] T06 — Judge the red of FIX tasks
+
+  Requirements: AC-05, AC-06, AC-07, AC-08, AC-09
+  Depends on: T05
+  Risk: High
+  May change: none
+
+  Expected behavior:
+  - The last commit with a regression test meets the same contract as stage 2.
+  - A task with `Regression test: none — <reason>` is not judged.
+  - With `Test paths: none` the warning of today stays.
+  - After the verdict the loop is back on its branch, also after an error or Ctrl-C.
+
+  Verification:
+  - `tests/loop_red_test.sh`: a valid and a rejected regression test, no regression test, no test
+    paths, and an interruption during the verdict.
+  - `tests/stacks_test.sh`: the fix in all three projects is accepted.
+
+- [ ] T07 — Explain the contract to sessions and people
+
+  Requirements: AC-02, AC-04, AC-08, AC-10
+  Depends on: T06
+  Risk: Low
+  May change: none
+
+  Expected behavior:
+  - Prompts 2 and 6 and the skill test-driven-development tell a session to run the report before
+    it commits, and to stop if a new test passes and the task does not name it.
+  - The skill project-discovery says how to write and try a report script from
+    `templates/test-report.sh`, and what would stop the loop.
+  - `README.md` explains the verdict, the format of the report, the evidence and the migration.
+  - The report of the session has the exact text for `How to use it/README.md`, which it does not
+    change.
+
+  Verification:
+  - `tests/text_test.sh`: the links and the names of the setting, the script and the field.

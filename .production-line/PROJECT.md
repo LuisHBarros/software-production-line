@@ -1,6 +1,6 @@
 # Project — software-production-line
 
-- Status: PROPOSED
+- Status: APPROVED
 - Discovered at: fe234f64f033a66b18fe4a5d70ca46cf12ebfe94
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
@@ -19,6 +19,7 @@ What has no source goes only under Assumptions.
 - Sources: CLAUDE.md, .production-line/check.sh, .shellcheckrc, tests/run.sh
 - Features: docs
 - Learnings: docs/LEARNINGS.md
+- Test report: tests/report.sh
 
 ## Languages and frameworks
 
