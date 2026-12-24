@@ -36,3 +36,7 @@ Enable errcheck in golangci-lint.
 - Recurrences after enforcement: 0
 - False positives: 0
 - Remaining limitations: errors that are assigned to `_` on purpose are not reported
+
+## Without a learning
+
+- cards/R-002: a wrong label, seen once and without consequences

@@ -246,6 +246,14 @@ check_learnings() {
       }
       id = ""
     }
+    # A finding is once in the file: as evidence, or in the list of those without a learning.
+    function cite(end,  finding) {
+      finding = trim(substr($0, 3, end - 2))
+      if (finding in cited_on) problem(NR, finding " is already on line " cited_on[finding])
+      else cited_on[finding] = NR
+    }
+    /^##? / { without = /^## Without a learning/ }
+    without && /^- / && match($0, /\/R-[0-9]+/) { cite(RSTART + RLENGTH - 1) }
     /^## L-[0-9]+/ {
       end_learning()
       id = heading_id()
@@ -268,11 +276,8 @@ check_learnings() {
     section == "" && /^- Mechanism:/ { mechanism = value($0) }
     section == "" && /^- Enforcement commit:/ { commit = value($0) }
     section == "Evidence" && /^- / && match($0, /\/R-[0-9]+/) {
-      finding = trim(substr($0, 3, RSTART + RLENGTH - 3))
       cited++
-      if (finding in cited_on)
-        problem(NR, finding " is already cited on line " cited_on[finding])
-      else cited_on[finding] = NR
+      cite(RSTART + RLENGTH - 1)
     }
     section == "Verification" {
       text = $0

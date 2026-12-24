@@ -16,7 +16,8 @@ Propose engineering learnings from the feature.
 ## Outputs
 
 - `LEARNINGS.md`, with the structure of [the learnings template](../templates/LEARNINGS.md).
-  New learnings start as `PROPOSED`.
+  New learnings start as `PROPOSED`. Every confirmed finding of the feature is in it afterwards,
+  as evidence or under `## Without a learning`.
 
 ## Procedure
 
@@ -31,4 +32,4 @@ Propose engineering learnings from the feature.
 ## Stop if
 
 - No finding was confirmed by a person or by the verification.
-- The learnings are written: wait for the decision on each one.
+- `LEARNINGS.md` is written: wait for the decision on each one.

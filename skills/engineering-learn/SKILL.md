@@ -23,8 +23,9 @@ This file proposes learnings. To implement approved ones, follow
 - Take a finding only if a person approved it or the verification confirmed it. One that was
   rejected or turned out `INVALID` teaches nothing here.
 - Skip a finding that a learning already cites, whatever the status of that learning.
-- If an earlier run looked at a finding and proposed nothing, keep it that way unless you have
-  new evidence. Name that evidence.
+- A finding under `## Without a learning` stays there, unless you have new evidence, such as the
+  same root cause in another feature. Then name that evidence, and move the finding from there
+  to the evidence of the learning.
 
 ## For each finding
 
@@ -40,12 +41,14 @@ This file proposes learnings. To implement approved ones, follow
    and last a written instruction. Name the mechanism of the project that would hold it.
 
 Do not turn a one-off mistake into a rule unless its severity justifies it, or a person approved
-the finding with `Leads to: learning`. Do not propose what a rule already enforces.
+the finding with `Leads to: learning`. Do not propose what a rule already enforces. Write each
+confirmed finding that gets no learning under `## Without a learning` at the end of the file,
+in one line: `- <feature>/<R-001>: <reason>`.
 
 ## Evidence and counts
 
-- Each piece of evidence is one line, `- <feature>/<R-001>`. No finding is cited twice in the
-  whole file.
+- Each piece of evidence is one line, `- <feature>/<R-001>`. A finding is only once in the
+  whole file, as evidence or under `## Without a learning`.
 - `Occurrences` is the number of these lines. Count them, do not add one to the old number.
 - `First observed` and `Last observed` are the dates of the oldest and the newest review that is
   cited, not today's date.
@@ -54,4 +57,4 @@ the finding with `Leads to: learning`. Do not propose what a rule already enforc
 ## Finish
 
 Do not implement a prevention yet. Report the new learnings, the changed ones, and the findings
-without a learning with the reason. A person decides on each proposal.
+without a learning. A person decides on each proposal.
