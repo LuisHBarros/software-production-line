@@ -295,4 +295,16 @@ test_the_checks_read_the_project_file_of_the_start() {
   [[ $(sort -u "$STUB/directories") == docs ]] || fail "docs in every check"
 }
 
+
+test_the_permission_can_be_a_list() {
+  project
+  tasks T01 $'May change:\n  - gates.conf\n  - `gates/`, setup.conf' \
+    T02 $'May change: gates.conf,\n    gates/'
+  save
+  on build 'implement; tick; echo "$id" >gates.conf; mkdir -p gates; echo "$id" >gates/new
+    git add gates; commit build'
+  ralph "$feature"
+  expect_done
+}
+
 run_tests

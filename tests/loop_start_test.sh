@@ -320,4 +320,22 @@ test_needs_a_committed_check() {
   expect_refused "$home/check.sh is not committed"
 }
 
+
+test_checks_the_findings_on_every_line() {
+  project
+  review R-001 APPROVED R-002 PENDING
+  tasks FIX-001 $'Finding: R-001,\n    R-002'
+  save
+  ralph "$feature"
+  expect_refused "R-002 is not APPROVED"
+}
+
+test_checks_the_dependencies_in_a_list() {
+  project
+  tasks T01 $'Depends on:\n  - T02\n  - T03' x:T02 T03
+  save
+  ralph "$feature"
+  expect_refused "T01 depends on T03, which is open"
+}
+
 run_tests

@@ -649,4 +649,39 @@ test_reports_every_problem() {
   expect_problem "$review" "$(line "$review" LATER)" LATER
 }
 
+
+# A field goes on up to the next field, heading or empty line.
+test_accepts_fields_of_several_lines() {
+  valid_set
+  change "$tasks" 's/^  T01, T02$/  - T01\n  - `T02`,\n    because of its table/'
+  change "$tasks" 's/^  Finding: R-001$/  Finding: `R-001`,\n    R-002/'
+  artifacts "$f"
+  expect_valid
+}
+
+test_checks_every_line_of_a_field() {
+  valid_set
+  change "$tasks" 's/^  T01, T02$/  - T01\n  - T08/'
+  change "$tasks" 's/^  Finding: R-001$/  Finding: R-001,\n    R-009/'
+  change "$tasks" 's/^  Requirements: AC-01, AC-02$/  Requirements: AC-01,\n    AC-07/'
+  artifacts "$f"
+  expect_problem "$tasks" "$(line "$tasks" "  - T08")" T08
+  expect_problem "$tasks" "$(line "$tasks" "    R-009")" R-009
+  expect_problem "$tasks" "$(line "$tasks" "    AC-07")" AC-07
+}
+
+test_a_field_ends_at_an_empty_line() {
+  valid_set
+  change "$tasks" 's/^  Depends on: T01$/  Depends on: T01\n\n  See also T09./'
+  artifacts "$f"
+  expect_valid
+}
+
+test_reads_the_reason_for_no_test_without_backticks() {
+  valid_set
+  change "$tasks" 's/^  The credit fails after the debit\.$/  `none`/'
+  artifacts "$f"
+  expect_problem "$tasks" "$(line "$tasks" '  `none`')" reason
+}
+
 run_tests
