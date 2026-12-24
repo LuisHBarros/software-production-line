@@ -258,20 +258,22 @@ expect_sessions() {
   [[ $(paste -sd, "$STUB/sessions") == "$1" ]] ||
     fail "sessions '$1', not '$(paste -sd, "$STUB/sessions")'"
 }
+last_line() { tail -n 1 "$STUB/out"; }
+expect_last_line() { # <start of the line>
+  [[ $(last_line) == "$1"* ]] || fail "a last line that starts with: $1"
+}
 expect_done() {
   expect_code 0
-  expect_out "no open tasks"
+  [[ $(last_line) == "ralph: DONE: no open tasks" ]] || fail "DONE in the last line"
 }
 # expect_failed "<task> <stage>" "<reason>"
 expect_failed() {
   expect_code 1
-  expect_out "${1% *}"
-  expect_out "$2"
-  expect_no_out "no open tasks"
+  expect_last_line "ralph: FAILED $1: "
+  [[ $(last_line) == *"$2"* ]] || fail "the reason in the last line: $2"
 }
 # The loop started no session.
 expect_refused() { # <reason>
-  expect_code 1
-  expect_out "$1"
+  expect_failed "before the first session" "$1"
   expect_sessions ""
 }
