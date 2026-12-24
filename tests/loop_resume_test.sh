@@ -637,7 +637,44 @@ test_a_changed_branch_stays() {
   expect_done
 }
 
-test_finds_a_changed_branch_after_a_kill() { found_after_a_kill "$new_branch" "the branch changed"; }
+# Nobody knows who made the branch, so this is only a warning.
+test_warns_about_a_killed_session_of_another_branch() {
+  resume_project T01
+  git branch feature/y
+  first build "$changed_gate; kill_loop"
+  ralph "$feature"
+  expect_killed
+  git switch -q feature/y
+  ralph "$feature"
+  expect_done
+  expect_out "warning: T01 3-build was interrupted on feature/x"
+  git switch -q feature/x
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+}
+
+test_a_branch_from_an_older_commit_stays() {
+  stays T01 build "git switch -qc other HEAD~1; echo two >gates.conf; git commit -qam work" \
+    "T01 3-build" "the branch changed"
+}
+
+test_a_changed_branch_without_a_commit_stays() {
+  stays T01 build "git switch -qc other HEAD~1; echo new >src/new" "T01 3-build" "the branch changed"
+}
+
+# The person takes a part of the work to another branch.
+goes_on_elsewhere() { # <what the person does>
+  resume_project T01
+  first build 'echo part >src/part; commit build; exit 3'
+  ralph "$feature"
+  expect_failed "T01 3-build" "the session failed (exit 3)"
+  eval "$1"
+  ralph "$feature"
+  expect_done
+}
+
+test_goes_on_after_a_new_branch_of_a_person() { goes_on_elsewhere 'git switch -qc feature/y'; }
+test_goes_on_after_a_person_renames_the_branch() { goes_on_elsewhere 'git branch -m feature/y'; }
 
 test_a_renamed_branch_stays() {
   stays T01 build "$build git branch -m other" "T01 3-build" "the branch changed"
@@ -666,6 +703,13 @@ test_stays_after_a_rebase() {
     git commit -qm "on main"; git switch -q feature/x; git rebase -q main'
 }
 
+test_stays_after_a_rebase_with_another_feature_on_top() {
+  stays_after "$changed_gate" 'echo g >src/g; git add src
+    git commit -qm "build: T01" -m "Production-Line: g/T01 build"
+    git switch -q main; echo main >src/main; git add src
+    git commit -qm "on main"; git switch -q feature/x; git rebase -q main'
+}
+
 test_stays_after_a_reset_of_a_part() {
   stays_after "$changed_gate; echo more >src/more; commit build" 'git reset -q --hard HEAD~1'
 }
@@ -689,6 +733,28 @@ test_does_not_blame_a_failed_session_for_later_changes() {
   echo note >notes
   ralph "$feature"
   expect_done
+}
+
+goes_on_after_an_empty_session() { # <what the person does>
+  resume_project T01
+  first build 'exit 3'
+  ralph "$feature"
+  expect_failed "T01 3-build" "the session failed (exit 3)"
+  eval "$1"
+  ralph "$feature"
+  expect_done
+}
+
+test_goes_on_after_an_empty_session_and_a_rebase() {
+  goes_on_after_an_empty_session 'git switch -q main; echo main >src/main; git add src
+    git commit -qm "on main"; git switch -q feature/x; git rebase -q main'
+}
+test_goes_on_after_an_empty_session_and_a_new_message() {
+  goes_on_after_an_empty_session 'git commit -q --amend -m "test: T01, better" \
+    -m "Production-Line: f/T01 test"'
+}
+test_goes_on_after_an_empty_session_and_a_reset() {
+  goes_on_after_an_empty_session 'git reset -q --hard HEAD~1'
 }
 
 test_a_file_of_a_failed_session_stays() {
