@@ -104,6 +104,13 @@ check_tasks() {
     awk "$common"'
     # The value of a field is on its line or on the next one that is not empty.
     function check_field(text,  count, words, i, found) {
+      # An empty value or a scenario is fine. Without a test the reason is needed.
+      if (field == "Regression test") {
+        if (tolower(text) ~ /^none([^a-z]|$)/ && text !~ /^none — [^ <]/)
+          problem(NR, "no regression test without a reason: write \"none — <reason>\"")
+        field = ""
+        return
+      }
       count = split(text, words, /[^A-Za-z0-9-]+/)
       for (i = 1; i <= count; i++) {
         if (field == "Requirements" && words[i] ~ /^AC-[0-9]+$/) {
@@ -149,7 +156,7 @@ check_tasks() {
     /^#/ { end_field(); next }
     { line = trim($0) }
     line == "" { next }
-    line ~ /^(Requirements|Depends on|Finding):/ {
+    line ~ /^(Requirements|Depends on|Finding|Regression test):/ {
       end_field()
       field = line
       sub(/:.*/, "", field)
