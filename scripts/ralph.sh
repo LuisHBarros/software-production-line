@@ -24,6 +24,8 @@ detached=   # set while the loop is on the test commit of a fix
 session=()  # what is known about a session that is not accepted yet, like "task=T01"
 state=      # the file with the same, for the next run
 ending=     # set at the end of the loop
+report=     # the last test report
+scratch=    # the directory for a report while its command runs
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 
@@ -49,6 +51,7 @@ main() {
   find_interrupted_work "$id"
   if ((${#commits[@]} == 0)); then
     checks_pass || fail_at_the_start
+    require_passing_tests
   elif [[ $(trailer_of "${commits[-1]}") == "$id test" ]]; then
     [[ $id != T* ]] || require_a_test
     if checks_pass; then fail "$id: the checks pass without the implementation"; fi
@@ -215,6 +218,40 @@ checks_pass() {
   list_changes
   ((${#files[@]} == 0)) || fail "the checks change tracked files: $(joined "${files[@]}")"
   ((status == 0))
+}
+
+# Puts the result of each test in report. In a variable, because a session could change a file.
+make_report() {
+  local reason
+  scratch=$(mktemp -d)
+  # The inner shell redirects, because a signal in limited prints the last line of the loop.
+  # shellcheck disable=SC2016 # code for the inner shell
+  limited "$check_timeout" bash -c '"$1" >"$2/report" 2>"$2/output"' - \
+    "$here/test-report.sh" "$scratch" </dev/null
+  cat "$scratch/output"
+  ! took_too_long || fail "the test report took longer than $check_timeout"
+  list_changes
+  ((${#files[@]} == 0)) ||
+    fail "the test report changes tracked files: $(joined "${files[@]}")"
+  if ((status != 0)); then
+    # The script ends with the reason. What the tests print is above it, or before it on the
+    # same line.
+    reason=$(tail -n 1 "$scratch/output")
+    fail "the test report is not valid: ${reason#*test-report: }"
+  fi
+  report=$(<"$scratch/report")
+  rm -rf "$scratch"
+  scratch=
+}
+
+# Otherwise nobody could tell later if a test fails because of a task.
+require_passing_tests() {
+  local ids failing
+  make_report
+  ids=$(sed -nE $'s/^(failed|error)\t//p' <<<"$report")
+  [[ -n $ids ]] || return 0
+  mapfile -t failing <<<"$ids"
+  fail "tests fail before the change: $(joined "${failing[@]}")"
 }
 
 # --- What a session may commit
@@ -550,7 +587,7 @@ require_committed() { # <file>
 
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
-  local base ref check word
+  local base ref words word
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -566,9 +603,9 @@ read_settings() {
   mapfile -t tests < <(items "$(setting "Test paths")")
   [[ ${tests[*]} != none ]] || tests=()
   mapfile -t gates < <(items "$(setting "Gate paths")")
-  # What the check runs is always a gate, for example ./check.sh or bash check.sh.
-  read -ra check <<<"$(setting Check)"
-  for word in "${check[@]}"; do
+  # What these commands run is always a gate, for example ./check.sh or bash check.sh.
+  read -ra words <<<"$(setting Check) $(setting "Test report")"
+  for word in "${words[@]}"; do
     word=${word#"$PWD"/}
     [[ -f $word && $word != /* && $word != ../* ]] || continue
     require_committed "$word"
@@ -827,6 +864,7 @@ end() { # <exit code> <result>
   trap - EXIT
   local task
   stop_processes
+  [[ -z $scratch ]] || rm -rf "$scratch"
   back_to_branch || warn "HEAD is still on the test commit. To go back: git switch $branch"
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"

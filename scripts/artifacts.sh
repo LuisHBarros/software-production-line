@@ -76,8 +76,8 @@ check_status() {
 }
 
 check_project() {
-  require "$1" Status "Discovered at" Check "Base branch" "Test paths" "Gate paths" \
-    "Allowed commands" Sources Features Learnings
+  require "$1" Status "Discovered at" Check "Test report" "Base branch" "Test paths" \
+    "Gate paths" "Allowed commands" Sources Features Learnings
   check_status "$1"
 }
 

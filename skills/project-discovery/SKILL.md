@@ -85,6 +85,7 @@ the source in the section that describes it.
 | `Status` | `PROPOSED`, always |
 | `Discovered at` | The full SHA of `git rev-parse HEAD` |
 | `Check` | The command from step 3, from the root of the repository, without quotes or shell operators |
+| `Test report` | The command that runs all tests and writes the result of each one to `$PL_TEST_REPORT`, with the same rules as `Check`. [The report template](../../templates/test-report.sh) describes the format |
 | `Base branch` | The branch that work is merged into, from the remote, CI or the documentation. Without those, the only or the longest-lived branch, also listed under Assumptions |
 | `Protected branches` | Other branches that nobody commits to directly, for example `release/*` |
 | `Test paths` | Pathspecs of all tests, their helpers, test data and snapshots, or `none` if tests are inside source files |
@@ -94,7 +95,7 @@ the source in the section that describes it.
 | `Features` | `.production-line/features`, or `docs` for a project that already uses it |
 | `Learnings` | `.production-line/LEARNINGS.md`, or `docs/LEARNINGS.md` |
 | `Stage timeout` | Only if 60 minutes for a session are not right |
-| `Check timeout` | Only if 30 minutes for the check are not right. Compare with the time from step 3 |
+| `Check timeout` | Only if 30 minutes for the check, and for the test report, are not right. Compare with the time from step 3 |
 
 Check every item of `Test paths` and `Gate paths` by itself, because a wrong one protects
 nothing and nobody notices:

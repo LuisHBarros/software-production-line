@@ -151,8 +151,8 @@ It does at most 10 tasks unless you say otherwise. `T01` tasks take two sessions
 and `FIX-001` tasks one, stage 6.
 
 **Before the first session** it wants `PROJECT.md` and `PLAN.md` approved and committed, the files that
-`Check` runs committed, valid artifacts, an allowed branch, no uncommitted changes, and checks that
-pass. Only one loop can run in a worktree.
+`Check` and `Test report` run committed, valid artifacts, an allowed branch, no uncommitted changes,
+checks that pass, and a valid test report without failures. Only one loop can run in a worktree.
 
 **After each session** it verifies the result itself, with Git and exit codes:
 
@@ -197,6 +197,7 @@ pathspecs.
 | `Status` | yes | `APPROVED`, set by a person |
 | `Discovered at` | yes | The full SHA of the commit that was read |
 | `Check` | yes | `.production-line/check.sh` or `make check`, without shell operators |
+| `Test report` | yes | `.production-line/test-report.sh`, which writes the result of each test, without shell operators |
 | `Base branch` | yes | `main` |
 | `Protected branches` | no | `release/*` |
 | `Test paths` | yes | `*_test.go, testdata/`, or `none` if tests are inside source files |

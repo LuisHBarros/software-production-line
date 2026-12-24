@@ -15,6 +15,7 @@ What has no source goes only under Assumptions.
 Paths are Git pathspecs, relative to the root of the repository. -->
 
 - Check: <one command that runs every quality gate, without shell operators>
+- Test report: <one command that writes the result of each test, without shell operators>
 - Base branch: <branch that features start from and return to>
 - Protected branches: <more branches that sessions must not work on; optional>
 - Test paths: <files that contain only tests and their data, or none>
@@ -24,7 +25,7 @@ Paths are Git pathspecs, relative to the root of the repository. -->
 - Features: <directory with one folder for each feature>
 - Learnings: <path of LEARNINGS.md>
 - Stage timeout: <longest time for a session; optional, 60m>
-- Check timeout: <longest time for the check; optional, 30m>
+- Check timeout: <longest time for the check, and for the test report; optional, 30m>
 
 ## Languages and frameworks
 

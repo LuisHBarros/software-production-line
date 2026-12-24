@@ -67,7 +67,7 @@ the test commits yourself.
   - `tests/artifacts_test.sh`: `none`, a list, no field, and a placeholder.
   - `tests/text_test.sh`: the template, the examples and the prompts.
 
-- [ ] T04 — Refuse to start without a valid test report
+- [x] T04 — Refuse to start without a valid test report
 
   Requirements: AC-10
   Depends on: T01
