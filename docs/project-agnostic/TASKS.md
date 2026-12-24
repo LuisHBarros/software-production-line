@@ -410,7 +410,7 @@ These need a person or real sessions, which count towards your limits.
 
 ## Review fixes
 
-- [ ] FIX-001 — Keep a failure when the loop starts again
+- [x] FIX-001 — Keep a failure when the loop starts again
 
   Finding: R-001
   Severity: P1

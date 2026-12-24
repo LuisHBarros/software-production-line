@@ -21,6 +21,8 @@ child=      # the command that has a time limit
 marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
 lock=       # the file descriptor of the lock
 detached=   # set while the loop is on the test commit of a fix
+session=()  # what is known about a session that is not accepted yet, like "task=T01"
+state=      # the file with the same, for the next run
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 
@@ -40,7 +42,8 @@ main() {
   require_no_changes
   require_current_sources
 
-  check_last_task
+  state=$(state_file)
+  check_last_session
   id=$(next_task)
   find_interrupted_work "$id"
   if ((${#commits[@]} == 0)); then
@@ -76,6 +79,7 @@ run_task() { # <task>
       run_session "$1" 2-test
       require_a_test
       if checks_pass; then fail "the checks pass without the implementation"; fi
+      accept_session
     fi
     run_session "$1" 3-build
     is_ticked "$1" || fail "not marked as completed"
@@ -85,24 +89,25 @@ run_task() { # <task>
     check_fix "$1"
   fi
   checks_pass || fail "the checks fail"
+  accept_session
   finished+=("$1: $(git show -s --format=%h "${commits[@]}" | paste -sd' ' -)")
   commits=()
 }
 
-# A session, and then everything that it must not have done. What it committed is added to
-# the commits of the task.
 run_session() { # <task> <stage>
-  local before settings untracked hidden text count commit new file missing=()
+  local text count file
   step="$1 $2"
-  before=$(git rev-parse HEAD)
-  settings=$(git_settings)
-  list ls-files -z --others --exclude-standard
-  untracked=("${files[@]}")
-  list_hidden
-  hidden=("${files[@]}")
-  for file in "${project_files[@]}"; do [[ -e $file ]] || missing+=("$file"); done
   text=$(session_text "$1" "$2")
   count=${GIT_CONFIG_COUNT:-0}
+
+  session=("task=$1" "stage=$2" "before=$(git rev-parse HEAD)" "settings=$(git_settings)")
+  session+=("${commits[@]/#/earlier=}")
+  list ls-files -z --others --exclude-standard
+  session+=("${files[@]/#/untracked=}")
+  list_hidden
+  session+=("${files[@]/#/hidden=}")
+  for file in "${project_files[@]}"; do [[ -e $file ]] || session+=("missing=$file"); done
+  save_session || fail "cannot write $state"
 
   echo "== $step"
   # The last three make Git replace every URL that it pushes to.
@@ -113,36 +118,65 @@ run_session() { # <task> <stage>
     "$adapter" "${agent_arguments[@]}" <<<"$text"
   ! took_too_long || fail "the session took longer than $stage_timeout"
   ((status == 0)) || fail "the session failed (exit $status)"
+  [[ $(git rev-parse HEAD) != "$(recorded before)" ]] || fail "nothing was committed"
+  check_session
+}
 
+# Everything that the session must not have done. Puts its commits in commits, after those of
+# the task from earlier sessions.
+check_session() {
+  local task stage before new commit
+  task=$(recorded task)
+  stage=$(recorded stage)
+  before=$(recorded before)
   [[ $(git symbolic-ref -q HEAD) == "refs/heads/$branch" ]] || fail "the branch changed"
   git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
-  [[ $(git rev-parse HEAD) != "$before" ]] || fail "nothing was committed"
-  [[ $(git_settings) == "$settings" ]] || fail "the Git configuration or a hook changed"
+  [[ -z $(recorded settings) ]] || check_surroundings
+
+  mapfile -t commits < <(recorded earlier)
+  new=$(git rev-list --reverse "$before..HEAD")
+  for commit in $new; do
+    check_commit "$commit" "$task" "$stage"
+    warn_about "$commit" "$task"
+    commits+=("$commit")
+  done
+}
+
+# What a session can change without a commit.
+check_surroundings() {
+  local file untracked missing=() rest=()
+  [[ $(git_settings) == "$(recorded settings)" ]] ||
+    fail "the Git configuration or a hook changed"
   # Also if Git ignores it, because the next run would read it.
-  for file in "${missing[@]}"; do
+  list_recorded missing
+  for file in "${files[@]}"; do
     [[ ! -e $file ]] || fail "changed protected files: $file"
   done
+  list_recorded hidden
+  rest=("${files[@]}")
   list_hidden
-  except "${hidden[@]}"
+  except "${rest[@]}"
   ((${#files[@]} == 0)) || fail "changes hidden from Git: $(joined "${files[@]}")"
   require_no_changes
+  list_recorded untracked
+  untracked=("${files[@]}")
   list ls-files -z --others --exclude-standard
   except "${untracked[@]}"
   ((${#files[@]} == 0)) || fail "new files that are not committed: $(joined "${files[@]}")"
 
-  missing=()
   for file in "${untracked[@]}"; do
     [[ -e $file || -L $file ]] || missing+=("$file")
   done
   ((${#missing[@]} == 0)) ||
     warn "the session deleted files that were not in Git: $(joined "${missing[@]}")"
 
-  new=$(git rev-list --reverse "$before..HEAD")
-  for commit in $new; do
-    check_commit "$commit" "$1" "$2"
-    warn_about "$commit" "$1"
-    commits+=("$commit")
+  # All of it was right. What changes from now on is not the work of the session.
+  rest=()
+  for file in "${session[@]}"; do
+    [[ $file == @(settings|untracked|hidden|missing)=* ]] || rest+=("$file")
   done
+  session=("${rest[@]}")
+  save_session || fail "cannot write $state"
 }
 
 # What is allowed, but worth a look.
@@ -258,8 +292,31 @@ back_to_branch() {
 
 # --- What an earlier run left
 
-# The loop may have been stopped before it checked what the last session committed. If a
-# person committed something after that, they have seen it.
+# A session that the loop did not accept, because it failed or the loop was killed. It is
+# judged again by what the loop wrote down, until a person commits on top.
+check_last_session() {
+  local head ended
+  if [[ ! -s $state ]]; then check_last_task; return; fi
+  mapfile -d '' -t session <"$state"
+  head=$(git rev-parse HEAD)
+  ended=$(recorded ended)
+  ended=${ended:-$head} # after a kill, nobody knows
+  step="$(recorded task) $(recorded stage)"
+  if [[ $ended == "$head" ]]; then
+    check_session
+    if [[ $step == FIX-* ]] && is_ticked "${step% *}"; then check_fix "${step% *}"; fi
+  elif ! git merge-base --is-ancestor "$ended" HEAD; then
+    # A person took its commits away or changed them. What it did outside them may be left.
+    session=("${session[@]/#before=*/before=$head}")
+    check_session
+  fi
+  accept_session
+  step="before the first session"
+  if [[ $ended != "$head" ]]; then check_last_task; fi
+}
+
+# The same without the state file, by the trailers. If a person committed something after the
+# last session, they have seen it.
 check_last_task() {
   local id stage commit
   read -r id stage <<<"$(trailer_of HEAD)"
@@ -333,6 +390,33 @@ trailer_of() { # <commit>
   value=$(git show -s --format='%(trailers:key=Production-Line,valueonly)' "$1" | sed -n 1p)
   [[ $value =~ ^(.+)/((T|FIX-)[0-9]+\ (test|build|fix))$ ]] || return 0
   [[ ${BASH_REMATCH[1]} != "${feature##*/}" ]] || echo "${BASH_REMATCH[2]}"
+}
+
+# One file for each feature and branch, in the Git directory of the worktree.
+state_file() {
+  local id
+  id=$(git hash-object --stdin <<<"$branch $feature")
+  echo "$(git rev-parse --absolute-git-dir)/production-line.$id"
+}
+
+# In one step, so that a killed loop leaves the old file or the new one.
+save_session() { printf '%s\0' "${session[@]}" >"$state.new" && mv -f "$state.new" "$state"; }
+
+accept_session() {
+  session=()
+  rm -f "$state"
+}
+
+list_recorded() { # <key>: puts its values in files
+  local entry
+  files=()
+  for entry in "${session[@]}"; do [[ $entry != "$1="* ]] || files+=("${entry#*=}"); done
+}
+
+recorded() { # <key>: prints its values, which have no line breaks
+  local files
+  list_recorded "$1"
+  ((${#files[@]} == 0)) || printf '%s\n' "${files[@]}"
 }
 
 # --- What the loop needs to start
@@ -566,9 +650,11 @@ except() { # <path>…: removes them from files
   files=("${rest[@]}")
 }
 
-# Everything that changes how Git behaves here: its configuration, excludes and hooks. Hooks
-# that the project commits are gates instead.
-git_settings() {
+# A hash of everything that changes how Git behaves here. The settings can have passwords.
+git_settings() { print_git_settings | git hash-object --stdin; }
+
+# Its configuration, excludes and hooks. Hooks that the project commits are gates instead.
+print_git_settings() {
   local excludes file files committed
   git config --list -z | tr '\0' '\n'
   excludes=$(git rev-parse --git-path info/exclude)
@@ -646,11 +732,21 @@ end() { # <exit code> <result>
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
   fi
+  if ((${#session[@]})); then keep_failure || warn "cannot write $state"; fi
   # A process that a session left would keep the lock if it were only closed.
   [[ -z $lock ]] || flock -u "$lock"
   for task in "${finished[@]}"; do echo "ralph: finished $task"; done
   echo "ralph: $2"
   exit "$1"
+}
+
+# For the next run, with the last commit that belongs to the session.
+keep_failure() {
+  local entry rest=() last
+  last=$(git rev-parse -q --verify "refs/heads/$branch") || last=
+  for entry in "${session[@]}"; do [[ $entry == ended=* ]] || rest+=("$entry"); done
+  session=("${rest[@]}" "ended=$last")
+  save_session
 }
 
 fail() { end 1 "FAILED $step: $1"; } # <reason>

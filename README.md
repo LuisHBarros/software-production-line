@@ -175,9 +175,10 @@ It warns, but goes on, if a session deleted tests, deleted files that were not i
 | `ralph: FAILED T04 3-build: the checks fail` | 1 |
 
 After an interruption, start it again: it goes on with the stage that is missing, and first checks
-what the last session committed. A commit of yours on top of it means that you have seen it. It
-never throws away uncommitted work. If tracked files have changes,
-it lists them and stops.
+what the last session did. A failure stays until you remove the problem or commit on top, which
+means that you have seen it. For this, the loop keeps a small file in the Git directory until it
+accepts a session. It never throws away uncommitted work. If tracked files have changes, it lists
+them and stops.
 
 **What it does not protect you from:** the allowed commands are not a sandbox, because `make` or
 `npm run` can start anything. It never pushes, and it blocks `git push` in the sessions, but not
@@ -280,8 +281,8 @@ your project/
     features/<feature>/        PLAN.md, TASKS.md, REVIEW.md, VERIFICATION.md
 ```
 
-The state is only in files and commits, so every session starts fresh and every step can be read
-in Git. The scripts judge results by Git and exit codes, never by what an agent says.
+The state of the work is only in files and commits, so every session starts fresh and every step
+can be read in Git. The scripts judge results by Git and exit codes, never by what an agent says.
 
 ## Migration
 
