@@ -609,6 +609,97 @@ test_a_reset_does_not_hide_a_changed_configuration() {
   expect_done
 }
 
+# The trailer of the last commit says that the build has started.
+test_a_useless_test_below_another_trailer_stays() {
+  stays T01 test 'useless_test; commit test; echo more >src/more; commit build' \
+    "T01 2-test" "the checks pass without the implementation"
+}
+
+test_a_missing_test_below_another_trailer_stays() {
+  stays T01 test 'echo one >src/one; commit test; echo more >src/more; commit build' \
+    "T01 2-test" "no commit changes a test"
+}
+
+test_finds_a_useless_test_below_another_trailer_after_a_kill() {
+  resume_project T01
+  first test 'useless_test; commit test; echo more >src/more; commit build; kill_loop'
+  ralph "$feature"
+  expect_found "the checks pass without the implementation"
+  expect_sessions "T01 test"
+}
+
+new_branch='implement; tick; git switch -qc other; echo two >gates.conf; git add src
+  git commit -qam work'
+test_a_changed_branch_stays() {
+  stays T01 build "$new_branch" "T01 3-build" "the branch changed"
+  git switch -q feature/x
+  ralph "$feature"
+  expect_done
+}
+
+test_finds_a_changed_branch_after_a_kill() { found_after_a_kill "$new_branch" "the branch changed"; }
+
+test_a_renamed_branch_stays() {
+  stays T01 build "$build git branch -m other" "T01 3-build" "the branch changed"
+}
+
+# The commit is another one, but its changes are the same.
+changed_gate='implement; tick; echo two >gates.conf; git add src; git commit -qam work'
+stays_after() { # <code of the build> <what the person does>
+  resume_project T01
+  first build "$1"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+  eval "$2"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+}
+
+test_stays_after_a_new_message() {
+  stays_after "$changed_gate" 'git commit -q --amend -m "a better message"'
+}
+
+test_stays_after_a_rebase() {
+  stays_after "$changed_gate" 'git switch -q main; echo main >src/main; git add src
+    git commit -qm "on main"; git switch -q feature/x; git rebase -q main'
+}
+
+test_stays_after_a_reset_of_a_part() {
+  stays_after "$changed_gate; echo more >src/more; commit build" 'git reset -q --hard HEAD~1'
+}
+
+test_stays_after_commits_of_another_feature() {
+  stays_after "$changed_gate" 'git commit -q --allow-empty -m "build: T01" \
+    -m "Production-Line: g/T01 build"'
+}
+
+test_goes_on_after_an_amended_commit() {
+  goes_on_after "$changed_gate" 'echo one >gates.conf; git commit -qa --amend -m "without the gate"'
+}
+
+# For example, the session reached its usage limit.
+test_does_not_blame_a_failed_session_for_later_changes() {
+  resume_project T01
+  first build 'exit 3'
+  ralph "$feature"
+  expect_failed "T01 3-build" "the session failed (exit 3)"
+  git config branch.feature/x.remote origin
+  echo note >notes
+  ralph "$feature"
+  expect_done
+}
+
+test_a_file_of_a_failed_session_stays() {
+  resume_project T01
+  first build "$left_file; exit 3"
+  ralph "$feature"
+  expect_failed "T01 3-build" "the session failed (exit 3)"
+  ralph "$feature"
+  expect_failed "T01 3-build" "new files that are not committed: src/left over"
+}
+
 # What was right after the session is the business of the person from then on.
 test_does_not_blame_the_session_for_later_changes() {
   resume_project T01
