@@ -33,3 +33,9 @@
 - Recurrences after enforcement: <count>
 - False positives: <count>
 - Remaining limitations: <limitations, or none observed>
+
+## Without a learning
+
+<!-- Confirmed findings that need no rule, so that the next run does not judge them again. -->
+
+- <feature>/<R-001>: <reason>

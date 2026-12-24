@@ -1,0 +1,108 @@
+# shellcheck shell=bash
+# Sourced by the other scripts, which have already changed to the root of the project.
+# Reads PROJECT.md. The functions print errors to stderr and return 1; they never exit.
+
+# The directory that has PROJECT.md.
+project_dir() {
+  local dir=${PRODUCTION_LINE_DIR:-}
+  if [[ -n $dir ]]; then
+    # Relative, because the callers compare it with the paths of Git.
+    dir=${dir%/}
+    dir=${dir#"$PWD"/}
+    [[ -f $dir/PROJECT.md ]] || {
+      echo "no PROJECT.md in $dir, the value of PRODUCTION_LINE_DIR" >&2
+      return 1
+    }
+    echo "$dir"
+    return
+  fi
+  for dir in .production-line docs; do
+    [[ -f $dir/PROJECT.md ]] && { echo "$dir"; return; }
+  done
+  echo "no PROJECT.md in .production-line/ or docs/: run project-discovery first" >&2
+  return 1
+}
+
+# setting <key>: the value of the first line "- <key>: value".
+setting() {
+  local dir value
+  dir=$(project_dir) || return 1
+  value=$(setting_in "$dir/PROJECT.md" "$1") || return 1
+  [[ -n $value ]] || { echo "$dir/PROJECT.md: the setting $1 is missing" >&2; return 1; }
+  printf '%s\n' "$value"
+}
+
+# optional_setting <key> <default>
+optional_setting() {
+  local dir value
+  dir=$(project_dir) || return 1
+  value=$(setting_in "$dir/PROJECT.md" "$1") || return 1
+  printf '%s\n' "${value:-$2}"
+}
+
+# items <list>: the items of a list separated by commas, one per line.
+items() {
+  tr ',' '\n' <<<"$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^$/d'
+}
+
+# setting_in <file> <key>: the value, or nothing if it is missing or a <placeholder>.
+setting_in() {
+  key="- $2:" awk '
+    index($0, ENVIRON["key"]) == 1 {
+      value = substr($0, length(ENVIRON["key"]) + 1)
+      gsub(/`/, "", value)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+      if (value !~ /^<.*>$/) print value
+      exit
+    }' <"$1"
+}
+
+# task_fields: the fields of every task in the TASKS.md on stdin. Prints for each of their lines,
+# separated by tabs: the task, the field, the line where the field starts, this line, the text.
+# The text can start after empty lines. It ends at the next field, heading or empty line.
+task_fields() {
+  awk '
+    function print_line(text) {
+      gsub(/`/, "", text)
+      gsub(/[[:space:]]+/, " ", text)
+      sub(/^ ?([-*+] )? */, "", text)
+      sub(/ $/, "", text)
+      if (text != "") started = 1
+      print id "\t" field "\t" start "\t" NR "\t" text
+    }
+    /^- \[[ x]\] (T|FIX-)[0-9]+ +[^ ]/ {
+      id = substr($0, 7)
+      sub(/ .*/, "", id)
+      field = ""
+      next
+    }
+    /^#/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]+\[ \]/ { field = ""; next }
+    /^[[:space:]]*[A-Z][A-Za-z ]*:/ {
+      field = $0
+      sub(/^[[:space:]]+/, "", field)
+      sub(/:.*/, "", field)
+      start = NR
+      started = 0
+      if (id != "") print_line(substr($0, index($0, ":") + 1))
+      next
+    }
+    /^[[:space:]]*$/ { if (started) field = ""; next }
+    id != "" && field != "" { print_line($0) }'
+}
+
+# task_field <task> <field>: the lines of one of them.
+task_field() {
+  task_fields | id=$1 name=$2 awk -F '\t' '
+    $1 == ENVIRON["id"] && $2 == ENVIRON["name"] && $5 != "" { print $5 }'
+}
+
+# decision <finding>: its Decision in the REVIEW.md on stdin.
+decision() {
+  id=$1 awk '
+    /^##? / { inside = 0 }
+    /^###? R-[0-9]+/ { sub(/[^A-Z0-9-].*/, "", $2); inside = $2 == ENVIRON["id"] }
+    inside && /^- Decision:/ { sub(/^- Decision:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print }'
+}
+
+# ids <pattern>: the words on stdin that match it, one per line.
+ids() { tr -cs 'A-Za-z0-9-' '\n' | { grep -xE "$1" || true; }; }

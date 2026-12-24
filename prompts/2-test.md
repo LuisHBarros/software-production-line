@@ -1,51 +1,41 @@
 Feature directory: [FEATURE_DIR]
 
-Implement tests for the following task:
-[TASK_ID]
+# Stage 2 — Test
 
-Read the approved requirements, PLAN.md,
-TASKS.md and project conventions.
+Write the tests of task [TASK_ID], and nothing that makes them pass.
 
-Before writing tests:
-- Inspect existing tests and testing patterns.
-- Run the baseline checks.
-- Stop if unrelated failures exist.
+## Inputs
 
-Write tests that verify:
-- Observable expected behavior.
-- Acceptance criteria.
-- Relevant failure scenarios.
-- Business invariants.
-- Boundary conditions.
-- Relevant concurrency and security constraints.
+- `PLAN.md` with the approved requirements, and the task in `TASKS.md`.
+- Tests in `PROJECT.md`: the conventions, and the environments that the tests need.
+- The existing tests and the code around the task.
+- [The check](../scripts/check.sh), which runs all quality gates.
 
-Requirements:
-- Test behavior rather than implementation details.
-- Follow existing project testing conventions.
-- Avoid unnecessary mocks.
-- Do not modify production code.
-- Do not weaken existing tests.
-- Do not modify quality gates.
-- Do not introduce unapproved dependencies.
+## Outputs
 
-Run the new tests. A test ending in Dialect is
-skipped on SQLite: run it on PostgreSQL and MySQL.
+- A commit with the failing tests, and with the declarations that they need, if any. Its
+  trailer is `Production-Line: <feature>/[TASK_ID] test`.
+- The box in `TASKS.md` stays open.
 
-Confirm that they fail because the required
-behavior is missing or incorrect.
+## Procedure
 
-Compilation errors, infrastructure failures
-and unrelated failures are not valid evidence.
+Use [test-driven-development](../skills/test-driven-development/SKILL.md): Before you start,
+and Red. Leave Green to stage 3.
 
-If a meaningful failing test cannot be produced,
-stop and explain why.
+## Limits
 
-Commit the failing tests separately.
+- Do not change production code. The only exception is the empty declaration that the skill
+  describes, and only if `PLAN.md` names it.
 
-Report:
-- Task ID.
-- Covered acceptance criteria.
-- Tests created.
-- Expected failure.
-- Actual failure.
-- Remaining coverage gaps.
+## Stop if
+
+- The skill tells you to stop: a check fails that has nothing to do with this task, or no
+  meaningful failing test is possible.
+- A test needs a declaration that `PLAN.md` does not name.
+
+## Report
+
+- Task ID and the acceptance criteria that the tests cover.
+- Tests created, and declarations added to production code, if any.
+- The expected failure and the actual failure.
+- Remaining gaps in coverage.

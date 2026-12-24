@@ -1,0 +1,14 @@
+diff --git a/bill_test.go b/bill_test.go
+index 26ad6e2..2c6fe19 100644
+--- a/bill_test.go
++++ b/bill_test.go
+@@ -21,3 +21,9 @@ func TestAddTip(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestSplitRemainder(t *testing.T) {
++	if got, want := Split(1000, 3), []int{334, 333, 333}; !slices.Equal(got, want) {
++		t.Errorf("Split(1000, 3) = %v, want %v", got, want)
++	}
++}

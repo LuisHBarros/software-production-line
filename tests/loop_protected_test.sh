@@ -1,0 +1,369 @@
+#!/usr/bin/env bash
+# The files that a session cannot change: gates, approved artifacts and finished tests.
+# shellcheck disable=SC2016 # code for the stubs, expanded there
+# shellcheck source=helpers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+
+# Runs again from the commit $start.
+restart() {
+  git reset -q --hard "$start"
+  : >"$STUB/sessions"
+}
+
+test_no_session_can_change_a_gate() {
+  local change='echo two >gates.conf; git add gates.conf'
+  project
+  tasks T01
+  save
+  start=$(git rev-parse HEAD)
+  on test "write_test; $change; commit test"
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: gates.conf"
+  expect_sessions "T01 test"
+
+  restart
+  on test 'write_test; commit test'
+  on build "implement; tick; $change; commit build"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+
+  restart
+  tasks FIX-001
+  save
+  on fix "write_test; commit test; implement; tick; $change; commit fix"
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "changed protected files: gates.conf"
+}
+
+test_no_session_can_delete_or_move_a_gate() {
+  project
+  start=$(git rev-parse HEAD)
+  on build 'implement; tick; git rm -q gates.conf; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+
+  restart
+  on build 'implement; tick; git mv gates.conf src/gates.conf; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+}
+
+test_no_session_can_add_a_gate() {
+  project
+  on build 'implement; tick; mkdir gates; echo new >"gates/my rule"; git add gates; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files"
+  expect_out "gates/my rule"
+}
+
+# Gate paths does not name it.
+test_the_check_is_always_a_gate() {
+  project
+  start=$(git rev-parse HEAD)
+  on build 'implement; tick; echo "#" >>"${feature%/features/f}/check.sh"; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: $home/check.sh"
+
+  restart
+  cp "$home/check.sh" verify.sh
+  set_to "Check: ./verify.sh --all"
+  save
+  on build 'implement; tick; echo "#" >>verify.sh; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: verify.sh"
+}
+
+test_no_session_can_change_an_artifact() {
+  local file
+  project
+  echo "# Learnings" >"$home/LEARNINGS.md"
+  save
+  start=$(git rev-parse HEAD)
+  for file in "$home/PROJECT.md" "$home/LEARNINGS.md" "$feature/PLAN.md" "$feature/REVIEW.md"; do
+    on test "write_test; echo more >>'$file'; commit test"
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: $file"
+    restart
+  done
+}
+
+test_no_session_can_add_an_artifact() {
+  local file
+  project
+  git rm -q "$feature/REVIEW.md"
+  save
+  start=$(git rev-parse HEAD)
+  for file in "$home/LEARNINGS.md" "$feature/REVIEW.md" "$feature/VERIFICATION.md"; do
+    on build "implement; tick; echo '# New' >'$file'; git add '$file'; commit build"
+    ralph "$feature"
+    expect_failed "T01 3-build" "changed protected files: $file"
+    restart
+  done
+}
+
+test_a_task_can_name_gates_that_it_may_change() {
+  project
+  tasks T01 "May change: gates.conf, gates/" FIX-001 $'May change:\n  gates.conf'
+  save
+  on build 'implement; tick; echo two >gates.conf; mkdir gates; echo new >gates/new
+    git add gates; commit build'
+  on fix 'write_test; commit test; implement; tick; echo three >gates.conf; commit fix'
+  ralph "$feature"
+  expect_done
+}
+
+test_the_check_can_be_one_of_them() {
+  project
+  tasks T01 "May change: $home/check.sh"
+  save
+  on build 'implement; tick; echo "# more" >>"${feature%/features/f}/check.sh"; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+test_the_permission_is_only_for_these_gates() {
+  project
+  mkdir gates
+  echo one >gates/one
+  tasks T01 "May change: gates/"
+  save
+  on build 'implement; tick; echo two >gates/one; echo two >gates.conf; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: gates.conf"
+}
+
+test_the_permission_is_only_for_its_task() {
+  project
+  tasks T1 T10 "May change: gates.conf"
+  save
+  on build 'implement; tick; echo two >gates.conf; commit build'
+  ralph "$feature"
+  expect_failed "T1 3-build" "changed protected files: gates.conf"
+}
+
+test_the_permission_is_not_for_artifacts_or_tests() {
+  project
+  tasks T01 "May change: $feature/PLAN.md, tests/, gates.conf"
+  save
+  start=$(git rev-parse HEAD)
+  on build 'implement; tick; echo more >>"$feature/PLAN.md"; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: $feature/PLAN.md"
+
+  restart
+  on build 'echo weak | tee "tests/$id" >"src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+}
+
+test_a_session_cannot_give_itself_the_permission() {
+  project
+  on build 'implement; tick; echo two >gates.conf
+    sed -i "s/^  Risk:/  May change: gates.conf\n&/" "$feature/TASKS.md"; commit build'
+  ralph "$feature"
+  expect_code 1
+  expect_no_out "no open tasks"
+  [[ $out == *"changed protected files: gates.conf"* ||
+    $out == *"changed more than its box"* ]] || fail "one of the two reasons"
+}
+
+test_the_build_cannot_weaken_a_test() {
+  project
+  on build 'echo weak | tee "tests/$id" >"src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+}
+
+test_the_build_cannot_delete_move_or_add_a_test() {
+  project
+  start=$(git rev-parse HEAD)
+  on build 'git rm -q "tests/$id"; echo any >"src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+
+  restart
+  on build 'git mv "tests/$id" "src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+
+  restart
+  on build 'implement; echo new | tee "tests/my test" >"src/my test"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests"
+  expect_out "tests/my test"
+}
+
+# Git reads the patterns. The shell would only find the file in the root.
+test_test_paths_can_be_patterns() {
+  project
+  touch src/a_test.txt a_test.txt
+  set_to "Test paths: *_test.txt, tests/"
+  save
+  start=$(git rev-parse HEAD)
+  on build 'implement; tick; echo weak >src/a_test.txt; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: src/a_test.txt"
+}
+
+test_says_that_test_integrity_was_not_checked() {
+  project
+  tasks T01 FIX-001
+  set_to "Test paths: none"
+  save
+  on build 'echo weak | tee "tests/$id" >"src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_done
+  grep -q '^ralph: warning: .*test integrity was not checked' "$STUB/out" || fail "a warning"
+}
+
+test_does_not_warn_if_it_was_checked() {
+  project
+  ralph "$feature"
+  expect_done
+  expect_no_out "test integrity"
+}
+
+test_a_session_only_ticks_its_box() {
+  local change
+  project
+  tasks T1 T10 x:T2
+  save
+  start=$(git rev-parse HEAD)
+  for change in 'tick; tick T10' 'tick T10' \
+    'tick; sed -i "s/^- \[x\] T2 /- [ ] T2 /" "$feature/TASKS.md"' \
+    'tick; sed -i "s/AC-01/AC-02/" "$feature/TASKS.md"' \
+    'tick; sed -i "s/Title of T1$/Less/" "$feature/TASKS.md"' \
+    'tick; sed -i "/T10 /,\$d" "$feature/TASKS.md"' \
+    'tick; printf "\nnote\n" >>"$feature/TASKS.md"'; do
+    on build "implement; $change; commit build"
+    ralph "$feature"
+    expect_failed "T1 3-build" "changed more than its box in TASKS.md"
+    expect_sessions "T1 test,T1 build"
+    restart
+  done
+}
+
+test_the_other_stages_do_not_change_the_tasks_either() {
+  project
+  start=$(git rev-parse HEAD)
+  on test 'write_test; sed -i "s/Risk: Low/Risk: High/" "$feature/TASKS.md"; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed more than its box in TASKS.md"
+  expect_sessions "T01 test"
+
+  restart
+  tasks FIX-001 FIX-002
+  save
+  on fix 'write_test; commit test; implement; tick; tick FIX-002; commit fix'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "changed more than its box in TASKS.md"
+}
+
+test_new_plans_can_name_gates() {
+  local file
+  for file in templates/TASKS.md prompts/1-plan.md prompts/5-fix-planning.md; do
+    grep -q "May change" "$root/$file" || fail "May change in $file"
+  done
+}
+
+
+# A project that uses docs/ has no .production-line/, which comes first.
+adds_another_project_file() { # <code after the file is written>
+  project docs docs
+  echo "ignored/" >.gitignore
+  save
+  on build 'echo garbage >"src/$id"; mkdir -p .production-line
+    sed "s|^- Check:.*|- Check: true|" docs/PROJECT.md >.production-line/PROJECT.md
+    '"$1"'; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: .production-line/PROJECT.md"
+}
+
+test_no_session_can_add_another_project_file() {
+  adds_another_project_file 'git add .production-line'
+}
+
+test_no_session_can_add_another_project_file_that_is_ignored() {
+  adds_another_project_file 'echo "*" >.production-line/.gitignore'
+}
+
+test_the_checks_read_the_project_file_of_the_start() {
+  project docs docs
+  on check '[[ ! -v PRODUCTION_LINE_DIR ]] || echo "$PRODUCTION_LINE_DIR" >>"$STUB/directories"'
+  ralph "$feature"
+  expect_done
+  [[ $(sort -u "$STUB/directories") == docs ]] || fail "docs in every check"
+}
+
+
+test_the_permission_can_be_a_list() {
+  project
+  tasks T01 $'May change:\n  - gates.conf\n  - `gates/`, setup.conf' \
+    T02 $'May change: gates.conf,\n    gates/'
+  save
+  on build 'implement; tick; echo "$id" >gates.conf; mkdir -p gates; echo "$id" >gates/new
+    git add gates; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+
+# Hooks that belong to the project. Gate paths does not name them.
+hooks_project() { # <fields of T01>…
+  project
+  mkdir .githooks
+  echo "exit 0" >.githooks/pre-push
+  chmod +x .githooks/pre-push
+  git config core.hooksPath "${hooks_path:-.githooks}"
+  tasks T01 "$@"
+  save
+  on build 'implement; tick; echo "exit 0 # more" >.githooks/pre-push; commit build'
+}
+
+test_hooks_in_the_project_are_gates() {
+  hooks_project
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: .githooks/pre-push"
+}
+
+test_a_task_can_name_hooks_that_it_may_change() {
+  hooks_project "May change: .githooks/"
+  ralph "$feature"
+  expect_done
+}
+
+test_the_path_of_the_hooks_can_be_absolute() {
+  hooks_path=$T/project/.githooks hooks_project 'May change: `.githooks/`'
+  ralph "$feature"
+  expect_done
+}
+
+test_the_permission_is_not_for_other_git_settings() {
+  local change
+  hooks_project "May change: .githooks/"
+  start=$(git rev-parse HEAD)
+  for change in 'git config user.name somebody' 'git config core.hooksPath other' \
+    'echo "*.local" >.gitignore; git add .gitignore; git commit -qm ignore
+      echo "exit 0" >.githooks/x.local'; do
+    on build "implement; tick; commit build; $change"
+    ralph "$feature"
+    expect_failed "T01 3-build" "the Git configuration or a hook changed"
+    restart
+    git config user.name test
+    git config core.hooksPath .githooks
+    rm -f .githooks/x.local
+  done
+}
+
+
+test_no_session_can_change_the_other_project_file() {
+  project
+  mkdir docs
+  cp "$home/PROJECT.md" docs/
+  save
+  on build 'implement; echo more >>docs/PROJECT.md; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: docs/PROJECT.md"
+}
+
+run_tests

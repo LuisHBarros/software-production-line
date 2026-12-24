@@ -1,0 +1,11 @@
+diff --git a/bill.go b/bill.go
+index de5ec5c..5179f6c 100644
+--- a/bill.go
++++ b/bill.go
+@@ -12,5 +12,5 @@ func Split(total, people int) []int {
+ 
+ // AddTip adds a tip in percent to a total. Half a cent or more is rounded up.
+ func AddTip(total, percent int) int {
+-	return 0
++	return total + (total*percent+50)/100
+ }

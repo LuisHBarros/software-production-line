@@ -2,53 +2,73 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-This is a set of prompts for Claude Code: ten stages that take a feature from requirements
-to verified code. The work itself happens in another project, go-museion for now. Here you
-change the prompts, templates and scripts; there is nothing to build. `README.md` says how
-they are used, and `production-line.md` has the rules for the agent that runs a stage.
+This is a framework of prompts, skills and scripts for coding agents: ten stages that take a
+feature from requirements to verified code. The work itself happens in another project, in any
+language. Here you change the framework; there is nothing to build. `README.md` says how it is
+used, and `production-line.md` has the rules for the agent that runs a stage.
 
 ## Commands
 
 ```sh
-for f in scripts/*.sh; do bash -n "$f"; done   # syntax; also shellcheck, if it is installed
+.production-line/check.sh          # every gate: bash -n, shellcheck and all tests
+tests/run.sh loop_test.sh          # one test file, or several
 ```
 
-There are no automatic tests. Never try out `ralph.sh` with the real `claude`: it starts
-real sessions, which count towards the user's limits, and makes commits. Use a throwaway git
-repository, on a branch other than `master`, with stubs for `claude`, `make` and
-`golangci-lint` first in `PATH`:
+The gate needs shellcheck, Go, Python 3 and Node.js with support for TypeScript. A missing one is
+a failure.
 
-- The `claude` stub reads the prompt from stdin, commits something and, except in stage 2,
-  changes the box of the task to `- [x]`. The script must reach "no open tasks".
-- Then break one thing at a time: no commit, a box left open, a `make` that fails. Each must
-  stop the script with exit code 1.
+**Never start a real agent in a test:** its sessions count towards the user's limits, and it makes
+commits. The tests use a throwaway repository and a stub (`tests/helpers.sh`), and
+`tests/fixtures/agent.sh` plays the agent for the Go, Python and TypeScript projects.
+
+A new `tests/*_test.sh` runs without being registered. It sources `helpers.sh`, defines functions
+called `test_*` and ends with `run_tests`.
+
+## Where something goes
+
+| What | Where |
+| --- | --- |
+| A rule for every stage | `production-line.md` |
+| Inputs, outputs and stop conditions of one stage | its file in `prompts/` |
+| How something is done | one file in `skills/`, which a stage links to |
+| The structure of an artifact | `templates/` |
+| What depends on one agent | `adapters/` only |
+| What depends on one project or technology | not here: in the `PROJECT.md` of that project |
+
+A test fails if `production-line.md`, `prompts/`, `skills/`, `templates/` or `scripts/` name a
+language, a tool or an agent.
 
 ## How the parts fit together
 
-- **A stage runs in the other project.** Its session starts there, so do not count on it
-  reading this file. A rule for one stage goes in its prompt, a rule for all of them in
-  `production-line.md`. `ralph.sh` sends only the prompt, so stages 2, 3 and 6 must also
-  work without `production-line.md`.
-- **Paths.** In a prompt, `../` is relative to the prompt's own file and any other path to
-  the root of the other project. `CLAUDE.md` and `scripts/` in a prompt are therefore the
-  other project's, not these. `ralph.sh` replaces `../scripts/check.sh` with its full path;
-  a new `../` path in stages 2, 3 or 6 needs the same.
-- **Placeholders** are `[description]`, `[FEATURE_DIR]`, `[TASK_ID]` and `[LEARNING_IDS]`.
-  `ralph.sh` fills in `[FEATURE_DIR]` and `[TASK_ID]` only.
-- **Files carry the state between sessions.** Stage 1 writes `PLAN.md` and `TASKS.md`, 4
-  writes `REVIEW.md`, 5 turns its approved findings into tasks for 6, 7 writes
-  `VERIFICATION.md`, and 8 turns the findings into `LEARNINGS.md` for 9.
-- **Only a person decides.** No prompt or script may set `APPROVED`, `REJECTED` or
-  `DEFERRED`, or go past a point where a stage stops for approval.
+- **A stage runs in the other project.** Its session starts there and does not read this file.
+- **The loop sends one text:** `production-line.md`, the prompt of the stage and the skills that it
+  links to. It makes links absolute and fills in `[FEATURE_DIR]` and `[TASK_ID]`. Nobody can answer
+  a question there, so stages 2, 3 and 6 stop and report instead of asking.
+- **Paths.** A Markdown link is relative to its own file. A path in `code` is relative to the root
+  of the other project.
+- **Files and commits carry the state between sessions.** The trailer
+  `Production-Line: <feature>/<task> <test|build|fix>` lets the loop continue after an interruption.
+  A session that the loop has not accepted is also described in `production-line.<hash>` in the Git
+  directory, so that the next run finds the same failure.
+- **The loop verifies with Git and exit codes**, never by what a session says.
+- **Only a person decides.** No prompt or script may set `APPROVED`, `REJECTED` or `DEFERRED`, or
+  go past a point where a stage stops for approval.
 - **The prompts use the templates, never the examples.** Where they differ, the template is
   right.
+- `How to use it/` is a guide for people. `.claude/settings.json` stops Claude Code from reading or
+  changing it. If a change needs an update there, tell the user the exact text. Do not work around
+  the rule.
 
 ## Change these together
 
-- **The name or number of a stage:** its links in `README.md`, the list and the diagram in
-  `production-line.md`, and `ralph.sh`, which has the file names of stages 2, 3 and 6.
-- **The task line**, `- [ ] T01 — title` or `- [ ] FIX-001 — title`: `ralph.sh`, which reads
-  it with `sed` and `grep`, `templates/TASKS.md`, and the two task examples.
-- **A field of a template:** the stage that writes it, the stages that read it, and the
-  example.
-- **Something only true for go-museion:** the table under "Another project" in `README.md`.
+- **The name or number of a stage:** its links in `README.md` and in the guide, the list in
+  `production-line.md`, and `scripts/ralph.sh`.
+- **The task line or a field of a task:** `templates/TASKS.md`, `scripts/lib.sh`,
+  `scripts/ralph.sh`, `scripts/artifacts.sh`, and the two task examples.
+- **A setting of `PROJECT.md`:** `templates/PROJECT.md`, the script that reads it,
+  `scripts/artifacts.sh`, the skill project-discovery, and the table in `README.md`.
+- **A field or status of another template:** the stage or skill that writes it, those that read it,
+  `scripts/artifacts.sh`, and the example.
+- **A message of the loop:** its test, and the table in `How to use it/README.md`.
+- **What an adapter gets:** `scripts/ralph.sh`, every file in `adapters/`, and the table in
+  `README.md`.

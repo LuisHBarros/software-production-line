@@ -1,0 +1,13 @@
+diff --git a/slugs/__init__.py b/slugs/__init__.py
+index cae6f35..f869538 100644
+--- a/slugs/__init__.py
++++ b/slugs/__init__.py
+@@ -5,7 +5,7 @@ import re
+ 
+ def slugify(title):
+     """Lower case letters and digits, with single dashes between the words."""
+-    return re.sub(r"[^a-z0-9]+", "-", title.lower())
++    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+ 
+ 
+ def unique(slug, taken):

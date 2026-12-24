@@ -1,64 +1,860 @@
 #!/usr/bin/env bash
-# scripts/ralph.sh <feature-dir> [max-tasks]
-# Run it in the project to work on, not here. Works through the open tasks of
-# <feature-dir>/TASKS.md, each stage in a fresh Claude session: T tasks with stages 2 and
-# 3, FIX tasks with stage 6. It stops at the first task that is not finished. It never
-# pushes, reviews or approves.
+# scripts/ralph.sh [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]
+# Run it in the project to work on. Works through the open tasks of <feature-dir>/TASKS.md,
+# each stage in a fresh session of the agent: T tasks with stages 2 and 3, FIX tasks with
+# stage 6. It stops at the first task that is not finished. It never pushes, reviews or
+# approves. The agent is adapters/<name>.sh or a path, by default $PRODUCTION_LINE_AGENT.
+# The last line is the result: "ralph: DONE", "ralph: LIMIT" or "ralph: FAILED".
 set -euo pipefail
+shopt -s inherit_errexit
 
-die() { echo "ralph: $*" >&2; exit 1; }
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/lib.sh"
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-stages="$here/../prompts"
+# Where the loop is, for the message about a failure.
+step="before the first session"
+tests=()    # Test paths
+commits=()  # of the current task, the oldest first
+finished=() # "T01: <commit> <commit>"
+child=      # the command that has a time limit
+marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
+lock=       # the file descriptor of the lock
+detached=   # set while the loop is on the test commit of a fix
+session=()  # what is known about a session that is not accepted yet, like "task=T01"
+state=      # the file with the same, for the next run
+ending=     # set at the end of the loop
+# The places where the scripts look for it. No session can add one.
+project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 
-feature=${1:?usage: ralph.sh <feature-dir> [max-tasks]}
-max=${2:-10}
-[[ $max =~ ^[1-9][0-9]*$ ]] || die "max-tasks must be a positive number"
+main() {
+  local id
+  read_arguments "$@"
+  exec 2>&1
+  trap 'fail "an unexpected error"' EXIT
+  trap 'fail "interrupted"' INT TERM HUP
 
-cd "$(git rev-parse --show-toplevel)"
-tasks="$feature/TASKS.md"
-[[ -f $feature/PLAN.md && -f $tasks ]] || die "$feature needs PLAN.md and TASKS.md (path from the repository root)"
-[[ $(git branch --show-current) != master ]] || die "create a feature branch first"
+  command -v timeout >/dev/null || fail "timeout is not installed"
+  lock_worktree
+  require_branch
+  require_approved_artifacts
+  read_settings
+  require_feature_branch
+  require_no_changes
+  require_current_sources
 
-require_clean() {
-  git diff --quiet HEAD -- || die "$1: there are uncommitted changes"
+  state=$(state_file)
+  check_last_session
+  id=$(next_task)
+  find_interrupted_work "$id"
+  if ((${#commits[@]} == 0)); then
+    checks_pass || fail_at_the_start
+  elif [[ $(trailer_of "${commits[-1]}") == "$id test" ]]; then
+    [[ $id != T* ]] || require_a_test
+    if checks_pass; then fail "$id: the checks pass without the implementation"; fi
+  fi # with a part of the implementation, both are possible
+
+  while [[ -n $id ]]; do
+    ((${#finished[@]} < max)) ||
+      end 0 "LIMIT: ${#finished[@]} tasks finished, next is $id"
+    ((${#finished[@]} == 0)) || step="before $id"
+    require_ready "$id"
+    run_task "$id"
+    id=$(next_task)
+  done
+  end 0 "DONE: no open tasks"
 }
 
-run_stage() { # <stage file> <task id>
-  echo "== $2: $1"
-  local prompt
-  prompt=$(<"$stages/$1")
-  prompt=${prompt//'[TASK_ID]'/"$2"}
-  prompt=${prompt//'[FEATURE_DIR]'/"$feature"}
-  # The session gets the text without its file, so ../ would mean nothing there.
-  prompt=${prompt//'../scripts/check.sh'/"$here/check.sh"}
-  claude -p --permission-mode acceptEdits --allowedTools \
-    "Bash(go:*)" "Bash(gofmt:*)" "Bash(make:*)" "Bash(golangci-lint:*)" "Bash($here/check.sh:*)" \
-    "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" \
-    "Bash(git add:*)" "Bash(git commit:*)" <<< "$prompt"
+fail_at_the_start() {
+  list ls-files -z --others --exclude-standard
+  ((${#files[@]} == 0)) || warn "files that are not committed, maybe left by an interrupted" \
+    "session: $(joined "${files[@]}")"
+  fail "the checks fail"
 }
 
-require_clean "before starting"
-
-for ((n = 0; n < max; n++)); do
-  id=$(sed -nE 's/^- \[ \] ((T|FIX-)[0-9]+) .*/\1/p' "$tasks" | head -n 1)
-  [[ -n $id ]] || { echo "ralph: no open tasks"; exit 0; }
-
-  if [[ $id == T* ]]; then
-    before=$(git rev-parse HEAD)
-    run_stage 2-test.md "$id"
-    [[ $(git rev-parse HEAD) != "$before" ]] || die "$id: stage 2 committed no tests"
-    stage=3-build.md
+# With commits from an earlier run, the tests of the task are there already, and maybe a part
+# of the implementation.
+run_task() { # <task>
+  if [[ $1 == T* ]]; then
+    if ((${#commits[@]} == 0)); then
+      run_session "$1" 2-test
+      require_a_test
+      if checks_pass; then fail "the checks pass without the implementation"; fi
+      accept_session
+    fi
+    run_session "$1" 3-build
+    is_ticked "$1" || fail "not marked as completed"
   else
-    stage=6-fix-execution.md
+    run_session "$1" 6-fix-execution
+    is_ticked "$1" || fail "not marked as completed"
+    check_fix "$1"
+  fi
+  checks_pass || fail "the checks fail"
+  accept_session
+  finished+=("$1: $(git show -s --format=%h "${commits[@]}" | paste -sd' ' -)")
+  commits=()
+}
+
+run_session() { # <task> <stage>
+  local text count file
+  step="$1 $2"
+  text=$(session_text "$1" "$2")
+  count=${GIT_CONFIG_COUNT:-0}
+
+  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2")
+  session+=("before=$(git rev-parse HEAD)" "settings=$(git_settings)")
+  session+=("${commits[@]/#/earlier=}")
+  list ls-files -z --others --exclude-standard
+  session+=("${files[@]/#/untracked=}")
+  list_hidden
+  session+=("${files[@]/#/hidden=}")
+  for file in "${project_files[@]}"; do [[ -e $file ]] || session+=("missing=$file"); done
+  save_session || fail "cannot write $state"
+
+  echo "== $step"
+  # The last three make Git replace every URL that it pushes to.
+  limited "$stage_timeout" \
+    env PL_TASK="$1" PL_STAGE="$2" PL_ALLOWED_COMMANDS="$(allowed_commands)" \
+    GIT_CONFIG_COUNT=$((count + 1)) \
+    "GIT_CONFIG_KEY_$count=url.push-is-blocked://.pushInsteadOf" "GIT_CONFIG_VALUE_$count=" \
+    "$adapter" "${agent_arguments[@]}" <<<"$text"
+  ! took_too_long || fail "the session took longer than $stage_timeout"
+  ((status == 0)) || fail "the session failed (exit $status)"
+  check_branch
+  [[ $(git rev-parse HEAD) != "$(recorded before)" ]] || fail "nothing was committed"
+  check_session
+}
+
+# Everything that the session must not have done. Puts its commits in commits, after those of
+# the task from earlier sessions.
+check_session() {
+  local task stage before new commit
+  task=$(recorded task)
+  stage=$(recorded stage)
+  before=$(recorded before)
+  check_branch
+  git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
+  look_around
+  [[ -z $problem ]] || fail "$problem"
+  require_no_changes
+
+  mapfile -t commits < <(recorded earlier)
+  new=$(git rev-list --reverse "$before..$(ended)")
+  for commit in $new; do
+    check_commit "$commit" "$task" "$stage"
+    warn_about "$commit" "$task"
+    commits+=("$commit")
+  done
+}
+
+check_branch() {
+  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$(recorded branch)" ]] || fail "the branch changed"
+}
+
+# What a session can change without a commit. Sets problem, or forgets how it was before: what
+# changes from then on is not the work of the session.
+look_around() {
+  local entry before untracked missing=() rest=()
+  problem=
+  before=$(recorded settings)
+  [[ -n $before ]] || return 0
+  if [[ $(git_settings) != "$before" ]]; then
+    problem="the Git configuration or a hook changed"
+    return
+  fi
+  # Also if Git ignores it, because the next run would read it.
+  list_recorded missing
+  for entry in "${files[@]}"; do
+    [[ ! -e $entry ]] || { problem="changed protected files: $entry"; return; }
+  done
+  list_recorded hidden
+  rest=("${files[@]}")
+  list_hidden
+  except "${rest[@]}"
+  ((${#files[@]} == 0)) || { problem="changes hidden from Git: $(joined "${files[@]}")"; return; }
+  list_recorded untracked
+  untracked=("${files[@]}")
+  list ls-files -z --others --exclude-standard
+  except "${untracked[@]}"
+  ((${#files[@]} == 0)) ||
+    { problem="new files that are not committed: $(joined "${files[@]}")"; return; }
+
+  for entry in "${untracked[@]}"; do
+    [[ -e $entry || -L $entry ]] || missing+=("$entry")
+  done
+  ((${#missing[@]} == 0)) ||
+    warn "the session deleted files that were not in Git: $(joined "${missing[@]}")"
+
+  rest=()
+  for entry in "${session[@]}"; do
+    [[ $entry == @(settings|untracked|hidden|missing)=* ]] || rest+=("$entry")
+  done
+  session=("${rest[@]}")
+  save_session || fail "cannot write $state"
+}
+
+# What is allowed, but worth a look.
+warn_about() { # <commit> <task>
+  local id
+  id=$(git rev-parse --short "$1")
+  [[ " $2 test $2 build $2 fix " == *" $(trailer_of "$1") "* ]] ||
+    warn "$id has no trailer, so a new run cannot continue there"
+  list_committed "$1" ":(glob)**/.gitignore"
+  ((${#files[@]} == 0)) ||
+    warn "$id changes $(joined "${files[@]}"): look for files that are not committed"
+  ((${#tests[@]})) || return 0
+  # A test that only moved is not deleted.
+  list diff-tree -r --name-only -M --diff-filter=D -z "$1^" "$1" -- "${tests[@]}"
+  ((${#files[@]} == 0)) || warn "$id deletes tests: $(joined "${files[@]}")"
+}
+
+# False if the checks fail. Checks that take too long say nothing, so they are an error.
+checks_pass() {
+  limited "$check_timeout" "$here/check.sh" </dev/null
+  ! took_too_long || fail "the checks took longer than $check_timeout"
+  list_changes
+  ((${#files[@]} == 0)) || fail "the checks change tracked files: $(joined "${files[@]}")"
+  ((status == 0))
+}
+
+# --- What a session may commit
+
+# The same rules after a session and at the start of the loop, one commit at a time.
+check_commit() { # <commit> <task> <stage>
+  ! git rev-parse -q --verify "$1^2" >/dev/null || fail "a merge was committed"
+  check_protected_files "$1" "$2"
+  check_box "$1" "$2" "$3"
+  [[ $3 != 3-build ]] || check_tests_unchanged "$1"
+}
+
+check_protected_files() { # <commit> <task>
+  local may_change changed
+  list_committed "$1" "${artifacts[@]}"
+  ((${#files[@]} == 0)) || fail "changed protected files: $(joined "${files[@]}")"
+
+  # As it was before the commit, so that a session cannot give itself the permission.
+  mapfile -t may_change < <(items "$(git show "$1^:$tasks" | task_field "$2" "May change")")
+  list_committed "$1" "${may_change[@]}"
+  changed=("${files[@]}")
+  list_committed "$1" "${gates[@]}"
+  except "${changed[@]}"
+  ((${#files[@]} == 0)) || fail "changed protected files: $(joined "${files[@]}")"
+}
+
+check_box() { # <commit> <task> <stage>
+  local before after open=$'\n'"- [ ] $2 " done=$'\n'"- [x] $2 "
+  # The dot keeps the empty lines at the end, and the first line gets a line break too.
+  before=$'\n'$(git show "$1^:$tasks"; echo .)
+  after=$'\n'$(git show "$1:$tasks" || true; echo .)
+  [[ $after != "$before" ]] || return 0
+  [[ $after == "${before/"$open"/"$done"}" ]] ||
+    fail "changed more than its box in TASKS.md"
+  [[ $3 != 2-test ]] || fail "marked as completed before the implementation"
+}
+
+check_tests_unchanged() { # <commit>
+  list_committed "$1" "${tests[@]}"
+  ((${#files[@]} == 0)) || fail "changed tests: $(joined "${files[@]}")"
+}
+
+# Checks can also fail because of other changes.
+require_a_test() {
+  local commit
+  ((${#tests[@]})) || return 0 # nothing tells a test from the code
+  for commit in "${commits[@]}"; do
+    list_committed "$commit" "${tests[@]}"
+    ((${#files[@]} == 0)) || return 0
+  done
+  fail "no commit changes a test"
+}
+
+# The regression test must be committed before the fix, and must have failed then.
+check_fix() { # <task>
+  local commit last_test='' after='' changed_tests
+  ! needs_no_test "$1" || return 0
+  ((${#tests[@]})) || return 0 # nothing tells a test from the fix
+
+  for commit in "${commits[@]}"; do
+    list_committed "$commit" "${tests[@]}"
+    if ((${#files[@]})); then last_test=$commit after=; else after=$commit; fi
+  done
+  [[ -n $last_test ]] || fail "no commit with a regression test"
+
+  for commit in "${commits[@]}"; do
+    list_committed "$commit" "${tests[@]}"
+    changed_tests=("${files[@]}")
+    list_committed "$commit" .
+    except "${changed_tests[@]}"
+    ((${#files[@]} == 0)) || fail "the test commit also changes: $(joined "${files[@]}")"
+    [[ $commit != "$last_test" ]] || break
+  done
+  [[ -n $after ]] || fail "no fix after the test commit"
+
+  detached=1
+  git switch -q --detach "$last_test" || fail "git switch failed"
+  if checks_pass; then fail "the checks pass on the test commit"; fi
+  back_to_branch || fail "git switch $branch failed"
+}
+
+needs_no_test() { [[ $(task_field "$1" "Regression test" <"$tasks") == "none — "* ]]; } # <task>
+
+back_to_branch() {
+  [[ -n $detached ]] || return 0
+  git switch -q "$branch" || return 1
+  detached=
+}
+
+# --- What an earlier run left
+
+# A session that the loop did not accept, because it failed or the loop was killed. It is
+# judged again by what the loop wrote down, until a person commits on top.
+check_last_session() {
+  local id stage before after
+  if ! find_session; then check_last_task; return; fi
+  id=$(recorded task)
+  stage=$(recorded stage)
+  step="$id $stage"
+  after=$(recorded ended)
+  if [[ -n $after ]] && ! git merge-base --is-ancestor "$after" HEAD; then
+    # A person took commits of the session away or changed them.
+    read -r before after <<<"$(rest_of_session)"
+    replace_recorded before "$before"
+    replace_recorded ended "$after"
+  elif [[ -n $after ]] && person_committed_since "$after"; then
+    accept_session
+    step="before the first session"
+    check_last_task
+    return
   fi
 
-  before=$(git rev-parse HEAD)
-  run_stage "$stage" "$id"
-  [[ $(git rev-parse HEAD) != "$before" ]] || die "$id: nothing was committed"
-  grep -qE "^- \[x\] $id " "$tasks" || die "$id: not marked as completed"
-  require_clean "$id"
-  "$here/check.sh" || die "$id: the checks fail"
-done
+  check_session
+  if [[ $(recorded before) != "$(ended)" ]]; then
+    if [[ $stage == 2-test ]]; then
+      require_a_test
+      # With the trailer of this stage, main runs the checks.
+      if [[ $(trailer_of "${commits[-1]}") != "$id test" ]] && checks_pass; then
+        fail "the checks pass without the implementation"
+      fi
+    elif [[ $id == FIX-* ]] && is_ticked "$id"; then
+      check_fix "$id"
+    fi
+  fi
+  accept_session
+  step="before the first session"
+}
 
-echo "ralph: stopped after $max tasks"
+# Reads the state of this branch, or of the one that the session left for this one. False if
+# there is none.
+find_session() {
+  local own=$state
+  for state in "$own" "${own%.*}".*; do
+    [[ -s $state && $state != *.new ]] || continue
+    mapfile -d '' -t session <"$state"
+    [[ $state != "$own" ]] || return 0
+    [[ $(recorded feature) == "$feature" ]] || continue
+    [[ $(recorded ended_on) != "$branch" || $(recorded branch) == "$branch" ]] || return 0
+    [[ -n $(recorded ended) ]] || warn "$(recorded task) $(recorded stage) was interrupted on" \
+      "$(recorded branch). Nobody checked what it did"
+  done
+  session=()
+  state=$own
+  return 1
+}
+
+# Commits of another feature on top are the work of its sessions.
+person_committed_since() { # <commit>
+  local commit commits trailer
+  commits=$(git rev-list "$1..HEAD")
+  for commit in $commits; do
+    trailer=$(git show -s --format='%(trailers:key=Production-Line,valueonly)' "$commit")
+    [[ -n $trailer && -z $(trailer_of "$commit") ]] || return 0
+  done
+  return 1
+}
+
+# The commit before the first one that still has the changes of a commit of the session, for
+# example after a rebase, and the last one. Twice HEAD if there is none, or if a person committed
+# something on top.
+rest_of_session() {
+  local before after id commit last='' first=''
+  local -A changes=()
+  before=$(recorded before)
+  after=$(recorded ended)
+  while read -r id _; do [[ -z $id ]] || changes[$id]=1; done <<<"$(patches "$before..$after")"
+  while read -r id commit; do
+    [[ -n $id && -n ${changes[$id]-} ]] || continue
+    last=${last:-$commit}
+    first=$commit
+  done <<<"$(patches HEAD --not "$before" "${bases[@]}")"
+  if [[ -n $first ]] && ! person_committed_since "$last"; then
+    echo "$(git rev-parse "$first^") $last"
+  else
+    echo "$(git rev-parse HEAD) $(git rev-parse HEAD)"
+  fi
+}
+
+# An ID of the changes of each commit, and the commit. The newest first.
+patches() { # <revisions>
+  git rev-list "$@" | git diff-tree --stdin -r -p --root | git patch-id --stable
+}
+
+# The same without the state file, by the trailers. If a person committed something after the
+# last session, they have seen it.
+check_last_task() {
+  local id stage commit
+  read -r id stage <<<"$(trailer_of HEAD)"
+  [[ -n $id ]] || return 0
+  find_attempt "$id"
+  for commit in "${commits[@]}"; do
+    case $id-$(trailer_of "$commit") in
+      FIX-*) stage=6-fix-execution ;;
+      *" test") stage=2-test ;;
+      *) stage=3-build ;;
+    esac
+    step="$id $stage"
+    check_commit "$commit" "$id" "$stage"
+  done
+  if [[ $id == FIX-* && ${#commits[@]} -gt 0 ]] && is_ticked "$id"; then check_fix "$id"; fi
+  step="before the first session"
+}
+
+# Puts the commits of an open task in commits if it was interrupted after its tests. Without
+# tests, or if a person opened the box again, the task starts from the beginning.
+find_interrupted_work() { # <task, or nothing>
+  commits=()
+  [[ -n $1 ]] || return 0
+  find_attempt "$1"
+  ((${#commits[@]})) || return 0
+  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || needs_no_test "$1" || commits=()
+}
+
+# Puts the commits of the last attempt at a task in commits, from its first test on. An older
+# attempt ends where its box was ticked. Commits that were reverted do not count.
+find_attempt() { # <task>
+  local ticked='' tested='' history commit trailer other
+  local -A reverted=()
+  commits=()
+  is_ticked "$1" || ticked=1
+  history=$(git rev-list --first-parent HEAD --not "${bases[@]}")
+  for commit in $history; do # the newest first, so also a revert can be reverted
+    [[ -z ${reverted[$commit]-} ]] || continue
+    trailer=$(trailer_of "$commit")
+    if [[ -z $trailer ]]; then
+      for other in $(reverted_by "$commit"); do reverted[$other]=1; done
+    fi
+    [[ ${trailer% *} == "$1" ]] || continue
+    if ticks "$commit" "$1"; then
+      [[ -z $ticked ]] || break
+      ticked=1
+    fi
+    [[ $trailer != *" test" ]] || tested=1
+    commits=("$commit" "${commits[@]}")
+  done
+  [[ -n $tested ]] || return 0
+  while [[ $(trailer_of "${commits[0]}") != "$1 test" ]]; do commits=("${commits[@]:1}"); done
+}
+
+# The commits that git revert names in the message of this one.
+reverted_by() { # <commit>
+  local id
+  git show -s --format=%B "$1" | sed -nE 's/.*This reverts commit ([0-9a-f]{7,64}).*/\1/p' |
+    while read -r id; do git rev-parse -q --verify "$id^{commit}" || true; done
+}
+
+# Does this commit tick the box of the task?
+ticks() { # <commit> <task>
+  [[ $(box "$2" < <(git show "$1:$tasks" 2>/dev/null)) == x &&
+    $(box "$2" < <(git show "$1^:$tasks" 2>/dev/null)) != x ]]
+}
+
+# "T01 test", or nothing if the commit has no trailer of this feature.
+trailer_of() { # <commit>
+  local value
+  value=$(git show -s --format='%(trailers:key=Production-Line,valueonly)' "$1" | sed -n 1p)
+  [[ $value =~ ^(.+)/((T|FIX-)[0-9]+\ (test|build|fix))$ ]] || return 0
+  [[ ${BASH_REMATCH[1]} != "${feature##*/}" ]] || echo "${BASH_REMATCH[2]}"
+}
+
+# One file for each feature and branch, in the Git directory of the worktree.
+state_file() {
+  local id
+  id=$(git hash-object --stdin <<<"$branch $feature")
+  echo "$(git rev-parse --absolute-git-dir)/production-line.$id"
+}
+
+# In one step, so that a killed loop leaves the old file or the new one.
+save_session() { printf '%s\0' "${session[@]}" >"$state.new" && mv -f "$state.new" "$state"; }
+
+accept_session() {
+  session=()
+  rm -f "$state"
+  state=$(state_file)
+}
+
+replace_recorded() { # <key> <value>
+  local entry rest=()
+  for entry in "${session[@]}"; do [[ $entry == "$1="* ]] || rest+=("$entry"); done
+  session=("${rest[@]}" "$1=$2")
+}
+
+# The last commit of the session.
+ended() {
+  local commit
+  commit=$(recorded ended)
+  if [[ -n $commit ]]; then echo "$commit"; else git rev-parse HEAD; fi
+}
+
+list_recorded() { # <key>: puts its values in files
+  local entry
+  files=()
+  for entry in "${session[@]}"; do [[ $entry != "$1="* ]] || files+=("${entry#*=}"); done
+}
+
+recorded() { # <key>: prints its values, which have no line breaks
+  local files
+  list_recorded "$1"
+  ((${#files[@]} == 0)) || printf '%s\n' "${files[@]}"
+}
+
+# --- What the loop needs to start
+
+require_branch() {
+  local names
+  # The short name of Git is longer if there is a tag with the same name.
+  if branch=$(git symbolic-ref -q HEAD); then
+    branch=${branch#refs/heads/}
+    return
+  fi
+  names=$(git for-each-ref --format='%(refname:lstrip=2)' --contains HEAD refs/heads |
+    paste -sd'|' -)
+  fail "HEAD is detached. To go back: git switch ${names:-<branch>}"
+}
+
+require_approved_artifacts() {
+  local home
+  home=$(project_dir 2>&1) || fail "$home"
+  project=$home/PROJECT.md
+  export PRODUCTION_LINE_DIR=$home # for the check and the sessions, whatever they add
+  require_committed "$project"
+  require_committed "$feature/PLAN.md"
+  require_committed "$tasks"
+  "$here/artifacts.sh" "$feature" || fail "the artifacts are not valid"
+  [[ $(setting_in "$project" Status) == APPROVED ]] || fail "$project is not APPROVED"
+  [[ $(setting_in "$feature/PLAN.md" Status) == APPROVED ]] ||
+    fail "$feature/PLAN.md is not APPROVED"
+}
+
+require_committed() { # <file>
+  git cat-file -e "HEAD:$1" 2>/dev/null || fail "$1 is not committed"
+}
+
+# All at once, so that no session can change what the loop goes by.
+read_settings() {
+  local base ref check word
+  base=$(setting "Base branch")
+  bases=()
+  for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
+    ! git rev-parse -q --verify "$ref^{commit}" >/dev/null || bases+=("$ref")
+  done
+  ((${#bases[@]})) || fail "there is no base branch $base, here or in origin"
+
+  # Git prefers the longest URL that matches, so these win over the one that blocks a push.
+  ! git config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
+    warn "with these settings a session can push"
+
+  # none means that nothing tells the tests from the code.
+  mapfile -t tests < <(items "$(setting "Test paths")")
+  [[ ${tests[*]} != none ]] || tests=()
+  mapfile -t gates < <(items "$(setting "Gate paths")")
+  # What the check runs is always a gate, for example ./check.sh or bash check.sh.
+  read -ra check <<<"$(setting Check)"
+  for word in "${check[@]}"; do
+    word=${word#"$PWD"/}
+    [[ -f $word && $word != /* && $word != ../* ]] || continue
+    require_committed "$word"
+    gates+=(":(literal)$word")
+  done
+  # So are hooks that are in the project. git_settings compares the others.
+  hooks=$(git rev-parse --path-format=absolute --git-path hooks)
+  hooks=${hooks#"$PWD"/}
+  [[ $hooks == /* ]] || gates+=(":(literal)$hooks")
+  artifacts=("$project" "${project_files[@]}" "$(setting Learnings)")
+  artifacts+=("$feature"/{PLAN,REVIEW,VERIFICATION}.md)
+  artifacts=("${artifacts[@]/#/:(literal)}")
+
+  stage_timeout=$(optional_setting "Stage timeout" 60m)
+  check_timeout=$(optional_setting "Check timeout" 30m)
+  # timeout takes 0 for no limit.
+  [[ $stage_timeout =~ ^[1-9][0-9]*[smhd]?$ && $check_timeout =~ ^[1-9][0-9]*[smhd]?$ ]] ||
+    fail "Stage timeout and Check timeout must be like 60m"
+}
+
+require_feature_branch() {
+  local pattern patterns
+  [[ $branch != "$(setting "Base branch")" ]] || fail "$branch is the base branch"
+  mapfile -t patterns < <(items "$(optional_setting "Protected branches" "")")
+  for pattern in "${patterns[@]}"; do
+    # shellcheck disable=SC2053 # it is a pattern
+    [[ $branch != $pattern ]] || fail "$branch is a protected branch"
+  done
+}
+
+require_no_changes() {
+  list_changes
+  ((${#files[@]} == 0)) || fail "uncommitted changes: $(joined "${files[@]}")"
+}
+
+require_current_sources() {
+  local commit sources
+  commit=$(setting "Discovered at")
+  # Not a branch, which would always be up to date.
+  [[ $commit =~ ^[0-9a-f]{7,64}$ ]] || fail "unknown commit in Discovered at: $commit"
+  git cat-file -e "$commit^{commit}" || fail "unknown commit in Discovered at: $commit"
+  mapfile -t sources < <(items "$(setting Sources)")
+  list diff --name-only --no-renames -z "$commit" HEAD -- "${sources[@]}"
+  ((${#files[@]} == 0)) ||
+    fail "changed since PROJECT.md was written: $(joined "${files[@]}")"
+}
+
+require_ready() { # <task>
+  local other finding review=$feature/REVIEW.md
+  for other in $(task_field "$1" "Depends on" <"$tasks" | ids '(T|FIX-)[0-9]+'); do
+    is_ticked "$other" || fail "$1 depends on $other, which is open"
+  done
+  [[ $1 == FIX-* ]] || return 0
+  require_committed "$review"
+  for finding in $(task_field "$1" Finding <"$tasks" | ids 'R-[0-9]+'); do
+    [[ $(decision "$finding" <"$review") == APPROVED ]] || fail "$finding is not APPROVED"
+  done
+}
+
+# --- Arguments, tasks and the text of a session
+
+read_arguments() {
+  local arguments=() top path
+  adapter=${PRODUCTION_LINE_AGENT:-claude}
+  agent_arguments=()
+  while (($#)); do
+    case $1 in
+      --agent) (($# > 1)) || usage "--agent needs a name or a path"; adapter=$2; shift 2 ;;
+      --) agent_arguments=("${@:2}"); break ;;
+      -*) usage "unknown option $1" ;;
+      *) arguments+=("$1"); shift ;;
+    esac
+  done
+  ((${#arguments[@]} == 1 || ${#arguments[@]} == 2)) || usage "which feature?"
+  max=${arguments[1]:-10}
+  [[ $max =~ ^[1-9][0-9]*$ ]] || usage "max-tasks must be a positive number"
+
+  [[ $adapter == */* ]] || adapter=$here/../adapters/$adapter.sh
+  [[ -f $adapter && -x $adapter ]] || usage "there is no agent $adapter"
+  adapter=$(cd "$(dirname "$adapter")" && pwd)/${adapter##*/}
+
+  top=$(git rev-parse --show-toplevel)
+  cd "$top"
+  path=$(cd "${arguments[0]}" 2>/dev/null && pwd -P) || path=
+  [[ $path == "$top"/* ]] ||
+    usage "there is no directory ${arguments[0]} (path from the root of the repository)"
+  feature=${path#"$top"/}
+  tasks=$feature/TASKS.md
+}
+
+usage() { # <problem>
+  echo "ralph: $1" >&2
+  sed -n '2s/^# /usage: /p' "${BASH_SOURCE[0]}" >&2
+  exit 1
+}
+
+next_task() { sed -nE 's/^- \[ \] ((T|FIX-)[0-9]+) .*/\1/p' "$tasks" | sed -n 1p; }
+
+box() { sed -nE "s/^- \[([ x])\] $1 .*/\1/p"; } # <task>, reads TASKS.md on stdin
+
+is_ticked() { [[ $(box "$1" <"$tasks") == x ]]; } # <task>
+
+allowed_commands() {
+  items "$(setting "Allowed commands")"
+  echo "$here/check.sh"
+}
+
+# The rules, the prompt and its skills as one text: a session may not be able to open the
+# files of the framework.
+session_text() { # <task> <stage>
+  local top text skill
+  top=$(cd "$here/.." && pwd)
+  text=$(with_links "$top/production-line.md")
+  text+=$'\n\n---\n\n'$(with_links "$top/prompts/$2.md")
+  while read -r skill; do
+    text+=$'\n\n---\n\n'$(with_links "$top/skills/$skill/SKILL.md")
+  done < <(grep -oE '\]\([^)]*/SKILL\.md\)' "$top/prompts/$2.md" |
+    sed -E 's|.*/([^/]+)/SKILL\.md\)|\1|' | awk '!seen[$0]++')
+  text=${text//'[TASK_ID]'/"$1"}
+  printf '%s\n' "${text//'[FEATURE_DIR]'/"$feature"}"
+}
+
+# The text of a file of the framework, without a header. Its links to skills point below, and
+# its other links to files are absolute.
+with_links() { # <file>
+  local link='\[([^]]*)\]\(([^):#]+)\)' rest text='' path
+  rest=$(awk 'NR == 1 && /^---$/ { header = 1; next }
+    header { if (/^---$/) header = 0; next }
+    { print }' "$1" | sed '/./,$!d')
+  while [[ $rest =~ $link ]]; do
+    path=${1%/*}/${BASH_REMATCH[2]}
+    text+=${rest%%"${BASH_REMATCH[0]}"*}
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+    if [[ $path == */SKILL.md ]]; then
+      text+="${BASH_REMATCH[1]} (below)"
+    else
+      path=$(cd "${path%/*}" && pwd)/${path##*/}
+      text+="[${BASH_REMATCH[1]}]($path)"
+    fi
+  done
+  printf '%s\n' "$text$rest"
+}
+
+# --- Git. The functions list… put paths in the array files, whatever their names are.
+
+list() { # <Git command that prints paths with -z>
+  # The mark says that Git succeeded. Bash sometimes does not find the process to wait for it.
+  mapfile -d '' -t files < <(git "$@" && printf 'complete\0')
+  ((${#files[@]})) && [[ ${files[-1]} == complete ]] || fail "git $1 failed"
+  unset 'files[-1]'
+}
+
+# Tracked files that are not as in the last commit.
+list_changes() {
+  list status --porcelain -z --no-renames --untracked-files=no
+  files=("${files[@]#???}")
+}
+
+# Files that git status leaves out: tracked, but marked as unchanged or not checked out.
+list_hidden() {
+  local path hidden=()
+  list ls-files -v -z
+  for path in "${files[@]}"; do [[ $path != [[:lower:]S]\ * ]] || hidden+=("${path#??}"); done
+  files=("${hidden[@]}")
+}
+
+# The files that a commit changes in these places.
+list_committed() { # <commit> [<pathspec>…]
+  files=()
+  (($# == 1)) || list diff-tree -r --name-only --no-renames -z "$1^" "$1" -- "${@:2}"
+}
+
+except() { # <path>…: removes them from files
+  local path rest=()
+  local -A remove=()
+  for path in "$@"; do remove[$path]=1; done
+  for path in "${files[@]}"; do [[ -n ${remove[$path]-} ]] || rest+=("$path"); done
+  files=("${rest[@]}")
+}
+
+# A hash of everything that changes how Git behaves here. The settings can have passwords.
+git_settings() { print_git_settings | git hash-object --stdin; }
+
+# Its configuration, excludes and hooks. Hooks that the project commits are gates instead.
+print_git_settings() {
+  local excludes file files committed
+  git config --list -z | tr '\0' '\n'
+  excludes=$(git rev-parse --git-path info/exclude)
+  [[ ! -f $excludes ]] || cat "$excludes"
+  [[ -d $hooks ]] || return 0
+  mapfile -d '' -t files < <(find -L "$hooks" -type f -print0 | sort -z)
+  if [[ $hooks != /* ]]; then
+    mapfile -d '' -t committed < <(git ls-files -z -- ":(literal)$hooks")
+    except "${committed[@]}"
+  fi
+  ((${#files[@]})) || return 0
+  for file in "${files[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
+  git hash-object --no-filters -- "${files[@]}"
+}
+
+joined() { # <path>…
+  local text
+  text=$(printf '%s, ' "$@")
+  echo "${text%, }"
+}
+
+# --- The lock, time limits and the end
+
+# The sessions inherit the lock, so it also holds while one of them survives its loop. One
+# that is just ending gets a second.
+lock_worktree() {
+  if ! command -v flock >/dev/null; then
+    warn "flock is not installed, so make sure that no other loop runs here"
+    return
+  fi
+  exec {lock}>"$(git rev-parse --absolute-git-dir)/production-line.lock"
+  flock -w 1 "$lock" || fail "another loop or its session is still running"
+}
+
+# Sets status to the exit code. In the background, because a signal for the loop would wait
+# for a command in the foreground. timeout ends the command and all its processes.
+limited() { # <limit> <command>…
+  status=0
+  env "$marker=1" timeout -k 3 "$1" "${@:2}" <&0 & child=$!
+  wait "$child" || status=$?
+  stop_processes
+}
+
+took_too_long() { ((status == 124 || status == 137)); }
+
+# timeout has its own process group, with the ID of its process.
+stop_processes() {
+  local pids try
+  [[ -n $child ]] || return 0
+  if kill -TERM "$child" 2>/dev/null; then wait "$child" || true; fi
+  kill -KILL -- "-$child" 2>/dev/null || true
+  # More than once, because a process may just be starting another one.
+  for try in {1..20}; do
+    mapfile -t pids < <(marked_processes)
+    ((${#pids[@]})) || break
+    kill -KILL "${pids[@]}" 2>/dev/null || true
+    ((try == 1)) || sleep 0.05
+  done
+  child=
+}
+
+# Those that left the process group, for example with setsid. Only Linux can find them.
+marked_processes() {
+  [[ -r /proc/self/environ ]] || return 0
+  grep -lzxF "$marker=1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 || true
+}
+
+# Every end of the loop, also after Ctrl-C and after an error in this script.
+end() { # <exit code> <result>
+  trap '' INT TERM HUP
+  trap - EXIT
+  local task
+  stop_processes
+  back_to_branch || warn "HEAD is still on the test commit. To go back: git switch $branch"
+  if ((${#finished[@]} && ${#tests[@]} == 0)); then
+    warn "Test paths is none: test integrity was not checked"
+  fi
+  if ((${#session[@]})); then keep_failure || warn "cannot write $state"; fi
+  # A process that a session left would keep the lock if it were only closed.
+  [[ -z $lock ]] || flock -u "$lock"
+  for task in "${finished[@]}"; do echo "ralph: finished $task"; done
+  echo "ralph: $2"
+  exit "$1"
+}
+
+# For the next run, with the last commit of the session. What the session left is looked at now,
+# because later nobody can tell it from the work of a person.
+keep_failure() {
+  local problem
+  [[ -z $ending ]] || return 0
+  ending=1
+  if [[ -z $(recorded ended) ]]; then
+    replace_recorded ended "$(git rev-parse HEAD)"
+    replace_recorded ended_on "$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')"
+  fi
+  save_session && look_around
+}
+
+fail() { end 1 "FAILED $step: $1"; } # <reason>
+
+warn() { echo "ralph: warning: $*"; }
+
+# Bash has read the whole file before main starts, so a session can change this script.
+main "$@"

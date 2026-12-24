@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# The prompts, skills and templates: links, headers, contracts and formats.
+# shellcheck disable=SC2016 # Markdown has backticks
+# shellcheck source=helpers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+
+stages=(
+  "0-requirements Requirements"
+  "1-plan Plan"
+  "2-test Test"
+  "3-build Build"
+  "4-review Review"
+  "5-fix-planning Fix planning"
+  "6-fix-execution Fix execution"
+  "7-verification Verification"
+  "8-learn Learn"
+  "9-apply-learnings Apply learnings"
+)
+placeholders='[description] [FEATURE_DIR] [TASK_ID] [LEARNING_IDS]'
+
+# Each problem is one line on stdout. A test passes if there are none.
+none() {
+  local found
+  found=$("$@")
+  [[ -z $found ]] || { echo "$found"; return 1; }
+}
+
+skills() {
+  local file
+  for file in "$root"/skills/*/SKILL.md; do
+    [[ ! -f $file ]] || echo "$file"
+  done
+}
+
+# The targets of the Markdown links of a file, without code and web addresses.
+links() {
+  awk '/^ *```/ { code = !code; next } !code' "$1" | sed 's/`[^`]*`//g' |
+    { grep -oE '\]\([^)]+\)' || true; } | sed -E 's/^\]\(//; s/\)$//' |
+    { grep -vE '^[a-z]+:' || true; }
+}
+
+anchors() {
+  { grep -E '^#+ ' "$1" || true; } | sed -E 's/^#+ //' | tr '[:upper:]' '[:lower:]' |
+    sed -E 's/[^a-z0-9 _-]//g; s/ /-/g'
+}
+
+broken_links() {
+  local file link target
+  while read -r file; do
+    while read -r link; do
+      link=${link//%20/ }
+      target=$root/$file
+      [[ $link == \#* ]] || target=$(dirname "$target")/${link%%#*}
+      if [[ ! -e $target ]]; then
+        echo "$file: broken link: $link"
+      elif [[ $link == *#* ]] && ! grep -qxF -- "${link#*#}" < <(anchors "$target"); then
+        echo "$file: no such heading: $link"
+      fi
+    done < <(links "$root/$file")
+  done < <(git -C "$root" ls-files --cached --others --exclude-standard '*.md')
+}
+
+broken_contracts() {
+  local entry file number title sections
+  for entry in "${stages[@]}"; do
+    file=$root/prompts/${entry%% *}.md
+    number=${entry%%-*} title=${entry#* }
+    grep -qxF "# Stage $number — $title" "$file" ||
+      echo "${file##*/}: no heading '# Stage $number — $title'"
+    sections=$({ grep '^## ' "$file" || true; } | sed 's/^## //' | paste -sd,)
+    [[ ${sections%,Report} == "Inputs,Outputs,Procedure,Limits,Stop if" ]] ||
+      echo "${file##*/}: its sections are: $sections"
+  done
+}
+
+unknown_placeholders() {
+  local file word
+  for file in "$root/production-line.md" "$root"/prompts/*.md; do
+    while read -r word; do
+      [[ " $placeholders " == *" $word "* ]] || echo "${file##*/}: unknown placeholder $word"
+    done < <({ grep -oE '\[[A-Za-z_ ]{2,}\](.|$)' "$file" || true; } | sed -nE '/\($/d; s/\].*/]/p')
+  done
+}
+
+first_lines() {
+  local entry file want
+  for entry in "${stages[@]}"; do
+    file=$root/prompts/${entry%% *}.md
+    case ${entry%%-*} in
+      0) want='Feature request: [description]' ;;
+      9) want='Learnings: [LEARNING_IDS]' ;;
+      *) want='Feature directory: [FEATURE_DIR]' ;;
+    esac
+    [[ $(head -n 1 "$file") == "$want" ]] || echo "${file##*/}: the first line is not: $want"
+  done
+}
+
+broken_headers() {
+  local file folder header name description
+  while read -r file; do
+    folder=$(basename "$(dirname "$file")")
+    [[ $(head -n 1 "$file") == --- ]] || { echo "$folder: no header"; continue; }
+    header=$(sed -n '2,/^---$/p' "$file")
+    [[ $header == *$'\n'--- ]] || echo "$folder: the header has no end"
+    name=$(sed -n 's/^name: //p' <<<"$header")
+    description=$(sed -n 's/^description: //p' <<<"$header")
+    [[ $name == "$folder" ]] || echo "$folder: the name is '$name'"
+    [[ $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#name} -le 64 ]] || echo "$folder: invalid name"
+    [[ -n $description ]] || echo "$folder: no description on one line"
+    ((${#description} <= 1024)) || echo "$folder: the description is too long"
+    [[ $description != *': '* && $description != *' #'* ]] ||
+      echo "$folder: the description is not plain YAML"
+    (($(wc -l <"$file") < 500)) || echo "$folder: 500 lines or more"
+    ! grep -nE '\[(description|FEATURE_DIR|TASK_ID|LEARNING_IDS)\]' "$file" ||
+      echo "$folder: a placeholder of a stage"
+  done < <(skills)
+}
+
+# The loop sends these skills as text, so there is no other file to open.
+incomplete_loop_skills() {
+  local stage link file
+  for stage in 2-test 3-build 6-fix-execution; do
+    while read -r link; do
+      [[ $link == */SKILL.md ]] || continue
+      file=$root/prompts/$link
+      [[ -z $(links "$file") ]] || echo "$link: links to $(links "$file" | paste -sd' ')"
+    done < <(links "$root/prompts/$stage.md")
+  done
+}
+
+# Sentences that tell somebody to give an approval, except those that forbid it.
+approvals() {
+  local file
+  while read -r file; do
+    awk '/^$/ || /^ *([-|#]|[0-9]+\.)/ { print "" } { printf "%s ", $0 }' "$file" |
+      sed 's/[.:;] /&\n/g' |
+      grep -E '\b(APPROVED|REJECTED|DEFERRED)\b' |
+      grep -iE '\b(sets?|change|mark|write|give|update|put|record|make|turn|use)\b' |
+      grep -vE '[Oo]nly a (person|human)|[Nn]ever' | sed "s|^|${file#"$root"/}: |" || true
+  done < <(
+    printf '%s\n' "$root/production-line.md" "$root"/prompts/*.md
+    [[ ! -d $root/skills ]] || find "$root/skills" -name '*.md'
+  )
+}
+
+# missing_skills <stage> <skill>…
+missing_skills() {
+  local stage=$1 skill
+  shift
+  for skill; do
+    [[ -f $root/skills/$skill/SKILL.md ]] || echo "there is no skills/$skill/SKILL.md"
+    grep -qxF "../skills/$skill/SKILL.md" < <(links "$root/prompts/$stage.md") ||
+      echo "$stage.md: does not use $skill"
+  done
+}
+
+# Every kind of problem of architecture-review is a heading, with the evidence it needs.
+incomplete_kinds() {
+  local file=$root/skills/architecture-review/SKILL.md kind
+  local kinds=(
+    "Abstractions that are too complex"
+    "APIs that are easy to use wrongly"
+    "Invalid states that can be represented"
+    "Dependencies that do not fit the architecture"
+    "Workarounds that keep coming back"
+    "Conventions that could be automated"
+    "Module boundaries that could be protected"
+    "Patterns that future agents could copy"
+  )
+  [[ -f $file ]] || { echo "$file does not exist"; return; }
+  for kind in "${kinds[@]}"; do
+    heading="### $kind" awk '
+      /^##/ { inside = $0 == ENVIRON["heading"] }
+      inside && /^- \*\*Evidence:\*\* [^ ]/ { found++ }
+      END { exit found != 1 }' "$file" || echo "no evidence, or no heading: $kind"
+  done
+}
+
+# uses <file> <link>
+uses() { grep -qxF "$2" < <(links "$root/$1") || echo "$1: has no link to $2"; }
+
+unchecked_artifacts() {
+  local stage
+  for stage in 1-plan 4-review 5-fix-planning 7-verification 8-learn 9-apply-learnings; do
+    uses "prompts/$stage.md" ../scripts/artifacts.sh
+  done
+  uses skills/project-discovery/SKILL.md ../../scripts/artifacts.sh
+  uses skills/project-discovery/SKILL.md ../../templates/check.sh
+}
+
+# The words that belong to one project, language, tool, database, branch or agent.
+project_words() {
+  local tools='go-museion|go (test|build|vet|run|mod)|gofmt|golangci|golang|python3?|pytest|unittest'
+  tools+='|ruff|mypy|npm|npx|pnpm|yarn|node|jest|vitest|eslint|prettier|javascript|typescript|tsc'
+  tools+='|cargo|rust|java|maven|gradle|makefile|sqlite|postgres|postgresql|mysql|mariadb|mongodb'
+  tools+='|dialect|master|claude|codex|gemini|copilot|anthropic|openai'
+  local file
+  while read -r file; do
+    # The only exception is the name of the default agent.
+    sed 's/^  adapter=${PRODUCTION_LINE_AGENT:-claude}$//' "$root/$file" |
+      grep -niE "\\b($tools)\\b|lint/rules|\`make |\\bmake (lint|test|check|cover|build)\\b" |
+      sed "s|^|$file:|" || true
+  done < <(git -C "$root" ls-files --cached --others --exclude-standard \
+    production-line.md prompts skills templates scripts)
+}
+
+# fields <file>: its headings and the names of its fields, without IDs and placeholders.
+fields() {
+  sed -nE -e '/^#{2,3} (R|L)-/d' -e '/<[^>]*$/{N;s/\n.*//}' \
+    -e 's/^(#{2,3} [^<]*[^ <]).*/\1/p' -e 's/^ *(- )?([A-Z][A-Za-z ]*:).*/\2/p' \
+    -e 's/^(\*\*[^*]+\*\*).*/\1/p' "$1"
+}
+
+# missing_fields <template> <example>
+missing_fields() {
+  local field
+  while read -r field; do
+    grep -qxF -- "$field" < <(fields "$2") || echo "${2##*/}: does not have: $field"
+  done < <(fields "$1")
+}
+
+incomplete_examples() {
+  local templates=$root/templates examples=$root/examples
+  sed '/^## Review fixes/,$d' "$templates/TASKS.md" | sed '/^## Implementation/d' >task.md
+  sed -n '/^## Review fixes/,$p' "$templates/TASKS.md" >fix-task.md
+  missing_fields task.md "$examples/task.md"
+  missing_fields fix-task.md "$examples/fix-task.md"
+  missing_fields "$templates/PLAN.md" "$examples/plan.md"
+  missing_fields "$templates/REVIEW.md" "$examples/review.md"
+  missing_fields "$templates/VERIFICATION.md" "$examples/verification.md"
+  missing_fields "$templates/LEARNINGS.md" "$examples/engineering-learning.md"
+}
+
+wrong_formats() {
+  has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
+  has templates/PLAN.md '- Status: PROPOSED'
+  has prompts/1-plan.md '`- Status: PROPOSED`'
+  [[ $(grep -c '^  May change: <paths, or none>$' "$root/templates/TASKS.md") == 2 ]] ||
+    echo "templates/TASKS.md: not every task has: May change"
+  has prompts/1-plan.md '`May change`'
+  has prompts/5-fix-planning.md '`May change`'
+  has templates/TASKS.md 'none — <reason>'
+  has prompts/5-fix-planning.md '`Regression test: none — <reason>`'
+  has templates/REVIEW.md '- Leads to: '
+  has examples/review.md '- Leads to: learning'
+  has prompts/4-review.md '`- Leads to: learning`'
+  has prompts/5-fix-planning.md '`Leads to: learning`'
+  has prompts/7-verification.md '`Leads to: learning`'
+  has prompts/8-learn.md '`Leads to: learning`'
+  has templates/LEARNINGS.md '- <feature>/<R-001>: <reason>'
+  has skills/engineering-learn/SKILL.md '`## Without a learning`'
+  has templates/PLAN.md '<!-- Name every new function or type that the tests will call.'
+  has prompts/2-test.md '`Production-Line: <feature>/[TASK_ID] test`'
+  has prompts/3-build.md '`Production-Line: <feature>/[TASK_ID] build`'
+  has prompts/6-fix-execution.md '`Production-Line: <feature>/[TASK_ID] test`'
+  has prompts/6-fix-execution.md '`Production-Line: <feature>/[TASK_ID] fix`'
+}
+
+test_every_link_resolves() { none broken_links; }
+test_every_prompt_has_its_contract() { none broken_contracts; }
+test_every_prompt_starts_with_its_input() { none first_lines; }
+test_prompts_have_only_known_placeholders() { none unknown_placeholders; }
+test_skill_headers_are_valid() { none broken_headers; }
+test_skills_of_the_loop_are_complete() { none incomplete_loop_skills; }
+test_stages_use_the_skills_for_tests_and_defects() {
+  none missing_skills 2-test test-driven-development
+  none missing_skills 3-build test-driven-development
+  none missing_skills 5-fix-planning systematic-debugging
+  none missing_skills 6-fix-execution test-driven-development systematic-debugging
+}
+test_stages_use_the_skills_for_reviews() {
+  none missing_skills 4-review code-review architecture-review
+  none missing_skills 7-verification fix-verification
+}
+test_stages_use_the_skill_for_learning() {
+  none missing_skills 8-learn engineering-learn
+  local used
+  used=$(links "$root/prompts/9-apply-learnings.md")
+  grep -qxF ../skills/engineering-learn/references/apply.md <<<"$used" ||
+    fail "stage 9 uses references/apply.md"
+}
+test_discovery_fills_in_the_template() {
+  local skill=$root/skills/project-discovery/SKILL.md template=$root/templates/PROJECT.md found
+  [[ -f $skill ]] || fail "$skill exists"
+  found=$(links "$skill")
+  grep -qxF ../../templates/PROJECT.md <<<"$found" || fail "it links to the template"
+  # Up to the end of Settings: the sections after it hold facts.
+  found=$(sed '1,/^## Settings/b; /^## /,$d' "$template" | sed -nE 's/^- ([A-Z][A-Za-z ]+): .*/\1/p')
+  [[ -n $found ]] || fail "$template has settings"
+  while read -r key; do
+    grep -qF "\`$key\`" "$skill" || fail "it explains the setting $key"
+  done <<<"$found"
+}
+test_architecture_review_has_eight_kinds_with_evidence() { none incomplete_kinds; }
+# The project for architecture-review has design problems, but no defects.
+test_architecture_fixture_passes_its_checks() {
+  cp -R "$root/tests/fixtures/architecture" "$T/project"
+  cd "$T/project"
+  git init -q
+  go build -o "$T/library" ./cmd/library
+  .production-line/check.sh
+}
+test_stages_check_the_artifacts_they_write() { none unchecked_artifacts; }
+test_the_core_names_no_project_or_tool() { none project_words; }
+test_examples_have_every_field() { none incomplete_examples; }
+test_examples_are_valid_artifacts() {
+  local feature=docs/transfers
+  repository
+  project_md docs "Features: docs"
+  mkdir "$feature"
+  cp "$root/examples/plan.md" "$feature/PLAN.md"
+  {
+    printf '%s\n' '- [x] T01 — Add the table' '- [x] T02 — Transfer an amount'
+    cat "$root/examples/task.md" "$root/examples/fix-task.md"
+  } >"$feature/TASKS.md"
+  cp "$root/examples/review.md" "$feature/REVIEW.md"
+  cp "$root/examples/verification.md" "$feature/VERIFICATION.md"
+  cp "$root/examples/engineering-learning.md" docs/LEARNINGS.md
+  run "$root/scripts/artifacts.sh" "$feature"
+  expect_code 0
+}
+test_the_plugin_has_a_manifest() {
+  local manifest=$root/.claude-plugin/plugin.json
+  [[ -f $manifest ]] || fail "$manifest exists"
+  grep -qE '^  "name": "production-line",?$' "$manifest" || fail "the plugin is production-line"
+}
+test_nothing_gives_an_approval() { none approvals; }
+test_formats_match_the_templates() { none wrong_formats; }
+test_the_rules_have_no_literal_parent_path() {
+  if grep -nF '../' "$root/production-line.md"; then fail "no ../ in production-line.md"; fi
+}
+
+run_tests

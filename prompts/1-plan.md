@@ -1,41 +1,44 @@
 Feature directory: [FEATURE_DIR]
 
-Paths that start with ../ are relative to this file,
-all others to the root of the project.
+# Stage 1 — Plan
 
-Create a technical implementation plan for
-the approved requirements.
+Write a technical plan for the approved requirements, and split it into tasks.
 
-Before planning:
+## Inputs
 
-- Inspect the existing codebase.
-- Read project conventions and architecture.
-- Identify reusable components.
-- Identify affected contracts and dependencies.
-- Inspect relevant tests.
-- Check "What must change together" in CLAUDE.md
-  and plan every item that applies.
+- The requirements that the person approved, from this session or as a text.
+- The code, its architecture and conventions, and the tests around the change.
+- Change together, a section of `PROJECT.md`.
 
-Use ../templates/PLAN.md and
-../templates/TASKS.md as the output structure.
+## Outputs
 
-Prefer the simplest design compatible with
-existing architecture and approved requirements.
+- `PLAN.md`, with the structure of [the plan template](../templates/PLAN.md) and
+  `- Status: PROPOSED`.
+- `TASKS.md`, with the structure of [the task template](../templates/TASKS.md).
 
-Consider alternatives only when they involve
-meaningful engineering trade-offs.
+## Procedure
 
-Assign stable IDs to acceptance criteria.
+1. Inspect the existing code. Identify components to reuse, and the contracts and dependencies
+   that the change affects.
+2. Plan every item under Change together that applies.
+3. Prefer the simplest design that fits the existing architecture and the approved
+   requirements. Consider alternatives only when they involve a meaningful trade-off.
+4. Give each acceptance criterion a stable ID.
+5. Name every new dependency, and under API and Data Contracts every new function or type that
+   the tests will call.
+6. Break the implementation into small tasks that can be verified independently. Each one names
+   its acceptance criteria, dependencies, risk and verification.
+7. List under `May change` the `Gate paths` that a task has to change, and only those. By
+   approving the plan, the person allows it.
+8. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
+   what it reports about your files.
 
-Break the implementation into small,
-independently verifiable tasks.
+## Limits
 
-Each task must reference its acceptance criteria,
-dependencies, risk and verification strategy.
+- Do not write production code.
+- Do not write tests yet.
 
-Write PLAN.md and TASKS.md.
+## Stop if
 
-Do not implement production code.
-Do not write tests yet.
-
-Stop for human approval before implementation.
+- The requirements are not approved.
+- `PLAN.md` and `TASKS.md` are written: wait for the approval of the plan.

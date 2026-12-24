@@ -1,5 +1,9 @@
 # Feature
 
+- Status: PROPOSED
+
+<!-- Only a person changes the status to APPROVED. -->
+
 ## Problem
 
 ## Requirements
@@ -17,6 +21,8 @@
 ## Affected Components
 
 ## API and Data Contracts
+
+<!-- Name every new function or type that the tests will call. Stage 2 may declare only those. -->
 
 ## Failure Scenarios
 

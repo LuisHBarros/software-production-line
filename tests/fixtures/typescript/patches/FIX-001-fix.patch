@@ -1,0 +1,12 @@
+diff --git a/src/duration.ts b/src/duration.ts
+index 7b842fe..7e777b3 100644
+--- a/src/duration.ts
++++ b/src/duration.ts
+@@ -2,6 +2,7 @@ const units: Record<string, number> = { h: 3600, m: 60, s: 1 };
+ 
+ /** Reads a duration such as `1h30m` and returns its seconds. */
+ export function parse(text: string): number {
++  if (!/^(\d+[hms])+$/.test(text)) throw new Error(`not a duration: "${text}"`);
+   let seconds = 0;
+   for (const [, amount, unit] of text.matchAll(/(\d+)([hms])/g)) {
+     seconds += Number(amount) * units[unit];
