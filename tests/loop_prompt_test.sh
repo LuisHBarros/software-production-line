@@ -10,7 +10,7 @@
 framework() {
   line="$T/the line & more"
   mkdir -p "$line/skills/first" "$line/skills/second"
-  cp -R "$root"/{prompts,scripts,templates} "$line/"
+  cp -R "$root"/{prompts,scripts,skills,templates} "$line/"
   printf '# Rules\n\nThe rules of every stage.\n' >"$line/production-line.md"
   cat >"$line/prompts/2-test.md" <<'MD'
 Feature directory: [FEATURE_DIR]
