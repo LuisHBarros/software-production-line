@@ -64,7 +64,8 @@ confirmed findings" and leave out the sample block.
 
 The recommendation is for the reviewed commit only:
 
-- `BLOCK`: there is a `P0`, or missing evidence prevents a reliable review.
+- `BLOCK`: there is a defect with `P0`, or missing evidence prevents a reliable review. For
+  design findings the skill architecture-review says when they count.
 - `REQUEST_CHANGES`: other corrections are required, or a criterion is not met.
 - `APPROVE`: all required criteria are supported by evidence, and no required correction
   remains.

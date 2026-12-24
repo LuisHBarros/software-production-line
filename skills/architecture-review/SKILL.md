@@ -15,11 +15,12 @@ code can be correct today and still have a finding here. Change nothing.
   into the report of the code review, with its IDs in one sequence. If both reviews see the
   same problem, it is one finding.
 - **A component,** alone: all of its code at one commit, with its callers. Write a `REVIEW.md`
-  in a new directory for this review under `Features`, a setting in `PROJECT.md`, with the
-  structure of [the review template](../../templates/REVIEW.md). There is no base, so write
-  "Unavailable" for it and for the merge base. Under Acceptance criteria list the design rules
-  that you checked. If the file already has decisions, leave it and return the new report
-  separately. Approved findings go to stage 8 or become a new request for stage 0.
+  in `architecture-<component>/` under `Features`, a setting in `PROJECT.md`, with the
+  structure of [the review template](../../templates/REVIEW.md). Write "Unavailable" for the
+  base and the merge base. That is no reason for `BLOCK`. Under Acceptance criteria list the
+  design rules that you checked. If the file already has decisions, leave it and return the new
+  report separately. Approved findings with `Leads to: learning` go to stage 8. The others become a new
+  request for stage 0.
 - **A plan** that is not approved yet: its design, together with the code that it will touch.
   Answer in the chat and write no file.
 
@@ -33,7 +34,9 @@ code can be correct today and still have a finding here. Change nothing.
 3. Go through the eight kinds below one by one over the whole scope. Do not stop at the first
    finding of a kind.
 4. Collect the evidence for each candidate. If you cannot, it is no finding: put it under Risks
-   and optional improvements as a suggestion, or leave it out.
+   and optional improvements as a suggestion, or leave it out. If no code contains
+   the wrong call or the invalid value yet, it is a finding only if code outside the module can
+   produce it. Otherwise it is a suggestion.
 5. If one problem fits more than one kind, make it one finding under the kind of its cause.
 6. In the report, say for each kind without a finding that you looked and found none.
 
@@ -76,7 +79,8 @@ The evidence is what makes a finding more than a matter of taste. Cite files and
 - **Evidence:** the dependency, with the line that creates it, and the rule in `PROJECT.md` or
   `PLAN.md` that it breaks. Quote the rule.
 - **Not a finding:** a direction that you would choose differently but no rule names. That is a
-  suggestion to write the rule.
+  suggestion to write the rule. A broken rule that is not about a dependency belongs to
+  Conventions that could be automated.
 
 ### Workarounds that keep coming back
 
@@ -118,14 +122,19 @@ The evidence is what makes a finding more than a matter of taste. Cite files and
 
 - Begin the problem of each finding with its kind. Describe the wrong call, the invalid value or
   the crossed boundary as its reproduction.
-- Use the severities of [code-review](../code-review/SKILL.md). Rate the harm of the mistake
-  that the design makes easy and how likely it is, not how much the design displeases you.
+- Follow Findings and Report in [code-review](../code-review/SKILL.md) for severities, IDs, order
+  and the report itself. Rate the harm of the mistake that the design makes easy and how likely
+  it is, not how much the design displeases you.
 - Every finding starts as `PENDING`. If it is solved by a rule, a test or an instruction, and
   not by a correction of this code, add the line `- Leads to: learning`.
+- If it needs both, leave the line out, so that it gets a fix. Stage 8 takes it anyway, like every
+  confirmed finding. If the fix itself has to add the rule, say so: its task then names the gate
+  path under `May change`.
 - Propose the smallest change that removes the problem, not a new architecture.
 
 ## Recommendation
 
 Ask for changes (`REQUEST_CHANGES`) only if the branch or component breaks a rule that is
-written in `PROJECT.md` or `PLAN.md`, and quote it. All other design findings leave the
-recommendation of the code review as it is: a person decides on them.
+written in `PROJECT.md` or `PLAN.md`, and quote it. All other design findings, whatever their
+severity, leave the recommendation of the code review as it is: a person decides on them. For a
+component alone it is then `APPROVE`.
