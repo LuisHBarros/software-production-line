@@ -141,7 +141,11 @@ the test commits yourself.
     `templates/test-report.sh`, and what would stop the loop.
   - `README.md` explains the verdict, the format of the report, the evidence and the migration.
   - The report of the session has the exact text for `How to use it/README.md`, which it does not
-    change.
+    change. It includes the message `the test report changes tracked files: <files>`, which is not in
+    `PLAN.md`.
+  - `tests/fixtures/architecture` has a `Test report` that works, and passes the artifact check. It
+    belongs to the test commit, because it is under `Test paths`.
 
   Verification:
   - `tests/text_test.sh`: the links and the names of the setting, the script and the field.
+  - `tests/text_test.sh`: the artifact check and the report of `tests/fixtures/architecture`.
