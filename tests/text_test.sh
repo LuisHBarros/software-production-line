@@ -153,6 +153,28 @@ missing_skills() {
   done
 }
 
+# Every kind of problem of architecture-review is a heading, with the evidence it needs.
+incomplete_kinds() {
+  local file=$root/skills/architecture-review/SKILL.md kind
+  local kinds=(
+    "Abstractions that are too complex"
+    "APIs that are easy to use wrongly"
+    "Invalid states that can be represented"
+    "Dependencies that do not fit the architecture"
+    "Workarounds that keep coming back"
+    "Conventions that could be automated"
+    "Module boundaries that could be protected"
+    "Patterns that future agents could copy"
+  )
+  [[ -f $file ]] || { echo "$file does not exist"; return; }
+  for kind in "${kinds[@]}"; do
+    heading="### $kind" awk '
+      /^##/ { inside = $0 == ENVIRON["heading"] }
+      inside && /^- \*\*Evidence:\*\* [^ ]/ { found++ }
+      END { exit found != 1 }' "$file" || echo "no evidence, or no heading: $kind"
+  done
+}
+
 wrong_formats() {
   has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
   has templates/PLAN.md '- Status: PROPOSED'
@@ -188,7 +210,7 @@ test_stages_use_the_skills_for_tests_and_defects() {
   none missing_skills 6-fix-execution test-driven-development systematic-debugging
 }
 test_stages_use_the_skills_for_reviews() {
-  none missing_skills 4-review code-review
+  none missing_skills 4-review code-review architecture-review
   none missing_skills 7-verification fix-verification
 }
 test_stages_use_the_skill_for_learning() {
@@ -209,6 +231,15 @@ test_discovery_fills_in_the_template() {
   while read -r key; do
     grep -qF "\`$key\`" "$skill" || fail "it explains the setting $key"
   done <<<"$found"
+}
+test_architecture_review_has_eight_kinds_with_evidence() { none incomplete_kinds; }
+# The project for architecture-review has design problems, but no defects.
+test_architecture_fixture_passes_its_checks() {
+  cp -R "$root/tests/fixtures/architecture" "$T/project"
+  cd "$T/project"
+  git init -q
+  go build -o "$T/library" ./cmd/library
+  .production-line/check.sh
 }
 test_the_plugin_has_a_manifest() {
   local manifest=$root/.claude-plugin/plugin.json
