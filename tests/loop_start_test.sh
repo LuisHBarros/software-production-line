@@ -367,4 +367,13 @@ test_names_the_branch_of_a_detached_head_with_a_tag() {
   expect_refused "git switch feature/x"
 }
 
+test_names_the_task_that_cannot_start() {
+  project
+  tasks T01 T02 "Depends on: T03" T03
+  save
+  ralph "$feature"
+  expect_failed "before T02" "T02 depends on T03, which is open"
+  expect_sessions "T01 test,T01 build"
+}
+
 run_tests
