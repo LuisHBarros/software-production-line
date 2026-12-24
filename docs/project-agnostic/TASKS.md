@@ -274,7 +274,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - The tests of T14 and `claude plugin validate`. Compare rule by rule.
 
-- [ ] T17 — Write the skill engineering-learn
+- [x] T17 — Write the skill engineering-learn
 
   Requirements: AC-15, AC-17, AC-18
   Depends on: T04, T14

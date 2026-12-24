@@ -18,15 +18,7 @@ Implement the prevention of the learnings in the first line, and of no others.
 
 ## Procedure
 
-For each learning:
-
-1. Confirm the original problem and evidence, and run the checks.
-2. Implement the smallest effective prevention with the first mechanism in `PROJECT.md` that
-   can catch it. Do not duplicate rules or add broad exceptions. Keep instructions concise.
-3. Verify that it detects a representative example of the original mistake, and that valid
-   implementations still pass.
-4. Run the check from the root of the project.
-5. Document the prevention. Write `ENFORCED` only after it has been validated.
+Follow [applying a learning](../skills/engineering-learn/references/apply.md).
 
 ## Limits
 
@@ -35,8 +27,7 @@ For each learning:
 ## Stop if
 
 - A learning is not `APPROVED`. Go on with the others.
-- A new rule reports many existing violations. Report them and propose a migration strategy
-  instead of suppressing them silently.
+- The checks fail before you change anything, or a new rule reports many existing violations.
 
 ## Report
 
