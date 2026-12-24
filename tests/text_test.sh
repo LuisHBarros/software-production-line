@@ -180,7 +180,7 @@ uses() { grep -qxF "$2" < <(links "$root/$1") || echo "$1: has no link to $2"; }
 
 unchecked_artifacts() {
   local stage
-  for stage in 1-plan 5-fix-planning 8-learn; do
+  for stage in 1-plan 4-review 5-fix-planning 7-verification 8-learn 9-apply-learnings; do
     uses "prompts/$stage.md" ../scripts/artifacts.sh
   done
   uses skills/project-discovery/SKILL.md ../../scripts/artifacts.sh
@@ -247,6 +247,7 @@ wrong_formats() {
   has prompts/8-learn.md '`Leads to: learning`'
   has templates/LEARNINGS.md '- <feature>/<R-001>: <reason>'
   has skills/engineering-learn/SKILL.md '`## Without a learning`'
+  has templates/PLAN.md '<!-- Name every new function or type that the tests will call.'
   has prompts/2-test.md '`Production-Line: <feature>/[TASK_ID] test`'
   has prompts/3-build.md '`Production-Line: <feature>/[TASK_ID] build`'
   has prompts/6-fix-execution.md '`Production-Line: <feature>/[TASK_ID] test`'
