@@ -13,6 +13,7 @@
 - Sources: go.mod, README.md, .production-line/check.sh, internal/rules/rules_test.go
 - Features: .production-line/features
 - Learnings: .production-line/LEARNINGS.md
+- Test report: `bash .production-line/test-report.sh`
 
 ## Languages and frameworks
 
