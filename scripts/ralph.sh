@@ -120,6 +120,7 @@ run_session() { # <task> <stage>
     "$adapter" "${agent_arguments[@]}" <<<"$text"
   ! took_too_long || fail "the session took longer than $stage_timeout"
   ((status == 0)) || fail "the session failed (exit $status)"
+  check_branch
   [[ $(git rev-parse HEAD) != "$(recorded before)" ]] || fail "nothing was committed"
   check_session
 }
@@ -131,8 +132,7 @@ check_session() {
   task=$(recorded task)
   stage=$(recorded stage)
   before=$(recorded before)
-  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$(recorded branch)" ]] ||
-    fail "the branch changed"
+  check_branch
   git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
   look_around
   [[ -z $problem ]] || fail "$problem"
@@ -145,6 +145,10 @@ check_session() {
     warn_about "$commit" "$task"
     commits+=("$commit")
   done
+}
+
+check_branch() {
+  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$(recorded branch)" ]] || fail "the branch changed"
 }
 
 # What a session can change without a commit. Sets problem, or forgets how it was before: what
@@ -313,9 +317,9 @@ check_last_session() {
   after=$(recorded ended)
   if [[ -n $after ]] && ! git merge-base --is-ancestor "$after" HEAD; then
     # A person took commits of the session away or changed them.
-    before=$(before_the_rest)
+    read -r before after <<<"$(rest_of_session)"
     replace_recorded before "$before"
-    replace_recorded ended "$(git rev-parse HEAD)"
+    replace_recorded ended "$after"
   elif [[ -n $after ]] && person_committed_since "$after"; then
     accept_session
     step="before the first session"
@@ -339,21 +343,18 @@ check_last_session() {
   step="before the first session"
 }
 
-# Reads the state of this branch, or of another one if the session changed the branch. False if
+# Reads the state of this branch, or of the one that the session left for this one. False if
 # there is none.
 find_session() {
-  local own=$state head before after
-  head=$(git rev-parse HEAD)
+  local own=$state
   for state in "$own" "${own%.*}".*; do
     [[ -s $state && $state != *.new ]] || continue
     mapfile -d '' -t session <"$state"
     [[ $state != "$own" ]] || return 0
-    before=$(recorded before)
-    after=$(recorded ended)
-    if [[ $(recorded feature) == "$feature" && $before != "$head" && ${after:-$head} == "$head" ]] &&
-      git merge-base --is-ancestor "$before" HEAD; then
-      return 0
-    fi
+    [[ $(recorded feature) == "$feature" ]] || continue
+    [[ $(recorded ended_on) != "$branch" || $(recorded branch) == "$branch" ]] || return 0
+    [[ -n $(recorded ended) ]] || warn "$(recorded task) $(recorded stage) was interrupted on" \
+      "$(recorded branch). Nobody checked what it did"
   done
   session=()
   state=$own
@@ -372,22 +373,23 @@ person_committed_since() { # <commit>
 }
 
 # The commit before the first one that still has the changes of a commit of the session, for
-# example after a rebase. HEAD if there is none, or if a person committed something on top.
-before_the_rest() {
+# example after a rebase, and the last one. Twice HEAD if there is none, or if a person committed
+# something on top.
+rest_of_session() {
   local before after id commit last='' first=''
   local -A changes=()
   before=$(recorded before)
   after=$(recorded ended)
-  while read -r id _; do changes[$id]=1; done <<<"$(patches "$before..$after")"
+  while read -r id _; do [[ -z $id ]] || changes[$id]=1; done <<<"$(patches "$before..$after")"
   while read -r id commit; do
-    [[ -n $commit && -n ${changes[$id]-} ]] || continue
+    [[ -n $id && -n ${changes[$id]-} ]] || continue
     last=${last:-$commit}
     first=$commit
   done <<<"$(patches HEAD --not "$before" "${bases[@]}")"
-  if [[ -n $first && $last == "$(git rev-parse HEAD)" ]]; then
-    git rev-parse "$first^"
+  if [[ -n $first ]] && ! person_committed_since "$last"; then
+    echo "$(git rev-parse "$first^") $last"
   else
-    git rev-parse HEAD
+    echo "$(git rev-parse HEAD) $(git rev-parse HEAD)"
   fi
 }
 
@@ -843,7 +845,10 @@ keep_failure() {
   local problem
   [[ -z $ending ]] || return 0
   ending=1
-  [[ -n $(recorded ended) ]] || replace_recorded ended "$(git rev-parse HEAD)"
+  if [[ -z $(recorded ended) ]]; then
+    replace_recorded ended "$(git rev-parse HEAD)"
+    replace_recorded ended_on "$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')"
+  fi
   save_session && look_around
 }
 
