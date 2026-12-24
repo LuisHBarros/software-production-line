@@ -181,6 +181,15 @@ test_stages_use_the_skills_for_tests_and_defects() {
   none missing_skills 5-fix-planning systematic-debugging
   none missing_skills 6-fix-execution test-driven-development systematic-debugging
 }
+test_stages_use_the_skills_for_reviews() {
+  none missing_skills 4-review code-review
+  none missing_skills 7-verification fix-verification
+}
+test_the_plugin_has_a_manifest() {
+  local manifest=$root/.claude-plugin/plugin.json
+  [[ -f $manifest ]] || fail "$manifest exists"
+  grep -qE '^  "name": "production-line",?$' "$manifest" || fail "the plugin is production-line"
+}
 test_nothing_gives_an_approval() { none approvals; }
 test_formats_match_the_templates() { none wrong_formats; }
 test_the_rules_have_no_literal_parent_path() {
