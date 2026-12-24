@@ -212,7 +212,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - A stub that hangs with a child process, with a limit of 1 second.
   - Ctrl-C in a pseudo-terminal. No process may be left.
 
-- [ ] T13 — Continue after an interruption
+- [x] T13 — Continue after an interruption
 
   Requirements: AC-12
   Depends on: T11, T12

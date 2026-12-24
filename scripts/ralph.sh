@@ -35,8 +35,14 @@ main() {
   require_no_changes
   require_current_sources
 
-  checks_pass || fail "the checks fail"
+  check_last_task
   id=$(next_task)
+  find_committed_tests "$id"
+  if ((${#commits[@]})); then
+    if checks_pass; then fail "$id: the checks pass without the implementation"; fi
+  else
+    checks_pass || fail "the checks fail"
+  fi
 
   while [[ -n $id ]]; do
     ((${#finished[@]} < max)) ||
@@ -48,11 +54,13 @@ main() {
   end 0 "DONE: no open tasks"
 }
 
+# With commits from an earlier run, the tests of the task are there already.
 run_task() { # <task>
-  commits=()
   if [[ $1 == T* ]]; then
-    run_session "$1" 2-test
-    if checks_pass; then fail "the checks pass without the implementation"; fi
+    if ((${#commits[@]} == 0)); then
+      run_session "$1" 2-test
+      if checks_pass; then fail "the checks pass without the implementation"; fi
+    fi
     run_session "$1" 3-build
     is_ticked "$1" || fail "not marked as completed"
   else
@@ -62,6 +70,7 @@ run_task() { # <task>
   fi
   checks_pass || fail "the checks fail"
   finished+=("$1: $(git show -s --format=%h "${commits[@]}" | paste -sd' ' -)")
+  commits=()
 }
 
 # A session, and then everything that it must not have done. What it committed is added to
@@ -98,6 +107,8 @@ run_session() { # <task> <stage>
   new=$(git rev-list --reverse "$before..HEAD")
   for commit in $new; do
     check_commit "$commit" "$1" "$2"
+    [[ " $1 test $1 build $1 fix " == *" $(trailer_of "$commit") "* ]] ||
+      warn "$(git rev-parse --short "$commit") has no trailer: a new run cannot continue after it"
     commits+=("$commit")
   done
 }
@@ -183,6 +194,71 @@ back_to_branch() {
   [[ -n $detached ]] || return 0
   git switch -q "$branch" || return 1
   detached=
+}
+
+# --- What an earlier run left
+
+# The loop may have been stopped before it checked what the last session committed. If a
+# person committed something after that, they have seen it.
+check_last_task() {
+  local id stage commit
+  read -r id stage <<<"$(trailer_of HEAD)"
+  [[ -n $id ]] || return 0
+  find_attempt "$id"
+  for commit in "${commits[@]}"; do
+    case $id-$(trailer_of "$commit") in
+      FIX-*) stage=6-fix-execution ;;
+      *" test") stage=2-test ;;
+      *) stage=3-build ;;
+    esac
+    step="$id $stage"
+    check_commit "$commit" "$id" "$stage"
+  done
+  if [[ $id == FIX-* && ${#commits[@]} -gt 0 ]] && is_ticked "$id"; then check_fix "$id"; fi
+  step="before the first session"
+}
+
+# Puts the commits of an open task in commits if it was interrupted after its tests. If it
+# got further, a person opened the box again: then it starts from the beginning.
+find_committed_tests() { # <task, or nothing>
+  commits=()
+  [[ -n $1 ]] || return 0
+  find_attempt "$1"
+  ((${#commits[@]})) || return 0
+  [[ $(trailer_of "${commits[-1]}") == *" test" ]] || commits=()
+}
+
+# Puts the commits of the last attempt at a task in commits. An older attempt ends where its
+# box was ticked, or with an implementation that has newer tests.
+find_attempt() { # <task>
+  local ticked='' tested='' history commit trailer
+  commits=()
+  is_ticked "$1" || ticked=1
+  history=$(git rev-list --first-parent HEAD --not "${bases[@]}")
+  for commit in $history; do
+    trailer=$(trailer_of "$commit")
+    [[ ${trailer% *} == "$1" ]] || continue
+    if [[ $trailer == *" test" ]]; then tested=1; elif [[ -n $tested ]]; then break; fi
+    if ticks "$commit" "$1"; then
+      [[ -z $ticked ]] || break
+      ticked=1
+    fi
+    commits=("$commit" "${commits[@]}")
+  done
+}
+
+# Does this commit tick the box of the task?
+ticks() { # <commit> <task>
+  [[ $(box "$2" < <(git show "$1:$tasks" 2>/dev/null)) == x &&
+    $(box "$2" < <(git show "$1^:$tasks" 2>/dev/null)) != x ]]
+}
+
+# "T01 test", or nothing if the commit has no trailer of this feature.
+trailer_of() { # <commit>
+  local value
+  value=$(git show -s --format='%(trailers:key=Production-Line,valueonly)' "$1" | sed -n 1p)
+  [[ $value =~ ^(.+)/((T|FIX-)[0-9]+\ (test|build|fix))$ ]] || return 0
+  [[ ${BASH_REMATCH[1]} != "${feature##*/}" ]] || echo "${BASH_REMATCH[2]}"
 }
 
 # --- What the loop needs to start
