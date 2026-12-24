@@ -192,6 +192,17 @@ test_stages_use_the_skill_for_learning() {
   grep -qxF ../skills/engineering-learn/references/apply.md <<<"$used" ||
     fail "stage 9 uses references/apply.md"
 }
+test_discovery_fills_in_the_template() {
+  local skill=$root/skills/project-discovery/SKILL.md template=$root/templates/PROJECT.md found
+  [[ -f $skill ]] || fail "$skill exists"
+  found=$(links "$skill")
+  grep -qxF ../../templates/PROJECT.md <<<"$found" || fail "it links to the template"
+  found=$(sed -nE 's/^- ([A-Z][A-Za-z ]+): .*/\1/p' "$template")
+  [[ -n $found ]] || fail "$template has settings"
+  while read -r key; do
+    grep -qF "\`$key\`" "$skill" || fail "it explains the setting $key"
+  done <<<"$found"
+}
 test_the_plugin_has_a_manifest() {
   local manifest=$root/.claude-plugin/plugin.json
   [[ -f $manifest ]] || fail "$manifest exists"
