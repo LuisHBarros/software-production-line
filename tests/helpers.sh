@@ -5,6 +5,7 @@
 
 # shellcheck disable=SC2034 # the test files use it
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+unset PRODUCTION_LINE_DIR
 
 run_tests() {
   local name=${0##*/} tests t work failed=0
@@ -93,12 +94,58 @@ SH
   chmod +x "$STUB"/bin/*
 }
 
+# An empty repository, for the tests that need no loop. Goes to its root.
+repository() {
+  git init -q -b main "$T/repo"
+  cd "$T/repo"
+}
+
+# project_md <directory> ["Key: value"…]: a complete PROJECT.md, with these settings changed.
+project_md() {
+  local file=$1/PROJECT.md change
+  mkdir -p "$1"
+  cat >"$file" <<MD
+# Project
+
+- Status: APPROVED
+- Discovered at: 0123456789abcdef0123456789abcdef01234567
+
+## Settings
+
+- Check: ./check.sh
+- Base branch: main
+- Test paths: tests/
+- Gate paths: check.sh
+- Allowed commands: bash
+- Sources: check.sh
+- Features: $1/features
+- Learnings: $1/LEARNINGS.md
+
+## Tests
+
+- Conventions: one file for each function (check.sh:1)
+MD
+  for change in "${@:2}"; do
+    change=$change awk '
+      BEGIN { new = ENVIRON["change"]; key = "- " substr(new, 1, index(new, ":")) }
+      index($0, key) == 1 { $0 = "- " new } { print }' "$file" >"$file.new"
+    mv "$file.new" "$file"
+  done
+}
+
 on() { printf '%s\n' "$2" >"$STUB/$1"; }
 
 # Runs the loop. Afterwards $code is its exit code and $out all that it printed.
 ralph() {
   code=0
   out=$(PATH="$STUB/bin:$PATH" "$root/scripts/ralph.sh" "$@" 2>&1) || code=$?
+  echo "$out"
+}
+
+# The same for any other command.
+run() {
+  code=0
+  out=$("$@" 2>&1) || code=$?
   echo "$out"
 }
 
