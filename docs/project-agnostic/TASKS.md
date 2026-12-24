@@ -104,7 +104,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - A stub of `claude` that records its arguments and stdin.
   - A new adapter in a temporary folder works without changes to the loop.
 
-- [ ] T06 — Add the Codex adapter
+- [x] T06 — Add the Codex adapter
 
   Requirements: AC-07
   Depends on: T05
