@@ -13,33 +13,28 @@ Write the tests of task [TASK_ID], and nothing that makes them pass.
 
 ## Outputs
 
-- A commit with the failing tests only. Its trailer is
-  `Production-Line: <feature>/[TASK_ID] test`.
+- A commit with the failing tests, and with the declarations that they need, if any. Its
+  trailer is `Production-Line: <feature>/[TASK_ID] test`.
 - The box in `TASKS.md` stays open.
 
 ## Procedure
 
-1. Inspect the existing tests and their patterns.
-2. Run the checks first. Stop if unrelated failures exist.
-3. Write tests for observable expected behavior, the acceptance criteria, failure scenarios,
-   business invariants, boundary conditions, and concurrency and security constraints. Test
-   behavior rather than implementation details, and avoid unnecessary mocks.
-4. Run the new tests in every environment that they need.
-5. Confirm that they fail because the required behavior is missing or incorrect. Compilation
-   errors, infrastructure failures and unrelated failures are not valid evidence.
+Use [test-driven-development](../skills/test-driven-development/SKILL.md): Before you start,
+and Red. Leave Green to stage 3.
 
 ## Limits
 
-- Do not change production code.
+- Do not change production code. The only exception is the empty declaration that the skill
+  describes, and only if `PLAN.md` names it.
 
 ## Stop if
 
-- The checks already fail for another reason.
-- You cannot produce a meaningful failing test. Explain why.
+- The skill tells you to stop: the baseline fails, or no meaningful failing test is possible.
+- A test needs a declaration that `PLAN.md` does not name.
 
 ## Report
 
 - Task ID and the acceptance criteria that the tests cover.
-- Tests created.
+- Tests created, and declarations added to production code, if any.
 - The expected failure and the actual failure.
 - Remaining gaps in coverage.

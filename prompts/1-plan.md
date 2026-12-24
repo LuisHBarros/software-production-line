@@ -24,7 +24,8 @@ Write a technical plan for the approved requirements, and split it into tasks.
 3. Prefer the simplest design that fits the existing architecture and the approved
    requirements. Consider alternatives only when they involve a meaningful trade-off.
 4. Give each acceptance criterion a stable ID.
-5. Name every new dependency.
+5. Name every new dependency, and every new function or type that the tests will call. Stage 2
+   may declare only what the plan names.
 6. Break the implementation into small tasks that can be verified independently. Each one names
    its acceptance criteria, dependencies, risk and verification.
 7. List under `May change` the `Gate paths` that a task has to change, and only those. By

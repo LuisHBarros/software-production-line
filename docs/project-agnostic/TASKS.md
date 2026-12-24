@@ -245,7 +245,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - The text that the stub receives has no `../` and no placeholder left.
 
-- [ ] T15 — Write the skills test-driven-development and systematic-debugging
+- [x] T15 — Write the skills test-driven-development and systematic-debugging
 
   Requirements: AC-15, AC-16
   Depends on: T14

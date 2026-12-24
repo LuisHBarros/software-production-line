@@ -18,17 +18,19 @@ Implement task [TASK_ID], whose tests are already committed.
 
 ## Procedure
 
-1. Make the tests of the task pass, with the existing architectural patterns.
-2. Run the check from the root of the project.
+Use [test-driven-development](../skills/test-driven-development/SKILL.md): Before you start,
+and Green. Red is done.
 
 ## Limits
 
-- Do not modify tests, not even to correct them.
+- Do not change a file under `Test paths` in `PROJECT.md`. With `none`, that means the tests
+  inside the source files.
 
 ## Stop if
 
 - The implementation requires a change to the approved design. Explain why.
-- A test of the task is wrong, or passes before you change anything.
+- The skill tells you to stop: the baseline fails, or a test is wrong.
+- The tests of the task already pass before you change anything.
 
 ## Report
 

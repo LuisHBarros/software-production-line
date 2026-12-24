@@ -21,14 +21,16 @@ Implement only the approved fix task [TASK_ID].
 
 ## Procedure
 
-1. Run the checks first. Confirm that the defect exists, understand its root cause and inspect
-   the affected callers and dependencies.
-2. Write a regression test that reproduces the defect, confirm that it fails for the expected
-   reason, and commit it.
-3. Implement the smallest safe correction.
-4. Run the regression test again, then the check. If the task has no regression test, do the
-   other verification that it names.
-5. Inspect the final diff for unintended changes, and commit the fix.
+1. Look for the newest commit whose trailer names this task. If it is a `test` commit, an
+   earlier session was interrupted. Confirm that its test fails for the expected reason, then
+   go on with step 4.
+2. Use [systematic-debugging](../skills/systematic-debugging/SKILL.md) to confirm that the
+   defect exists and to understand its root cause.
+3. Use [test-driven-development](../skills/test-driven-development/SKILL.md): Before you start,
+   and then Red for the regression test, if the task has one.
+4. Use Green of the same skill for the smallest safe correction.
+5. Finish with the evidence that systematic-debugging asks for. If the task has no regression
+   test, do the other verification that it names.
 
 ## Limits
 
@@ -38,7 +40,7 @@ Implement only the approved fix task [TASK_ID].
 ## Stop if
 
 - The finding of the task is not `APPROVED`.
-- The defect does not exist.
+- The skills tell you to stop: the baseline fails, or the defect does not occur.
 - The task asks for a regression test, but it is inappropriate or cannot fail before the fix.
   Explain why and propose another way to verify the fix.
 - The fix requires architectural changes, conflicts with `PLAN.md` or reveals a larger problem.

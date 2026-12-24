@@ -17,8 +17,9 @@ Turn the approved findings of the review into fix tasks.
 
 ## Procedure
 
-1. For each approved finding, verify that the problem exists. Identify its root cause, the
-   affected components and dependencies, the smallest safe correction and its side effects.
+1. For each approved finding that has no fix task yet, use
+   [systematic-debugging](../skills/systematic-debugging/SKILL.md) up to the definition of the
+   smallest fix. Change nothing while you investigate.
 2. Classify the complexity and the risk of the fix.
 3. Group findings that share the same root cause into one task.
 4. Order the tasks by severity and dependencies.
