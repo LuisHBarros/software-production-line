@@ -142,6 +142,17 @@ approvals() {
   )
 }
 
+# missing_skills <stage> <skill>…
+missing_skills() {
+  local stage=$1 skill
+  shift
+  for skill; do
+    [[ -f $root/skills/$skill/SKILL.md ]] || echo "there is no skills/$skill/SKILL.md"
+    grep -qxF "../skills/$skill/SKILL.md" < <(links "$root/prompts/$stage.md") ||
+      echo "$stage.md: does not use $skill"
+  done
+}
+
 wrong_formats() {
   has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
   has templates/PLAN.md '- Status: PROPOSED'
@@ -164,6 +175,12 @@ test_every_prompt_starts_with_its_input() { none first_lines; }
 test_prompts_have_only_known_placeholders() { none unknown_placeholders; }
 test_skill_headers_are_valid() { none broken_headers; }
 test_skills_of_the_loop_are_complete() { none incomplete_loop_skills; }
+test_stages_use_the_skills_for_tests_and_defects() {
+  none missing_skills 2-test test-driven-development
+  none missing_skills 3-build test-driven-development
+  none missing_skills 5-fix-planning systematic-debugging
+  none missing_skills 6-fix-execution test-driven-development systematic-debugging
+}
 test_nothing_gives_an_approval() { none approvals; }
 test_formats_match_the_templates() { none wrong_formats; }
 test_the_rules_have_no_literal_parent_path() {
