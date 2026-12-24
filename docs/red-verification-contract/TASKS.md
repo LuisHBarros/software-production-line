@@ -127,10 +127,10 @@ the test commits yourself.
     paths, and an interruption during the verdict.
   - `tests/stacks_test.sh`: the fix in all three projects is accepted.
 
-- [ ] T08 — Keep a red rejected if a commit has no trailer
+- [ ] T08 — Keep a rejected red rejected
 
-  Requirements: AC-06, AC-07
-  Depends on: T05
+  Requirements: AC-05, AC-06, AC-07
+  Depends on: T05, T06
   Risk: Medium
   May change: none
 
@@ -139,6 +139,10 @@ the test commits yourself.
     reason names the commit. Today the loop only warns, and a later run does not judge that commit.
   - A commit of a person on top does not make this red valid. It stays rejected until the commit
     without the trailer is reverted or removed.
+  - The same holds for a fix whose red was rejected for any reason. Today a commit on top accepts it,
+    because its box is ticked. It stays rejected until the commits of the task are reverted or
+    removed. Then the task starts again.
+  - For other failures the rule stays: a commit on top means that the person has seen it.
   - A commit of a person on top of an accepted red is still allowed, without a trailer too.
   - Without its state file the loop cannot tell the commits of a session from those of a person. That
     limit stays.
@@ -147,6 +151,8 @@ the test commits yourself.
   - `tests/loop_red_test.sh`: a session with a valid test commit and then one without a trailer that
     adds a passing test. It is rejected in the first run, in the next one and after a commit on top.
     After a revert of both commits the task starts again.
+  - The same file: a fix with a rejected red, then an unrelated commit on top. The next run rejects it
+    again and does not start the next task. After a revert of the fix the task starts again.
 
 - [ ] T07 — Explain the contract to sessions and people
 
@@ -169,6 +175,8 @@ the test commits yourself.
   - `README.md` also says: after a correction of the report script, a task with a rejected red starts
     again. An ID in `Red exceptions` has no backticks around it, because they count as a part of it.
     Without its state file the loop does not judge commits of a session that have no trailer.
+  - Where `README.md` says that a commit on top accepts a failure, it names the exception: a rejected
+    red stays, for `T` and `FIX` tasks.
 
   Verification:
   - `tests/text_test.sh`: the links and the names of the setting, the script and the field.
