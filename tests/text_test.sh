@@ -197,7 +197,8 @@ test_discovery_fills_in_the_template() {
   [[ -f $skill ]] || fail "$skill exists"
   found=$(links "$skill")
   grep -qxF ../../templates/PROJECT.md <<<"$found" || fail "it links to the template"
-  found=$(sed -nE 's/^- ([A-Z][A-Za-z ]+): .*/\1/p' "$template")
+  # Up to the end of Settings: the sections after it hold facts.
+  found=$(sed '1,/^## Settings/b; /^## /,$d' "$template" | sed -nE 's/^- ([A-Z][A-Za-z ]+): .*/\1/p')
   [[ -n $found ]] || fail "$template has settings"
   while read -r key; do
     grep -qF "\`$key\`" "$skill" || fail "it explains the setting $key"
