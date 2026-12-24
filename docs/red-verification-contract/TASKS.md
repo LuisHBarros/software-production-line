@@ -87,7 +87,7 @@ the test commits yourself.
   - `tests/loop_protected_test.sh`: a session that changes the report script is stopped.
   - The stub and the three test projects get a report. Their tests pass.
 
-- [ ] T05 — Judge the red of T tasks
+- [x] T05 — Judge the red of T tasks
 
   Requirements: AC-01, AC-02, AC-03, AC-04, AC-06, AC-07, AC-08, AC-09
   Depends on: T02, T03, T04

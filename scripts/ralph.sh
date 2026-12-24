@@ -20,12 +20,15 @@ finished=() # "T01: <commit> <commit>"
 child=      # the command that has a time limit
 marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
 lock=       # the file descriptor of the lock
-detached=   # set while the loop is on the test commit of a fix
+detached=   # set while the loop looks at an older commit
 session=()  # what is known about a session that is not accepted yet, like "task=T01"
 state=      # the file with the same, for the next run
 ending=     # set at the end of the loop
 report=     # the last test report
-scratch=    # the directory for a report while its command runs
+passing=    # the last commit that had a report without failures
+passing_report=
+judged=     # the task of an earlier session, if its red was judged in this run
+scratch=    # a directory for reports, while they are needed as files
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 
@@ -52,8 +55,9 @@ main() {
   if ((${#commits[@]} == 0)); then
     checks_pass || fail_at_the_start
     require_passing_tests
+  elif [[ $id == T* ]]; then
+    [[ $judged == "$id" ]] || judge_earlier_red "$id"
   elif [[ $(trailer_of "${commits[-1]}") == "$id test" ]]; then
-    [[ $id != T* ]] || require_a_test
     if checks_pass; then fail "$id: the checks pass without the implementation"; fi
   fi # with a part of the implementation, both are possible
 
@@ -80,9 +84,9 @@ fail_at_the_start() {
 run_task() { # <task>
   if [[ $1 == T* ]]; then
     if ((${#commits[@]} == 0)); then
+      require_passing_tests
       run_session "$1" 2-test
-      require_a_test
-      if checks_pass; then fail "the checks pass without the implementation"; fi
+      judge_red "$1"
       accept_session
     fi
     run_session "$1" 3-build
@@ -244,14 +248,105 @@ make_report() {
   scratch=
 }
 
-# Otherwise nobody could tell later if a test fails because of a task.
+# Otherwise nobody could tell later if a test fails because of a task. Keeps the report of the
+# commit, because the red of the task is compared with it.
 require_passing_tests() {
-  local ids failing
+  local commit ids failing
+  commit=$(git rev-parse HEAD)
+  [[ $commit != "$passing" ]] || return 0
   make_report
   ids=$(sed -nE $'s/^(failed|error)\t//p' <<<"$report")
-  [[ -n $ids ]] || return 0
-  mapfile -t failing <<<"$ids"
-  fail "tests fail before the change: $(joined "${failing[@]}")"
+  if [[ -n $ids ]]; then
+    mapfile -t failing <<<"$ids"
+    fail "tests fail before the change: $(joined "${failing[@]}")"
+  fi
+  passing=$commit
+  passing_report=$report
+}
+
+# --- The red of a task
+
+# Stage 3 starts only if the tests in commits ran and failed, twice with the same results. The
+# verdict comes from the commits alone, so that a new run comes to the same one.
+judge_red() { # <task>
+  local before after first second reasons evidence verdict="red is valid"
+  require_a_test
+  before=$(git rev-parse "${commits[0]}^")
+  after=${commits[-1]}
+  evidence=$(git rev-parse --absolute-git-dir)/production-line-red/${feature##*/}-$1
+  # If there is no verdict now, nobody should take an old one for it.
+  rm -f "$evidence" || fail "cannot write $evidence"
+
+  if [[ $before != "$passing" ]]; then
+    go_to "$before"
+    require_passing_tests
+  fi
+  go_to "$after"
+  if checks_pass; then fail "the checks pass without the implementation"; fi
+  make_report
+  first=$report
+  make_report
+  second=$report
+  back_to_branch || fail "git switch $branch failed"
+
+  scratch=$(mktemp -d)
+  printf '%s\n' "$passing_report" >"$scratch/before"
+  printf '%s\n' "$first" >"$scratch/first"
+  printf '%s\n' "$second" >"$scratch/second"
+  # As they were before the session, so that it cannot give itself an exception.
+  git show "$before:$tasks" | red_exceptions "$1" >"$scratch/exceptions"
+  reasons=$(red_reasons)
+  [[ -z $reasons ]] || verdict="red is not valid"
+  save_evidence "$1" || fail "cannot write $evidence"
+  rm -rf "$scratch"
+  scratch=
+
+  echo "ralph: $1: $verdict: ${evidence#"$PWD"/}"
+  [[ -z $reasons ]] || fail "$verdict: ${reasons//$'\n'/; }"
+}
+
+# Why red is not valid, with one reason on each line, or nothing if it is. Reads the files of
+# judge_red.
+red_reasons() {
+  local found run
+  found=$("$here/red.sh" "$scratch"/{before,first,exceptions} 2>&1) ||
+    printf '%s\n' "${found:-red.sh failed}"
+  for run in first second; do LC_ALL=C sort "$scratch/$run" >"$scratch/$run.sorted"; done
+  # comm puts a tab before the lines that only the second run has.
+  LC_ALL=C comm -3 "$scratch/first.sorted" "$scratch/second.sorted" |
+    LC_ALL=C sed -E $'s/^\t?[^\t]*\t/two runs had different results: /' | LC_ALL=C sort -u
+}
+
+# For a person, with the variables and files of judge_red. It does not have the output of the
+# tests, which can contain secrets.
+save_evidence() { # <task>
+  mkdir -p "${evidence%/*}" &&
+    {
+      printf '%s\n' "$feature $1: $verdict" "" "Before the tests: $before" \
+        "With the tests: $after"
+      [[ -z $reasons ]] || printf '\n%s\n' "Reasons:" "$reasons"
+      printf '\n%s\n\n' "Report before the tests:"
+      cat "$scratch/before"
+      printf '\n%s\n\n' "Report with the tests, first run:"
+      cat "$scratch/first"
+      printf '\n%s\n\n' "Report with the tests, second run:"
+      cat "$scratch/second"
+    } >"$evidence.new" &&
+    mv -f "$evidence.new" "$evidence"
+}
+
+# For commits of an earlier run. Those of stage 2 end before the first one with another trailer.
+judge_earlier_red() { # <task>
+  local all=("${commits[@]}") commit
+  step="$1 2-test"
+  commits=()
+  for commit in "${all[@]}"; do
+    [[ $(trailer_of "$commit") == "$1 test" ]] || break
+    commits+=("$commit")
+  done
+  judge_red "$1"
+  commits=("${all[@]}")
+  step="before the first session"
 }
 
 # --- What a session may commit
@@ -327,13 +422,18 @@ check_fix() { # <task>
   done
   [[ -n $after ]] || fail "no fix after the test commit"
 
-  detached=1
-  git switch -q --detach "$last_test" || fail "git switch failed"
+  go_to "$last_test"
   if checks_pass; then fail "the checks pass on the test commit"; fi
   back_to_branch || fail "git switch $branch failed"
 }
 
 needs_no_test() { [[ $(task_field "$1" "Regression test" <"$tasks") == "none — "* ]]; } # <task>
+
+go_to() { # <commit>
+  [[ $(git rev-parse HEAD) != "$1" ]] || return 0
+  detached=1
+  git switch -q --detach "$1" || fail "git switch failed"
+}
 
 back_to_branch() {
   [[ -n $detached ]] || return 0
@@ -367,11 +467,8 @@ check_last_session() {
   check_session
   if [[ $(recorded before) != "$(ended)" ]]; then
     if [[ $stage == 2-test ]]; then
-      require_a_test
-      # With the trailer of this stage, main runs the checks.
-      if [[ $(trailer_of "${commits[-1]}") != "$id test" ]] && checks_pass; then
-        fail "the checks pass without the implementation"
-      fi
+      judge_red "$id"
+      judged=$id
     elif [[ $id == FIX-* ]] && is_ticked "$id"; then
       check_fix "$id"
     fi
@@ -711,6 +808,7 @@ is_ticked() { [[ $(box "$1" <"$tasks") == x ]]; } # <task>
 allowed_commands() {
   items "$(setting "Allowed commands")"
   echo "$here/check.sh"
+  echo "$here/test-report.sh"
 }
 
 # The rules, the prompt and its skills as one text: a session may not be able to open the
@@ -865,7 +963,7 @@ end() { # <exit code> <result>
   local task
   stop_processes
   [[ -z $scratch ]] || rm -rf "$scratch"
-  back_to_branch || warn "HEAD is still on the test commit. To go back: git switch $branch"
+  back_to_branch || warn "HEAD is still on an older commit. To go back: git switch $branch"
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
   fi

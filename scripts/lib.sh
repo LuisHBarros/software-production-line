@@ -108,17 +108,19 @@ setting_in() {
 }
 
 # task_fields: the fields of every task in the TASKS.md on stdin. Prints for each of their lines,
-# separated by tabs: the task, the field, the line where the field starts, this line, the text.
+# separated by tabs: the task, the field, the line where the field starts, this line, the text,
+# and the text exactly as it is in the file.
 # The text can start after empty lines. It ends at the next field, heading or empty line.
 task_fields() {
   awk '
-    function print_line(text) {
+    function print_line(text,   exact) {
+      exact = text
       gsub(/`/, "", text)
       gsub(/[[:space:]]+/, " ", text)
       sub(/^ ?([-*+] )? */, "", text)
       sub(/ $/, "", text)
       if (text != "") started = 1
-      print id "\t" field "\t" start "\t" NR "\t" text
+      print id "\t" field "\t" start "\t" NR "\t" text "\t" exact
     }
     /^- \[[ x]\] (T|FIX-)[0-9]+ +[^ ]/ {
       id = substr($0, 7)
@@ -144,6 +146,20 @@ task_fields() {
 task_field() {
   task_fields | id=$1 name=$2 awk -F '\t' '
     $1 == ENVIRON["id"] && $2 == ENVIRON["name"] && $5 != "" { print $5 }'
+}
+
+# red_exceptions <task>: the test IDs in its field Red exceptions, one per line. Backticks and
+# repeated spaces stay, because they can be a part of an ID.
+red_exceptions() {
+  task_fields | id=$1 LC_ALL=C awk -F '\t' '
+    $1 == ENVIRON["id"] && $2 == "Red exceptions" {
+      first = $3 == $4
+      sub(/^[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t/, "")
+      sub(/^[[:space:]]+/, "")
+      sub(/^[-*+][[:space:]]+/, "")
+      sub(/[[:space:]]+$/, "")
+      if ($0 != "" && !(first && $0 == "none")) print
+    }'
 }
 
 # decision <finding>: its Decision in the REVIEW.md on stdin.
