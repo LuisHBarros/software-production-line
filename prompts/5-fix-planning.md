@@ -8,6 +8,7 @@ Turn the approved findings of the review into fix tasks.
 
 - The findings in `REVIEW.md` with `Decision: APPROVED`, and no others. Those that also have
   `Leads to: learning` get no fix task: stage 8 takes them.
+- `VERIFICATION.md`, if it exists.
 - `PLAN.md` with the original requirements, and `TASKS.md`.
 - The current implementation.
 
@@ -18,7 +19,8 @@ Turn the approved findings of the review into fix tasks.
 
 ## Procedure
 
-1. For each approved finding that has no fix task yet, use
+1. Take each approved finding that has no fix task yet, and each one whose latest fix is done but
+   `UNRESOLVED` or `PARTIALLY_RESOLVED` in `VERIFICATION.md`. That one gets a new task. Use
    [systematic-debugging](../skills/systematic-debugging/SKILL.md) up to the definition of the
    smallest fix. Change nothing while you investigate.
 2. Classify the complexity and the risk of the fix.
@@ -27,7 +29,8 @@ Turn the approved findings of the review into fix tasks.
 5. Define a regression test that shows the defect before the fix. If a test is inappropriate,
    write `Regression test: none — <reason>` and put another way to verify the fix under
    Acceptance criteria.
-6. List under `May change` the `Gate paths` that the fix has to change, or `none`.
+6. List under `May change` the `Gate paths` that the fix has to change, or `none`. Name
+   every new dependency under Proposed correction.
 7. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
    what it reports about the new tasks.
 
@@ -43,3 +46,5 @@ Turn the approved findings of the review into fix tasks.
   the person instead of creating its task, and go on with the others.
 - The root cause is in the architecture or the requirements. Recommend a change of `PLAN.md`
   before any implementation, and create no task for that finding.
+- The tasks are written: wait for their approval. Point out every `May change` and every new
+  dependency. The person approves the tasks by committing `TASKS.md`.

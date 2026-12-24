@@ -42,9 +42,9 @@ From stage 2 on, use a new session for each stage:
 | [2 Test](prompts/2-test.md) | `FEATURE_DIR`, `TASK_ID` | A commit with failing tests | |
 | [3 Build](prompts/3-build.md) | `FEATURE_DIR`, `TASK_ID` | A commit that makes them pass | |
 | [4 Review](prompts/4-review.md) | `FEATURE_DIR` | `REVIEW.md` | Set the `Decision` of each finding |
-| [5 Fix planning](prompts/5-fix-planning.md) | `FEATURE_DIR` | Fix tasks in `TASKS.md` | |
+| [5 Fix planning](prompts/5-fix-planning.md) | `FEATURE_DIR` | Fix tasks in `TASKS.md` | Approve the tasks by committing them |
 | [6 Fix execution](prompts/6-fix-execution.md) | `FEATURE_DIR`, `TASK_ID` | A commit with a failing test, one with the fix | |
-| [7 Verification](prompts/7-verification.md) | `FEATURE_DIR` | `VERIFICATION.md` | Merge, or repeat stage 6 |
+| [7 Verification](prompts/7-verification.md) | `FEATURE_DIR` | `VERIFICATION.md` | Merge, or go back to stage 5 |
 | [8 Learn](prompts/8-learn.md) | `FEATURE_DIR` | Proposals in `docs/LEARNINGS.md` | Set the `Status` of each one |
 | [9 Apply learnings](prompts/9-apply-learnings.md) | `LEARNING_IDS` | Lint rules, scripts or tests | |
 
@@ -65,10 +65,11 @@ flowchart TD
     D --> E[Review]
     E --> F[Human Triage]
     F --> X[Fix Planning]
-    X --> G[Fix Execution]
+    X --> Y{Human Approval}
+    Y --> G[Fix Execution]
     G --> H[Verification]
     H --> I{Approved?}
-    I -->|No| G
+    I -->|No| X
     I -->|Yes| J[Learn]
     J --> K[Learning Proposals]
     K --> L{Human Approval}

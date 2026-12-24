@@ -45,9 +45,12 @@ else.
 | `LEARNINGS.md`, each learning | `PROPOSED`, and `ENFORCED` in stage 9 | `APPROVED`, `REJECTED`, `DEFERRED` |
 
 - Before you work from them, `PROJECT.md` must be `APPROVED`, and from stage 2 on `PLAN.md` too.
-  Only a component that was reviewed by itself has no plan. It goes from the review to stage 8.
-- Never overwrite the decision of a person. If you have to change an approved `PROJECT.md` or
-  `PLAN.md`, set its status back to `PROPOSED` and say so.
+  Only a component that was reviewed by itself has no plan. Stage 8 needs none for it.
+- `TASKS.md` has no status. The person approves its tasks with the plan, and fix tasks by
+  committing them. What is not committed is not approved.
+- Never overwrite the decision of a person. Only stage 1 and project-discovery change an approved
+  `PLAN.md` or `PROJECT.md`, and set its status back to `PROPOSED`. Any other stage stops and
+  reports what has to change.
 
 ## Changing code and tests
 

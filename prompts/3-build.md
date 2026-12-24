@@ -13,8 +13,8 @@ Implement task [TASK_ID], whose tests are already committed.
 
 ## Outputs
 
-- A commit with the implementation and the ticked box in `TASKS.md`, if Git tracks that file.
-  Its trailer is `Production-Line: <feature>/[TASK_ID] build`.
+- A commit with the implementation and the ticked box in `TASKS.md`. Its trailer is
+  `Production-Line: <feature>/[TASK_ID] build`.
 
 ## Procedure
 
@@ -29,7 +29,8 @@ and Green. Red is done.
 ## Stop if
 
 - The implementation requires a change to the approved design. Explain why.
-- The skill tells you to stop: the baseline fails, or a test is wrong.
+- The skill tells you to stop: a check fails that has nothing to do with this task, or a test is
+  wrong.
 - The tests of the task already pass before you change anything.
 
 ## Report

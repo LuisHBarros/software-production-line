@@ -21,15 +21,15 @@ Implement only the approved fix task [TASK_ID].
 
 ## Procedure
 
-1. Look for the newest commit whose trailer names this task. If it is a `test` commit, an
-   earlier session was interrupted. Confirm that its test fails for the expected reason, then
-   go on with step 4.
-2. Use [systematic-debugging](../skills/systematic-debugging/SKILL.md) to confirm that the
+1. Use [systematic-debugging](../skills/systematic-debugging/SKILL.md) to confirm that the
    defect exists and to understand its root cause.
-3. Use [test-driven-development](../skills/test-driven-development/SKILL.md): Before you start,
-   and then Red for the regression test, if the task has one.
-4. Use Green of the same skill for the smallest safe correction.
-5. Finish with the evidence that systematic-debugging asks for. If the task has no regression
+2. Use [test-driven-development](../skills/test-driven-development/SKILL.md): Before you start,
+   then Red for the regression test. There are two exceptions:
+   - The newest commit whose trailer names this task is a `test` commit. Then an earlier session
+     was interrupted. Skip Red, and confirm that its test fails for the expected reason.
+   - The task has no regression test. Skip Red, and step 1 of Green.
+3. Use Green of the same skill for the smallest safe correction.
+4. Finish with the evidence that systematic-debugging asks for. If the task has no regression
    test, do the other verification that it names.
 
 ## Limits
@@ -40,7 +40,8 @@ Implement only the approved fix task [TASK_ID].
 ## Stop if
 
 - The finding of the task is not `APPROVED`.
-- The skills tell you to stop: the baseline fails, or the defect does not occur.
+- The skills tell you to stop: a check fails that has nothing to do with this task, or the
+  defect does not occur.
 - The task asks for a regression test, but it is inappropriate or cannot fail before the fix.
   Explain why and propose another way to verify the fix.
 - The fix requires architectural changes, conflicts with `PLAN.md` or reveals a larger problem.

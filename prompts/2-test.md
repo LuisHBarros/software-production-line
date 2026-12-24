@@ -29,7 +29,8 @@ and Red. Leave Green to stage 3.
 
 ## Stop if
 
-- The skill tells you to stop: the baseline fails, or no meaningful failing test is possible.
+- The skill tells you to stop: a check fails that has nothing to do with this task, or no
+  meaningful failing test is possible.
 - A test needs a declaration that `PLAN.md` does not name.
 
 ## Report
