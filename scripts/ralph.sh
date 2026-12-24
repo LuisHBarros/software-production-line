@@ -19,6 +19,8 @@ commits=()  # of the current task, the oldest first
 finished=() # "T01: <commit> <commit>"
 child=      # the command that has a time limit
 detached=   # set while the loop is on the test commit of a fix
+# The places where the scripts look for it. No session can add one.
+project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 
 main() {
   local id
@@ -76,12 +78,13 @@ run_task() { # <task>
 # A session, and then everything that it must not have done. What it committed is added to
 # the commits of the task.
 run_session() { # <task> <stage>
-  local before settings untracked text count commit new
+  local before settings untracked text count commit new file missing=()
   step="$1 $2"
   before=$(git rev-parse HEAD)
   settings=$(git_settings)
   list ls-files -z --others --exclude-standard
   untracked=("${files[@]}")
+  for file in "${project_files[@]}"; do [[ -e $file ]] || missing+=("$file"); done
   text=$(session_text "$1" "$2")
   count=${GIT_CONFIG_COUNT:-0}
 
@@ -99,6 +102,10 @@ run_session() { # <task> <stage>
   git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
   [[ $(git rev-parse HEAD) != "$before" ]] || fail "nothing was committed"
   [[ $(git_settings) == "$settings" ]] || fail "the Git configuration or a hook changed"
+  # Also if Git ignores it, because the next run would read it.
+  for file in "${missing[@]}"; do
+    [[ ! -e $file ]] || fail "changed protected files: $file"
+  done
   require_no_changes
   list ls-files -z --others --exclude-standard
   except "${untracked[@]}"
@@ -275,6 +282,7 @@ require_approved_artifacts() {
   local home
   home=$(project_dir 2>&1) || fail "$home"
   project=$home/PROJECT.md
+  export PRODUCTION_LINE_DIR=$home # for the check and the sessions, whatever they add
   require_committed "$project"
   require_committed "$feature/PLAN.md"
   require_committed "$tasks"
@@ -312,7 +320,8 @@ read_settings() {
     word=${word#"$PWD"/}
     [[ ! -f $word || $word == /* ]] || gates+=(":(literal)$word")
   done
-  artifacts=("$project" "$(setting Learnings)" "$feature"/{PLAN,REVIEW,VERIFICATION}.md)
+  artifacts=("$project" "${project_files[@]}" "$(setting Learnings)")
+  artifacts+=("$feature"/{PLAN,REVIEW,VERIFICATION}.md)
   artifacts=("${artifacts[@]/#/:(literal)}")
 
   stage_timeout=$(optional_setting "Stage timeout" 60m)
