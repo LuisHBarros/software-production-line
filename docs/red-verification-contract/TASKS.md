@@ -51,7 +51,7 @@ the test commits yourself.
     exceptions.
   - IDs with spaces, commas and characters of regular expressions.
 
-- [ ] T03 — Let a task name the exceptions from red
+- [x] T03 — Let a task name the exceptions from red
 
   Requirements: AC-04
   Depends on: none

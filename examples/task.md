@@ -4,6 +4,8 @@
   Depends on: T01, T02
   Risk: High
   May change: none
+  Red exceptions:
+  - TestTransfer/different_keys_are_different_transfers
 
   Expected behavior:
   - Repeated requests return the original result.

@@ -129,6 +129,10 @@ check_tasks() {
       if (tolower(text) ~ /^none([^a-z]|$)/ && text !~ /^none — [^ <]/)
         problem(line, "no regression test without a reason: write \"none — <reason>\"")
     }
+    # An ID can have < and > in it, as in Store<Key>. A placeholder has nothing around them.
+    field == "Red exceptions" && text ~ /^<[^<>]*>$/ {
+      problem(line, "Red exceptions has a placeholder: write none, or one test ID on each line")
+    }
     field == "Requirements" {
       for (i = 1; i <= count; i++)
         if (words[i] ~ /^AC-[0-9]+$/ && !known("criteria", words[i]))
