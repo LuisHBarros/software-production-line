@@ -577,6 +577,38 @@ test_goes_on_after_an_accepted_file() { goes_on_after "$left_file" "$accept"; }
 test_goes_on_after_an_accepted_configuration() { goes_on_after "$hooks_path" "$accept"; }
 test_goes_on_after_an_accepted_test() { goes_on_after "$weak_test" "$accept"; }
 
+# A person takes the commits of the session away and commits something else.
+test_goes_on_after_a_reset() {
+  local start
+  resume_project T01
+  start=$(git rev-parse HEAD)
+  first build "$weak_test"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+  git reset -q --hard "$start"
+  tasks T02
+  save
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build,T02 test,T02 build"
+}
+
+test_a_reset_does_not_hide_a_changed_configuration() {
+  local start
+  resume_project T01
+  start=$(git rev-parse HEAD)
+  first build "$hooks_path"
+  ralph "$feature"
+  git reset -q --hard "$start"
+  ralph "$feature"
+  expect_failed "T01 3-build" "the Git configuration or a hook changed"
+  ralph "$feature"
+  expect_failed "T01 3-build" "the Git configuration or a hook changed"
+  git config --unset core.hooksPath
+  ralph "$feature"
+  expect_done
+}
+
 # What was right after the session is the business of the person from then on.
 test_does_not_blame_the_session_for_later_changes() {
   resume_project T01
