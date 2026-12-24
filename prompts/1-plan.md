@@ -30,6 +30,8 @@ Write a technical plan for the approved requirements, and split it into tasks.
    its acceptance criteria, dependencies, risk and verification.
 7. List under `May change` the `Gate paths` that a task has to change, and only those. By
    approving the plan, the person allows it.
+8. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
+   what it reports about your files.
 
 ## Limits
 

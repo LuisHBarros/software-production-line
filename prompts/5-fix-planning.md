@@ -28,6 +28,8 @@ Turn the approved findings of the review into fix tasks.
    write `Regression test: none — <reason>` and put another way to verify the fix under
    Acceptance criteria.
 6. List under `May change` the `Gate paths` that the fix has to change, or `none`.
+7. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
+   what it reports about the new tasks.
 
 ## Limits
 

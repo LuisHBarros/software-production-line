@@ -20,7 +20,9 @@ Propose engineering learnings from the feature.
 
 ## Procedure
 
-Use [engineering-learn](../skills/engineering-learn/SKILL.md).
+1. Use [engineering-learn](../skills/engineering-learn/SKILL.md).
+2. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
+   what it reports about `LEARNINGS.md`.
 
 ## Limits
 

@@ -65,8 +65,9 @@ build or review. Do not describe what it sees by opening the file.
 
 Find the command that runs all quality gates. Compare it with CI: a check that only runs there
 is a gap to report. If there is no single command, or it needs shell operators, write a script
-at `.production-line/check.sh`, or next to `PROJECT.md` if that is in `docs/`. It contains only
-commands that the project already has, and it fails if a tool is missing.
+at `.production-line/check.sh`, or next to `PROJECT.md` if that is in `docs/`, from
+[the check template](../../templates/check.sh). It contains only commands that the project
+already has, and it fails if a tool is missing. Make it executable.
 
 Run it once on the current commit. Note the exit code and the time, and compare
 `git status --short` before and after.
@@ -133,6 +134,10 @@ its source and what the person can do:
 
 Read the finished file once more against its sources: open each file and line that you cite. Move
 to Assumptions what you do not find there.
+
+Run [the artifact check](../../scripts/artifacts.sh) from the root of the project, alone and once
+with the directory of each existing feature. Correct what it reports about `PROJECT.md`, and
+report the rest: it stops the loop.
 
 Leave `Status: PROPOSED` and stop. Report where the file is, what would stop the loop, the
 assumptions as questions, and the settings that deserve a careful look: `Check`,

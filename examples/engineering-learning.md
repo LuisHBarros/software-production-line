@@ -6,19 +6,21 @@
 - Status: ENFORCED
 - Occurrences: 3
 - Severity: Medium
-- Prevention: Static analysis
+- Prevention: lint rule
 - Mechanism: errcheck
+- First observed: 2025-02-11
+- Last observed: 2025-04-03
+- Enforcement commit: 7b1e9d3f5a2c4e6088d0f1b3a5c7e9d2f4b6a8c0
 
 ### Evidence
 
-- feature-001/R-001
-- feature-002/R-003
-- feature-003/R-005
+- accounts/R-001
+- statements/R-003
+- cards/R-005
 
 ### Root cause
 
-Implementation frequently ignores returned
-errors from I/O operations.
+Nothing reported an error of an I/O call that the caller ignored.
 
 ### Action
 
@@ -26,6 +28,11 @@ Enable errcheck in golangci-lint.
 
 ### Verification
 
-- Existing codebase passes lint.
-- Representative unchecked errors are detected.
-- Quality gate executes the linter.
+- An ignored error of `file.Close` was reported, and the lint failed.
+- The existing code passes.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: errors that are assigned to `_` on purpose are not reported
