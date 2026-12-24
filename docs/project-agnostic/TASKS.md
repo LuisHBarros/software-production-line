@@ -352,7 +352,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
 
 ### Phase 5 — Three stacks
 
-- [ ] T20 — Run the loop on a Go project
+- [x] T20 — Run the loop on a Go project
 
   Requirements: AC-02
   Depends on: T13, T19
@@ -366,7 +366,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - The test fails if a patch is left out, and if the Go tools are missing.
 
-- [ ] T21 — Run the same loop on Python and TypeScript
+- [x] T21 — Run the same loop on Python and TypeScript
 
   Requirements: AC-02, AC-19
   Depends on: T20
