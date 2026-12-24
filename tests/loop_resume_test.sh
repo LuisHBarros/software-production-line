@@ -476,4 +476,140 @@ test_finds_another_project_file_after_a_kill() {
   expect_found "changed protected files: .production-line/PROJECT.md"
 }
 
+# A failure stays: the second run gives the same reason and starts no session.
+stays() { # <task> <stage> <code> <step> <reason>
+  local sessions
+  resume_project "$1"
+  first "$2" "$3"
+  ralph "$feature"
+  expect_failed "$4" "$5"
+  sessions=$(paste -sd, "$STUB/sessions")
+  ralph "$feature"
+  expect_failed "$4" "$5"
+  expect_sessions "$sessions"
+}
+
+weak_test='echo weak | tee "tests/$id" >"src/$id"; tick; commit test'
+left_file="$build"'echo new >"src/left over"'
+hooks_path="$build"'git config core.hooksPath "$T/hooks"'
+
+test_a_weaker_test_with_the_wrong_trailer_stays() {
+  stays T01 build "$weak_test" "T01 3-build" "changed tests: tests/T01"
+}
+
+test_a_changed_gate_without_a_trailer_stays() {
+  stays T01 build 'implement; tick; echo two >gates.conf; git add src; git commit -qam work' \
+    "T01 3-build" "changed protected files: gates.conf"
+}
+
+test_a_file_that_is_not_committed_stays() {
+  stays T01 build "$left_file" "T01 3-build" "new files that are not committed: src/left over"
+}
+
+test_a_changed_configuration_stays() {
+  stays T01 build "$hooks_path" "T01 3-build" "the Git configuration or a hook changed"
+}
+
+test_a_hidden_change_stays() {
+  stays T01 build "$build"'git update-index --assume-unchanged gates.conf; echo two >gates.conf' \
+    "T01 3-build" "changes hidden from Git: gates.conf"
+}
+
+test_an_ignored_project_file_stays() {
+  stays T01 build "$build"'mkdir -p docs; echo docs/ >.gitignore; git add .gitignore
+    git commit -qm ignore; cp .production-line/PROJECT.md docs/' \
+    "T01 3-build" "changed protected files: docs/PROJECT.md"
+}
+
+test_a_fix_without_a_test_and_a_trailer_stays() {
+  stays FIX-001 fix 'echo fixed >src/fixed; tick; git add src; git commit -qam work' \
+    "FIX-001 6-fix-execution" "no commit with a regression test"
+}
+
+# A session can write in the Git directory, but the loop remembers.
+test_a_failure_stays_without_the_state_file() {
+  stays T01 build "$weak_test"'; rm -f .git/production-line.*' \
+    "T01 3-build" "changed tests: tests/T01"
+}
+
+found_after_a_kill() { # <code> <reason>
+  resume_project T01
+  first build "$1; kill_loop"
+  ralph "$feature"
+  expect_found "$2"
+  ralph "$feature"
+  expect_failed "T01 3-build" "$2"
+  expect_sessions "T01 test,T01 build"
+}
+
+test_finds_a_weaker_test_with_the_wrong_trailer_after_a_kill() {
+  found_after_a_kill "$weak_test" "changed tests: tests/T01"
+}
+
+test_finds_a_file_that_is_not_committed_after_a_kill() {
+  found_after_a_kill "$left_file" "new files that are not committed: src/left over"
+}
+
+test_finds_a_changed_configuration_after_a_kill() {
+  found_after_a_kill "$hooks_path" "the Git configuration or a hook changed"
+}
+
+goes_on_after() { # <first code of the build> <what the person does>
+  resume_project T01
+  first build "$1"
+  ralph "$feature"
+  expect_code 1
+  eval "$2"
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build"
+}
+
+accept='git commit -q --allow-empty -m accepted'
+test_goes_on_after_a_removed_file() { goes_on_after "$left_file" 'rm "src/left over"'; }
+test_goes_on_after_a_committed_file() {
+  goes_on_after "$left_file" 'git add src; git commit -qm "the file"'
+}
+test_goes_on_after_a_restored_configuration() {
+  goes_on_after "$hooks_path" 'git config --unset core.hooksPath'
+}
+test_goes_on_after_an_accepted_file() { goes_on_after "$left_file" "$accept"; }
+test_goes_on_after_an_accepted_configuration() { goes_on_after "$hooks_path" "$accept"; }
+test_goes_on_after_an_accepted_test() { goes_on_after "$weak_test" "$accept"; }
+
+# What was right after the session is the business of the person from then on.
+test_does_not_blame_the_session_for_later_changes() {
+  resume_project T01
+  first build 'implement; commit build'
+  sed -i 's/^    implement; tick/    tick/' "$STUB/build"
+  ralph "$feature"
+  expect_failed "T01 3-build" "not marked as completed"
+  git config branch.feature/x.remote origin
+  echo note >notes
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build,T01 build"
+}
+
+test_a_failure_does_not_stop_another_branch() {
+  resume_project T01
+  first build "$weak_test"
+  git branch feature/y
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+  git switch -q feature/y
+  ralph "$feature"
+  expect_done
+  git switch -q feature/x
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+}
+
+test_keeps_no_state_after_done() {
+  resume_project T01 FIX-001
+  ralph "$feature"
+  expect_done
+  [[ $(echo .git/production-line*) == .git/production-line.lock ]] || fail "no state"
+}
+
 run_tests

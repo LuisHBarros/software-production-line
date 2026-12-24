@@ -145,7 +145,9 @@ test_names_files_that_an_interrupted_session_may_have_left() {
   project
   on test 'echo new >"tests/left over"; kill_loop'
   ralph "$feature"
-  on check '[[ ! -f "tests/left over" ]] || ls tests/'
+  ralph "$feature"
+  expect_failed "T01 2-test" "new files that are not committed: tests/left over"
+  git commit -q --allow-empty -m "accept the file"
   ralph "$feature"
   expect_code 1
   expect_last_line "ralph: FAILED before the first session: the checks fail"
