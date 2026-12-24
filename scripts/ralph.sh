@@ -298,7 +298,7 @@ judge_red() { # <task>
   printf '%s\n' "$second" >"$scratch/second"
   # As they were before the session, so that it cannot give itself an exception.
   git show "$before:$tasks" | red_exceptions "$1" >"$scratch/exceptions"
-  reasons=$(red_reasons)
+  reasons=$(red_reasons "$1")
   [[ -z $reasons ]] || verdict="red is not valid"
   save_evidence "$1" || fail "cannot write $evidence"
   rm -rf "$scratch"
@@ -310,8 +310,15 @@ judge_red() { # <task>
 
 # Why red is not valid, with one reason on each line, or nothing if it is. Reads the files of
 # judge_red.
-red_reasons() {
-  local found run
+red_reasons() { # <task>
+  local found run commit
+  # Later nobody could tell such a commit from one of a person. After a kill that is so already.
+  if [[ $1 == T* && -z $(recorded unsure) ]]; then
+    for commit in "${commits[@]}"; do
+      [[ $(trailer_of "$commit") == "$1 test" ]] ||
+        echo "$(git rev-parse --short "$commit") does not have the trailer of stage 2"
+    done
+  fi
   found=$("$here/red.sh" "$scratch"/{before,first,exceptions} 2>&1) ||
     printf '%s\n' "${found:-red.sh failed}"
   for run in first second; do LC_ALL=C sort "$scratch/$run" >"$scratch/$run.sorted"; done
@@ -452,7 +459,8 @@ back_to_branch() {
 # --- What an earlier run left
 
 # A session that the loop did not accept, because it failed or the loop was killed. It is
-# judged again by what the loop wrote down, until a person commits on top.
+# judged again by what the loop wrote down, until a person commits on top. A red that is not
+# valid stays also then.
 check_last_session() {
   local id stage before after
   if ! find_session; then check_last_task; return; fi
@@ -460,12 +468,17 @@ check_last_session() {
   stage=$(recorded stage)
   step="$id $stage"
   after=$(recorded ended)
-  if [[ -n $after ]] && ! git merge-base --is-ancestor "$after" HEAD; then
+  if [[ -z $after ]]; then
+    # The loop was killed, so the last commits can also be those of a person.
+    replace_recorded unsure 1
+  elif ! git merge-base --is-ancestor "$after" HEAD; then
     # A person took commits of the session away or changed them.
     read -r before after <<<"$(rest_of_session)"
     replace_recorded before "$before"
     replace_recorded ended "$after"
-  elif [[ -n $after ]] && person_committed_since "$after"; then
+  fi
+  if [[ -n $after ]] && person_committed_since "$after"; then
+    judge_red_below "$id" "$stage"
     accept_session
     step="before the first session"
     check_last_task
@@ -483,6 +496,35 @@ check_last_session() {
   fi
   accept_session
   step="before the first session"
+}
+
+# With commits of a person on top. After this nothing would show a red that is not valid: the box
+# of a fix is ticked, and a commit of stage 2 without its trailer looks like one of a person. All
+# commits are judged, so that the verdict is the same as before.
+judge_red_below() { # <task> <stage>
+  local on_top commit other trailer left='' stray=''
+  local -A reverted=()
+  on_top=$(git rev-list "$(ended)..HEAD")
+  for commit in $on_top; do # the newest first, so also a revert can be reverted
+    [[ -z ${reverted[$commit]-} && -z $(trailer_of "$commit") ]] || continue
+    for other in $(reverted_by "$commit"); do reverted[$other]=1; done
+  done
+
+  mapfile -t commits < <(recorded earlier; git rev-list --reverse "$(recorded before)..$(ended)")
+  for commit in "${commits[@]}"; do
+    [[ -z ${reverted[$commit]-} ]] || continue
+    git merge-base --is-ancestor "$commit" HEAD || continue
+    trailer=$(trailer_of "$commit")
+    [[ ${trailer% *} != "$1" && -n $(recorded unsure) ]] || left=1
+    [[ $trailer == "$1 test" ]] || stray=1
+  done
+  [[ -n $left ]] || return 0
+
+  if [[ $1 == FIX-* ]]; then
+    [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_fix "$1"
+  elif [[ $2 == 2-test && -n $stray ]]; then
+    judge_red "$1"
+  fi
 }
 
 # Reads the state of this branch, or of the one that the session left for this one. False if
@@ -515,8 +557,7 @@ person_committed_since() { # <commit>
 }
 
 # The commit before the first one that still has the changes of a commit of the session, for
-# example after a rebase, and the last one. Twice HEAD if there is none, or if a person committed
-# something on top.
+# example after a rebase, and the last one. Twice HEAD if there is none.
 rest_of_session() {
   local before after id commit last='' first=''
   local -A changes=()
@@ -528,7 +569,7 @@ rest_of_session() {
     last=${last:-$commit}
     first=$commit
   done <<<"$(patches HEAD --not "$before" "${bases[@]}")"
-  if [[ -n $first ]] && ! person_committed_since "$last"; then
+  if [[ -n $first ]]; then
     echo "$(git rev-parse "$first^") $last"
   else
     echo "$(git rev-parse HEAD) $(git rev-parse HEAD)"

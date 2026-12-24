@@ -127,7 +127,7 @@ the test commits yourself.
     paths, and an interruption during the verdict.
   - `tests/stacks_test.sh`: the fix in all three projects is accepted.
 
-- [ ] T08 — Keep a rejected red rejected
+- [x] T08 — Keep a rejected red rejected
 
   Requirements: AC-05, AC-06, AC-07
   Depends on: T05, T06
