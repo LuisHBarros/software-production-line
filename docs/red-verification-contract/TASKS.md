@@ -127,10 +127,31 @@ the test commits yourself.
     paths, and an interruption during the verdict.
   - `tests/stacks_test.sh`: the fix in all three projects is accepted.
 
+- [ ] T08 — Keep a red rejected if a commit has no trailer
+
+  Requirements: AC-06, AC-07
+  Depends on: T05
+  Risk: Medium
+  May change: none
+
+  Expected behavior:
+  - Red is not valid if a commit of a stage 2 session does not have the trailer of that stage. The
+    reason names the commit. Today the loop only warns, and a later run does not judge that commit.
+  - A commit of a person on top does not make this red valid. It stays rejected until the commit
+    without the trailer is reverted or removed.
+  - A commit of a person on top of an accepted red is still allowed, without a trailer too.
+  - Without its state file the loop cannot tell the commits of a session from those of a person. That
+    limit stays.
+
+  Verification:
+  - `tests/loop_red_test.sh`: a session with a valid test commit and then one without a trailer that
+    adds a passing test. It is rejected in the first run, in the next one and after a commit on top.
+    After a revert of both commits the task starts again.
+
 - [ ] T07 — Explain the contract to sessions and people
 
   Requirements: AC-02, AC-04, AC-08, AC-10
-  Depends on: T06
+  Depends on: T06, T08
   Risk: Low
   May change: none
 
@@ -145,6 +166,9 @@ the test commits yourself.
     `PLAN.md`.
   - `tests/fixtures/architecture` has a `Test report` that works, and passes the artifact check. It
     belongs to the test commit, because it is under `Test paths`.
+  - `README.md` also says: after a correction of the report script, a task with a rejected red starts
+    again. An ID in `Red exceptions` has no backticks around it, because they count as a part of it.
+    Without its state file the loop does not judge commits of a session that have no trailer.
 
   Verification:
   - `tests/text_test.sh`: the links and the names of the setting, the script and the field.
