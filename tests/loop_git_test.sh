@@ -210,4 +210,46 @@ test_stops_at_a_new_hook_in_a_worktree() {
   expect_failed "T01 2-test" "the Git configuration or a hook changed"
 }
 
+
+# git status does not show such a file any more, whatever is in it.
+test_stops_at_a_file_hidden_from_git() {
+  local option
+  for option in skip-worktree assume-unchanged; do
+    rm -rf "$T/project" "$T/stub"
+    cd "$T"
+    project
+    on build 'implement; tick; commit build
+      git update-index --'"$option"' gates.conf; echo two >gates.conf'
+    ralph "$feature"
+    expect_failed "T01 3-build" "changes hidden from Git: gates.conf"
+  done
+}
+
+# For example in a sparse checkout.
+test_accepts_files_that_were_hidden_before() {
+  project
+  git update-index --skip-worktree gates.conf
+  ralph "$feature"
+  expect_done
+}
+
+test_warns_about_deleted_files_of_the_person() {
+  project
+  echo mine >"my notes"
+  echo mine >"other notes"
+  on build 'rm "my notes"; implement; tick; commit build'
+  ralph "$feature"
+  expect_done
+  grep -q '^ralph: warning: .*my notes' "$STUB/out" || fail "a warning with the name"
+  expect_no_out "other notes"
+}
+
+test_warns_about_a_changed_gitignore() {
+  project
+  on build 'implement; echo "*.log" >src/.gitignore; tick; commit build'
+  ralph "$feature"
+  expect_done
+  grep -q '^ralph: warning: .*src/\.gitignore.*not committed' "$STUB/out" || fail "a warning"
+}
+
 run_tests

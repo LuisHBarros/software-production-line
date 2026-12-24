@@ -308,4 +308,16 @@ test_a_new_plan_is_proposed() {
   grep -q PROPOSED "$root/prompts/1-plan.md" || fail "the status in stage 1"
 }
 
+
+# Without this the loop would not see that a session changes it.
+test_needs_a_committed_check() {
+  project
+  git rm -q --cached "$home/check.sh"
+  git commit -qm "without the check"
+  set_to "Sources: gates.conf"
+  git commit -qam "sources"
+  ralph "$feature"
+  expect_refused "$home/check.sh is not committed"
+}
+
 run_tests
