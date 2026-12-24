@@ -30,6 +30,8 @@ requirements or design, and design that makes the next mistake easy.
 2. Use [architecture-review](../skills/architecture-review/SKILL.md) on the same branch to find
    what makes the next mistake easy.
 3. Write one report with the findings of both.
+4. In direct-write mode, run [the artifact check](../scripts/artifacts.sh) with the feature
+   directory, and correct what it reports about `REVIEW.md`.
 
 ## Limits
 

@@ -22,6 +22,8 @@
 
 ## API and Data Contracts
 
+<!-- Name every new function or type that the tests will call. Stage 2 may declare only those. -->
+
 ## Failure Scenarios
 
 ## Test Strategy

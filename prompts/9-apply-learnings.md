@@ -18,7 +18,9 @@ Implement the prevention of the learnings in the first line, and of no others.
 
 ## Procedure
 
-Follow [applying a learning](../skills/engineering-learn/references/apply.md).
+1. Follow [applying a learning](../skills/engineering-learn/references/apply.md).
+2. Before you commit `LEARNINGS.md`, run [the artifact check](../scripts/artifacts.sh) without
+   arguments, and correct what it reports about that file.
 
 ## Limits
 

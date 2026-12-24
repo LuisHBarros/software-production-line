@@ -20,7 +20,9 @@ Verify as an independent engineer that the approved findings are really resolved
 
 ## Procedure
 
-Use [fix-verification](../skills/fix-verification/SKILL.md).
+1. Use [fix-verification](../skills/fix-verification/SKILL.md).
+2. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
+   what it reports about `VERIFICATION.md`.
 
 ## Limits
 
