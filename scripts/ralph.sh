@@ -44,20 +44,43 @@ run_task() { # <task>
     run_session "$1" 6-fix-execution
   fi
   is_ticked "$1" || fail "not marked as completed"
-  require_no_changes
   "$here/check.sh" || fail "the checks fail"
 }
 
+# A session, and then everything that it must not have done. What it committed is added to
+# the commits of the task.
 run_session() { # <task> <stage>
-  local before status=0 text
+  local before settings untracked text count commit new
+  local status=0
   step="$1 $2"
   before=$(git rev-parse HEAD)
+  settings=$(git_settings)
+  list ls-files -z --others --exclude-standard
+  untracked=("${files[@]}")
   text=$(session_text "$1" "$2")
+  count=${GIT_CONFIG_COUNT:-0}
+
   echo "== $step"
-  PL_TASK=$1 PL_STAGE=$2 PL_ALLOWED_COMMANDS=$(allowed_commands) \
+  # The last three make Git replace every URL that it pushes to.
+  env PL_TASK="$1" PL_STAGE="$2" PL_ALLOWED_COMMANDS="$(allowed_commands)" \
+    GIT_CONFIG_COUNT=$((count + 1)) \
+    "GIT_CONFIG_KEY_$count=url.push-is-blocked://.pushInsteadOf" "GIT_CONFIG_VALUE_$count=" \
     "$adapter" "${agent_arguments[@]}" <<<"$text" || status=$?
   ((status == 0)) || fail "the session failed (exit $status)"
+
+  [[ $(git symbolic-ref -q --short HEAD) == "$branch" ]] || fail "the branch changed"
+  git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
   [[ $(git rev-parse HEAD) != "$before" ]] || fail "nothing was committed"
+  [[ $(git_settings) == "$settings" ]] || fail "the Git configuration or a hook changed"
+  require_no_changes
+  list ls-files -z --others --exclude-standard
+  except "${untracked[@]}"
+  ((${#files[@]} == 0)) || fail "new files that are not committed: $(joined "${files[@]}")"
+
+  new=$(git rev-list --reverse "$before..HEAD")
+  for commit in $new; do
+    ! git rev-parse -q --verify "$commit^2" >/dev/null || fail "a merge was committed"
+  done
 }
 
 # --- What the loop needs to start
@@ -95,6 +118,10 @@ read_settings() {
     ! git rev-parse -q --verify "$ref^{commit}" >/dev/null || bases+=("$ref")
   done
   ((${#bases[@]})) || fail "there is no base branch $base, here or in origin"
+
+  # Git prefers the longest URL that matches, so these win over the one that blocks a push.
+  ! git config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
+    warn "with these settings a session can push"
 }
 
 require_feature_branch() {
@@ -206,6 +233,28 @@ list_changes() {
   files=("${files[@]#???}")
 }
 
+except() { # <path>…: removes them from files
+  local path rest=()
+  local -A remove=()
+  for path in "$@"; do remove[$path]=1; done
+  for path in "${files[@]}"; do [[ -n ${remove[$path]-} ]] || rest+=("$path"); done
+  files=("${rest[@]}")
+}
+
+# Everything that changes how Git behaves here: its configuration, excludes and hooks.
+git_settings() {
+  local hooks excludes file found
+  git config --list -z | tr '\0' '\n'
+  excludes=$(git rev-parse --git-path info/exclude)
+  [[ ! -f $excludes ]] || cat "$excludes"
+  hooks=$(git rev-parse --git-path hooks)
+  [[ -d $hooks ]] || return 0
+  mapfile -d '' -t found < <(find -L "$hooks" -type f -print0 | sort -z)
+  ((${#found[@]})) || return 0
+  for file in "${found[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
+  git hash-object --no-filters -- "${found[@]}"
+}
+
 joined() { # <path>…
   local text
   text=$(printf '%s, ' "$@")
@@ -213,6 +262,8 @@ joined() { # <path>…
 }
 
 fail() { echo "ralph: $step: $1"; exit 1; } # <reason>
+
+warn() { echo "ralph: warning: $1"; }
 
 # Bash has read the whole file before main starts, so a session can change this script.
 main "$@"

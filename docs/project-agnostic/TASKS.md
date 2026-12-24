@@ -134,7 +134,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - One test for each reason. Each checks the message and that the agent was never called.
 
-- [ ] T08 — Check the Git state after each session
+- [x] T08 — Check the Git state after each session
 
   Requirements: AC-08
   Depends on: T07
