@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# The prompts, skills and templates: links, headers, contracts and formats.
+# shellcheck disable=SC2016 # Markdown has backticks
+# shellcheck source=helpers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+
+stages=(
+  "0-requirements Requirements"
+  "1-plan Plan"
+  "2-test Test"
+  "3-build Build"
+  "4-review Review"
+  "5-fix-planning Fix planning"
+  "6-fix-execution Fix execution"
+  "7-verification Verification"
+  "8-learn Learn"
+  "9-apply-learnings Apply learnings"
+)
+placeholders='[description] [FEATURE_DIR] [TASK_ID] [LEARNING_IDS]'
+
+# Each problem is one line on stdout. A test passes if there are none.
+none() {
+  local found
+  found=$("$@")
+  [[ -z $found ]] || { echo "$found"; return 1; }
+}
+
+skills() {
+  local file
+  for file in "$root"/skills/*/SKILL.md; do
+    [[ ! -f $file ]] || echo "$file"
+  done
+}
+
+# The targets of the Markdown links of a file, without code and web addresses.
+links() {
+  awk '/^ *```/ { code = !code; next } !code' "$1" | sed 's/`[^`]*`//g' |
+    { grep -oE '\]\([^)]+\)' || true; } | sed -E 's/^\]\(//; s/\)$//' |
+    { grep -vE '^[a-z]+:' || true; }
+}
+
+anchors() {
+  { grep -E '^#+ ' "$1" || true; } | sed -E 's/^#+ //' | tr '[:upper:]' '[:lower:]' |
+    sed -E 's/[^a-z0-9 _-]//g; s/ /-/g'
+}
+
+broken_links() {
+  local file link target
+  while read -r file; do
+    while read -r link; do
+      target=$root/$file
+      [[ $link == \#* ]] || target=$(dirname "$target")/${link%%#*}
+      if [[ ! -e $target ]]; then
+        echo "$file: broken link: $link"
+      elif [[ $link == *#* ]] && ! grep -qxF -- "${link#*#}" < <(anchors "$target"); then
+        echo "$file: no such heading: $link"
+      fi
+    done < <(links "$root/$file")
+  done < <(git -C "$root" ls-files --cached --others --exclude-standard '*.md')
+}
+
+broken_contracts() {
+  local entry file number title sections
+  for entry in "${stages[@]}"; do
+    file=$root/prompts/${entry%% *}.md
+    number=${entry%%-*} title=${entry#* }
+    grep -qxF "# Stage $number — $title" "$file" ||
+      echo "${file##*/}: no heading '# Stage $number — $title'"
+    sections=$({ grep '^## ' "$file" || true; } | sed 's/^## //' | paste -sd,)
+    [[ ${sections%,Report} == "Inputs,Outputs,Procedure,Limits,Stop if" ]] ||
+      echo "${file##*/}: its sections are: $sections"
+  done
+}
+
+unknown_placeholders() {
+  local file word
+  for file in "$root/production-line.md" "$root"/prompts/*.md; do
+    while read -r word; do
+      [[ " $placeholders " == *" $word "* ]] || echo "${file##*/}: unknown placeholder $word"
+    done < <({ grep -oE '\[[A-Za-z_ ]{2,}\](.|$)' "$file" || true; } | sed -nE '/\($/d; s/\].*/]/p')
+  done
+}
+
+first_lines() {
+  local entry file want
+  for entry in "${stages[@]}"; do
+    file=$root/prompts/${entry%% *}.md
+    case ${entry%%-*} in
+      0) want='Feature request: [description]' ;;
+      9) want='Learnings: [LEARNING_IDS]' ;;
+      *) want='Feature directory: [FEATURE_DIR]' ;;
+    esac
+    [[ $(head -n 1 "$file") == "$want" ]] || echo "${file##*/}: the first line is not: $want"
+  done
+}
+
+broken_headers() {
+  local file folder header name description
+  while read -r file; do
+    folder=$(basename "$(dirname "$file")")
+    [[ $(head -n 1 "$file") == --- ]] || { echo "$folder: no header"; continue; }
+    header=$(sed -n '2,/^---$/p' "$file")
+    [[ $header == *$'\n'--- ]] || echo "$folder: the header has no end"
+    name=$(sed -n 's/^name: //p' <<<"$header")
+    description=$(sed -n 's/^description: //p' <<<"$header")
+    [[ $name == "$folder" ]] || echo "$folder: the name is '$name'"
+    [[ $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#name} -le 64 ]] || echo "$folder: invalid name"
+    [[ -n $description ]] || echo "$folder: no description on one line"
+    ((${#description} <= 1024)) || echo "$folder: the description is too long"
+    [[ $description != *': '* && $description != *' #'* ]] ||
+      echo "$folder: the description is not plain YAML"
+    (($(wc -l <"$file") < 500)) || echo "$folder: 500 lines or more"
+    ! grep -nE '\[(description|FEATURE_DIR|TASK_ID|LEARNING_IDS)\]' "$file" ||
+      echo "$folder: a placeholder of a stage"
+  done < <(skills)
+}
+
+# The loop sends these skills as text, so there is no other file to open.
+incomplete_loop_skills() {
+  local stage link file
+  for stage in 2-test 3-build 6-fix-execution; do
+    while read -r link; do
+      [[ $link == */SKILL.md ]] || continue
+      file=$root/prompts/$link
+      [[ -z $(links "$file") ]] || echo "$link: links to $(links "$file" | paste -sd' ')"
+    done < <(links "$root/prompts/$stage.md")
+  done
+}
+
+# Sentences that tell somebody to give an approval, except those that forbid it.
+approvals() {
+  local file
+  while read -r file; do
+    awk '/^$/ || /^ *([-|#]|[0-9]+\.)/ { print "" } { printf "%s ", $0 }' "$file" |
+      sed 's/[.:;] /&\n/g' |
+      grep -E '\b(APPROVED|REJECTED|DEFERRED)\b' |
+      grep -iE '\b(sets?|change|mark|write|give|update|put|record|make|turn|use)\b' |
+      grep -vE '[Oo]nly a (person|human)|[Nn]ever' | sed "s|^|${file#"$root"/}: |" || true
+  done < <(
+    printf '%s\n' "$root/production-line.md" "$root"/prompts/*.md
+    [[ ! -d $root/skills ]] || find "$root/skills" -name '*.md'
+  )
+}
+
+wrong_formats() {
+  has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
+  has templates/PLAN.md '- Status: PROPOSED'
+  has prompts/1-plan.md '`- Status: PROPOSED`'
+  [[ $(grep -c '^  May change: <paths, or none>$' "$root/templates/TASKS.md") == 2 ]] ||
+    echo "templates/TASKS.md: not every task has: May change"
+  has prompts/1-plan.md '`May change`'
+  has prompts/5-fix-planning.md '`May change`'
+  has templates/TASKS.md 'none — <reason>'
+  has prompts/5-fix-planning.md '`Regression test: none — <reason>`'
+  has prompts/2-test.md '`Production-Line: <feature>/[TASK_ID] test`'
+  has prompts/3-build.md '`Production-Line: <feature>/[TASK_ID] build`'
+  has prompts/6-fix-execution.md '`Production-Line: <feature>/[TASK_ID] test`'
+  has prompts/6-fix-execution.md '`Production-Line: <feature>/[TASK_ID] fix`'
+}
+
+test_every_link_resolves() { none broken_links; }
+test_every_prompt_has_its_contract() { none broken_contracts; }
+test_every_prompt_starts_with_its_input() { none first_lines; }
+test_prompts_have_only_known_placeholders() { none unknown_placeholders; }
+test_skill_headers_are_valid() { none broken_headers; }
+test_skills_of_the_loop_are_complete() { none incomplete_loop_skills; }
+test_nothing_gives_an_approval() { none approvals; }
+test_formats_match_the_templates() { none wrong_formats; }
+test_the_rules_have_no_literal_parent_path() {
+  if grep -nF '../' "$root/production-line.md"; then fail "no ../ in production-line.md"; fi
+}
+
+run_tests

@@ -81,8 +81,8 @@ stubs() {
 prompt=$(cat)
 id=$(grep -oEm1 '\b(T[0-9]+|FIX-[0-9]+)\b' <<<"$prompt" | head -n 1)
 case $prompt in
-  *"Implement tests for"*) stage=test ;;
-  *"approved fix task"*) stage=fix ;;
+  *"# Stage 2 "*) stage=test ;;
+  *"# Stage 6 "*) stage=fix ;;
   *) stage=build ;;
 esac
 echo "$id $stage" >>"$STUB/sessions"
