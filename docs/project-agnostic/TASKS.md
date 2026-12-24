@@ -178,7 +178,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   - A stub that weakens a test, edits a gate, ticks another task and rewrites a requirement.
   - An allowed change to a gate path passes.
 
-- [ ] T11 — Prove the regression test of a fix
+- [x] T11 — Prove the regression test of a fix
 
   Requirements: AC-10
   Depends on: T10

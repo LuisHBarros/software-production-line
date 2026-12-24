@@ -14,6 +14,8 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Where the loop is, for the message about a failure.
 step="before the first session"
 tests=()    # Test paths
+commits=()  # of the current task, the oldest first
+detached=   # set while the loop is on the test commit of a fix
 
 main() {
   local id
@@ -39,14 +41,17 @@ main() {
 }
 
 run_task() { # <task>
+  commits=()
   if [[ $1 == T* ]]; then
     run_session "$1" 2-test
     if checks_pass; then fail "the checks pass without the implementation"; fi
     run_session "$1" 3-build
+    is_ticked "$1" || fail "not marked as completed"
   else
     run_session "$1" 6-fix-execution
+    is_ticked "$1" || fail "not marked as completed"
+    check_fix "$1"
   fi
-  is_ticked "$1" || fail "not marked as completed"
   checks_pass || fail "the checks fail"
 }
 
@@ -83,6 +88,7 @@ run_session() { # <task> <stage>
   new=$(git rev-list --reverse "$before..HEAD")
   for commit in $new; do
     check_commit "$commit" "$1" "$2"
+    commits+=("$commit")
   done
 }
 
@@ -133,6 +139,40 @@ check_box() { # <commit> <task> <stage>
 check_tests_unchanged() { # <commit>
   list_committed "$1" "${tests[@]}"
   ((${#files[@]} == 0)) || fail "changed tests: $(joined "${files[@]}")"
+}
+
+# The regression test must be committed before the fix, and must have failed then.
+check_fix() { # <task>
+  local commit last_test='' after='' changed_tests
+  [[ $(task_field "$1" "Regression test" <"$tasks") != "none — "* ]] || return 0
+  ((${#tests[@]})) || return 0 # nothing tells a test from the fix
+
+  for commit in "${commits[@]}"; do
+    list_committed "$commit" "${tests[@]}"
+    if ((${#files[@]})); then last_test=$commit after=; else after=$commit; fi
+  done
+  [[ -n $last_test ]] || fail "no commit with a regression test"
+
+  for commit in "${commits[@]}"; do
+    list_committed "$commit" "${tests[@]}"
+    changed_tests=("${files[@]}")
+    list_committed "$commit" .
+    except "${changed_tests[@]}"
+    ((${#files[@]} == 0)) || fail "the test commit also changes: $(joined "${files[@]}")"
+    [[ $commit != "$last_test" ]] || break
+  done
+  [[ -n $after ]] || fail "no fix after the test commit"
+
+  detached=1
+  git switch -q --detach "$last_test" || fail "git switch failed"
+  if checks_pass; then fail "the checks pass on the test commit"; fi
+  back_to_branch || fail "git switch $branch failed"
+}
+
+back_to_branch() {
+  [[ -n $detached ]] || return 0
+  git switch -q "$branch" || return 1
+  detached=
 }
 
 # --- What the loop needs to start
@@ -334,7 +374,11 @@ joined() { # <path>…
   echo "${text%, }"
 }
 
-fail() { echo "ralph: $step: $1"; exit 1; } # <reason>
+fail() { # <reason>
+  back_to_branch || true
+  echo "ralph: $step: $1"
+  exit 1
+}
 
 warn() { echo "ralph: warning: $1"; }
 
