@@ -108,7 +108,7 @@ run_session() { # <task> <stage>
   for commit in $new; do
     check_commit "$commit" "$1" "$2"
     [[ " $1 test $1 build $1 fix " == *" $(trailer_of "$commit") "* ]] ||
-      warn "$(git rev-parse --short "$commit") has no trailer: a new run cannot continue after it"
+      warn "$(git rev-parse --short "$commit") has no trailer, so a new run cannot continue there"
     commits+=("$commit")
   done
 }
@@ -264,10 +264,11 @@ trailer_of() { # <commit>
 # --- What the loop needs to start
 
 require_branch() {
-  local name
+  local names
   branch=$(git symbolic-ref -q --short HEAD) && return
-  name=$(git for-each-ref --format='%(refname:short)' --contains HEAD refs/heads | paste -sd'|' -)
-  fail "HEAD is detached. To go back: git switch ${name:-<branch>}"
+  # The first line is not a branch, but "(HEAD detached at …)".
+  names=$(git branch --format='%(refname:short)' --contains HEAD | sed 1d | paste -sd'|' -)
+  fail "HEAD is detached. To go back: git switch ${names:-<branch>}"
 }
 
 require_approved_artifacts() {
@@ -289,8 +290,7 @@ require_committed() { # <file>
 
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
-  local base ref
-  local check word
+  local base ref check word
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -409,13 +409,40 @@ allowed_commands() {
   echo "$here/check.sh"
 }
 
+# The rules, the prompt and its skills as one text: a session may not be able to open the
+# files of the framework.
 session_text() { # <task> <stage>
-  local text
-  text=$(<"$here/../prompts/$2.md")
+  local top text skill
+  top=$(cd "$here/.." && pwd)
+  text=$(with_links "$top/production-line.md")
+  text+=$'\n\n---\n\n'$(with_links "$top/prompts/$2.md")
+  while read -r skill; do
+    text+=$'\n\n---\n\n'$(with_links "$top/skills/$skill/SKILL.md")
+  done < <(grep -oE '\]\([^)]*/SKILL\.md\)' "$top/prompts/$2.md" |
+    sed -E 's|.*/([^/]+)/SKILL\.md\)|\1|' | awk '!seen[$0]++')
   text=${text//'[TASK_ID]'/"$1"}
-  text=${text//'[FEATURE_DIR]'/"$feature"}
-  # The session gets the text without its file, so ../ would mean nothing there.
-  printf '%s\n' "${text//'../scripts/check.sh'/"$here/check.sh"}"
+  printf '%s\n' "${text//'[FEATURE_DIR]'/"$feature"}"
+}
+
+# The text of a file of the framework, without a header. Its links to skills point below, and
+# its other links to files are absolute.
+with_links() { # <file>
+  local link='\[([^]]*)\]\(([^):#]+)\)' rest text='' path
+  rest=$(awk 'NR == 1 && /^---$/ { header = 1; next }
+    header { if (/^---$/) header = 0; next }
+    { print }' "$1" | sed '/./,$!d')
+  while [[ $rest =~ $link ]]; do
+    path=${1%/*}/${BASH_REMATCH[2]}
+    text+=${rest%%"${BASH_REMATCH[0]}"*}
+    rest=${rest#*"${BASH_REMATCH[0]}"}
+    if [[ $path == */SKILL.md ]]; then
+      text+="${BASH_REMATCH[1]} (below)"
+    else
+      path=$(cd "${path%/*}" && pwd)/${path##*/}
+      text+="[${BASH_REMATCH[1]}]($path)"
+    fi
+  done
+  printf '%s\n' "$text$rest"
 }
 
 # --- Git. The functions list… put paths in the array files, whatever their names are.

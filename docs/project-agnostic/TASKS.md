@@ -230,7 +230,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
 
 ### Phase 4 — Skills and stages
 
-- [ ] T14 — Send the rules and skills with the prompt
+- [x] T14 — Send the rules and skills with the prompt
 
   Requirements: AC-15
   Depends on: T05
