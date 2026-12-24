@@ -1,5 +1,7 @@
 # Transfers between accounts
 
+- Status: PROPOSED
+
 ## Problem
 
 A client that retries after a timeout can move the money twice.

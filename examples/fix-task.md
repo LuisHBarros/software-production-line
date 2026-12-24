@@ -6,6 +6,7 @@
   Severity: P1
   Risk: High
   Complexity: Medium
+  May change: none
 
   Root cause:
   Independent database operations.

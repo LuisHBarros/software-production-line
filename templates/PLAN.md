@@ -1,5 +1,9 @@
 # Feature
 
+- Status: PROPOSED
+
+<!-- Only a person changes the status to APPROVED. -->
+
 ## Problem
 
 ## Requirements

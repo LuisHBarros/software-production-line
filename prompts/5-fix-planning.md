@@ -1,52 +1,41 @@
 Feature directory: [FEATURE_DIR]
 
-Paths that start with ../ are relative to this file,
-all others to the root of the project.
+# Stage 5 — Fix planning
 
-Read CLAUDE.md, PLAN.md, TASKS.md and REVIEW.md.
+Turn the approved findings of the review into fix tasks.
 
-Analyze each human-approved finding against the
-current implementation and original requirements.
+## Inputs
 
-For each finding:
+- The findings in `REVIEW.md` with `Decision: APPROVED`, and no others.
+- `PLAN.md` with the original requirements, and `TASKS.md`.
+- The current implementation.
 
-1. Verify that the reported problem actually exists.
-2. Identify its root cause.
-3. Identify affected components and dependencies.
-4. Define the smallest safe correction.
-5. Define a regression test that demonstrates
-   the defect before the fix, when applicable.
-6. Identify potential side effects.
-7. Classify implementation complexity and risk.
+## Outputs
 
-Group findings that share the same root cause.
-Order tasks by severity and dependencies.
+- `TASKS.md` with the new tasks at the end, in the fix task format of
+  [the task template](../templates/TASKS.md) with every field. Existing tasks do not change.
 
-Append actionable tasks to TASKS.md, preserving
-existing completed tasks.
+## Procedure
 
-Use the fix task format of
-../templates/TASKS.md.
+1. For each approved finding, verify that the problem exists. Identify its root cause, the
+   affected components and dependencies, the smallest safe correction and its side effects.
+2. Classify the complexity and the risk of the fix.
+3. Group findings that share the same root cause into one task.
+4. Order the tasks by severity and dependencies.
+5. Define a regression test that shows the defect before the fix. If a test is inappropriate,
+   write `Regression test: none — <reason>` and put another way to verify the fix under
+   Acceptance criteria.
+6. List under `May change` the `Gate paths` that the fix has to change, or `none`.
 
-Each task must include:
-- Finding ID
-- Severity
-- Root cause
-- Expected behavior
-- Proposed correction
-- Regression test
-- Acceptance criteria
-- Affected files
-- Risk level
+## Limits
 
-If a finding is invalid, ambiguous, outdated or
-conflicts with the approved plan, flag it for
-human review instead of creating a fix task.
+- Do not modify production code or tests.
+- Do not implement a fix yet.
 
-If the root cause is an architectural or
-requirements issue, recommend updating PLAN.md
-before implementation.
+## Stop if
 
-Do not modify production code.
-Do not modify tests.
-Do not implement fixes yet.
+- No finding is approved.
+- A finding is invalid, ambiguous, outdated or conflicts with the approved plan. Flag it for
+  the person instead of creating its task, and go on with the others.
+- The root cause is in the architecture or the requirements. Recommend a change of `PLAN.md`
+  before any implementation, and create no task for that finding.

@@ -4,8 +4,8 @@ Prompts, templates and scripts that take a feature from an idea to verified code
 Claude Code. Each stage is one prompt, and leaves a file or a commit for the next one.
 You decide in between; the agent only recommends.
 
-The rules for the agent and a diagram are in [production-line.md](production-line.md).
-The prompts are adapted to go-museion. To use them elsewhere, see
+The rules for the agent are in [production-line.md](production-line.md).
+The scripts are adapted to go-museion. To use them elsewhere, see
 [Another project](#another-project).
 
 ## Quick start
@@ -55,6 +55,33 @@ From stage 2 on, use a new session for each stage:
   `PROPOSED`.
 - To repeat a task, change its box in `TASKS.md` back to `- [ ]`.
 
+```mermaid
+flowchart TD
+    R[Requirements] --> A[Plan]
+    A --> P{Human Approval}
+    P --> B[Test]
+    B --> C[Build]
+    C --> D[Check]
+    D --> E[Review]
+    E --> F[Human Triage]
+    F --> X[Fix Planning]
+    X --> G[Fix Execution]
+    G --> H[Verification]
+    H --> I{Approved?}
+    I -->|No| G
+    I -->|Yes| J[Learn]
+    J --> K[Learning Proposals]
+    K --> L{Human Approval}
+    L -->|Approved| M[Apply Learnings]
+    L -->|Deferred| N[LEARNINGS.md]
+    M --> O[Validate Prevention]
+    O --> N
+    N --> R
+    M -.-> B
+    M -.-> D
+    M -.-> E
+```
+
 `templates/` has the structure of each file that a stage writes. `examples/` has short
 samples, for an imaginary bank. Where the two differ, the template is right.
 
@@ -89,7 +116,3 @@ These parts are only right for go-museion:
 | --- | --- |
 | `scripts/check.sh` | The commands of the quality gates |
 | `scripts/ralph.sh` | The `master` branch, and the commands that the sessions may run |
-| `prompts/1-plan.md` | "What must change together", a section of its `CLAUDE.md` |
-| `prompts/2-test.md` | The tests ending in `Dialect` |
-| `prompts/4-review.md` | The base branch, `master` |
-| `prompts/8-learn.md`, `prompts/9-apply-learnings.md` | Where the lint rules, scripts and reviews are |

@@ -3,7 +3,8 @@
 A task is done when its test was seen failing and then passing,
 and the quality gates pass.
 
-<!-- Keep "- [ ] ID — title" on one line: ralph.sh reads it. -->
+<!-- Keep "- [ ] ID — title" on one line: ralph.sh reads it.
+     "May change" is for Gate paths of PROJECT.md. Any other gate path stays as it is. -->
 
 ## Implementation
 
@@ -12,12 +13,13 @@ and the quality gates pass.
   Requirements: <AC-01>
   Depends on: <none / T00>
   Risk: <High / Medium / Low>
+  May change: <paths, or none>
 
   Expected behavior:
   - <observable result>
 
   Verification:
-  - <test, and the databases it needs>
+  - <test, and the environments it needs>
 
 ## Review fixes
 
@@ -28,6 +30,7 @@ and the quality gates pass.
   Risk: <High / Medium / Low>
   Complexity: <High / Medium / Low>
   Affected files: <paths>
+  May change: <paths, or none>
 
   Root cause:
   <cause>
@@ -42,4 +45,4 @@ and the quality gates pass.
   - <criterion>
 
   Regression test:
-  <scenario and assertion>
+  <scenario and assertion, or: none — <reason>>
