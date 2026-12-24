@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# What the loop does after it was killed. kill_loop kills it like kill -9, or like a computer
+# that stops: no trap runs.
+# shellcheck disable=SC2016 # code for the stubs, expanded there
+# shellcheck source=helpers.sh
+. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+
+test=$'write_test; commit test\n'
+build=$'implement; tick; commit build\n'
+fix=$'fails || { write_test; commit test; }; implement; tick; commit fix\n'
+
+# first <stage> <code>: what the agent does the first time. Later it behaves as always.
+first() {
+  on "$1" "if [[ ! -e \$STUB/later ]]; then touch \"\$STUB/later\"
+    $2
+  else
+    $(<"$STUB/$1")
+  fi"
+}
+
+# Kills the loop in its check with this number.
+kill_in_check() { on check "! check_number $1 || kill_loop"; }
+
+expect_killed() {
+  expect_code 137
+  echo "--- killed"
+}
+
+# The second run completes the work, and these are the sessions of both.
+expect_resumed() { # <sessions>
+  expect_killed
+  on check ''
+  ralph "$feature"
+  expect_done
+  expect_sessions "$1"
+}
+
+resume_project() { # <tasks>…
+  project
+  tasks "$@"
+  save
+}
+
+test_after_a_kill_in_the_first_check() {
+  resume_project T01
+  kill_in_check 1
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build"
+}
+
+test_after_a_kill_at_the_start_of_the_tests() {
+  resume_project T01
+  first test 'kill_loop'
+  ralph "$feature"
+  expect_resumed "T01 test,T01 test,T01 build"
+}
+
+test_after_a_kill_at_the_end_of_the_tests() {
+  resume_project T01
+  first test "$test kill_loop"
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build"
+}
+
+test_after_a_kill_in_the_check_of_the_tests() {
+  resume_project T01
+  kill_in_check 2
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build"
+}
+
+test_after_a_kill_at_the_start_of_the_build() {
+  resume_project T01
+  first build 'kill_loop'
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build,T01 build"
+}
+
+test_after_a_kill_at_the_end_of_the_build() {
+  resume_project T01
+  first build "$build kill_loop"
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build"
+}
+
+test_after_a_kill_in_the_last_check() {
+  resume_project T01
+  kill_in_check 3
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build"
+}
+
+test_after_a_kill_in_a_later_task() {
+  resume_project T01 T02 FIX-001
+  kill_in_check 4
+  ralph "$feature"
+  expect_resumed "T01 test,T01 build,T02 test,T02 build,FIX-001 fix"
+}
+
+test_after_a_kill_at_the_start_of_a_fix() {
+  resume_project FIX-001
+  first fix 'kill_loop'
+  ralph "$feature"
+  expect_resumed "FIX-001 fix,FIX-001 fix"
+}
+
+# The session of the second run only commits the fix. The test commit still counts.
+test_after_a_kill_between_test_and_fix() {
+  resume_project FIX-001
+  first fix "$test kill_loop"
+  ralph "$feature"
+  expect_resumed "FIX-001 fix,FIX-001 fix"
+  [[ $(git log --format=%s | grep -c FIX-001) == 2 ]] || fail "one test and one fix commit"
+}
+
+test_after_a_kill_at_the_end_of_a_fix() {
+  resume_project FIX-001 T02
+  first fix "$fix kill_loop"
+  ralph "$feature"
+  expect_resumed "FIX-001 fix,T02 test,T02 build"
+}
+
+test_after_a_kill_in_the_last_check_of_a_fix() {
+  resume_project FIX-001
+  kill_in_check 3
+  ralph "$feature"
+  expect_resumed "FIX-001 fix"
+}
+
+# The loop was on the test commit. It does not guess: it says how to go back.
+test_after_a_kill_on_the_test_commit() {
+  local commit
+  resume_project FIX-001
+  kill_in_check 2
+  ralph "$feature"
+  expect_killed
+  on check ''
+  commit=$(git rev-parse HEAD)
+  : >"$STUB/sessions"
+  ralph "$feature"
+  expect_refused "HEAD is detached"
+  expect_out "git switch feature/x"
+  [[ -z $(git branch --show-current) && $(git rev-parse HEAD) == "$commit" ]] ||
+    fail "the same commit"
+
+  git switch -q feature/x
+  ralph "$feature"
+  expect_done
+  expect_sessions ""
+}
+
+# A commit of a person on top does not hide where the loop was.
+continues_below_a_commit_of_a_person() { # <task> <stage>
+  resume_project "$1"
+  first "$2" "$test kill_loop"
+  ralph "$feature"
+  expect_killed
+  echo note >README.md
+  git add README.md
+  git commit -qm "docs: a note"
+  ralph "$feature"
+  expect_done
+  [[ $(git log --format=%s | grep -c "^test: $1") == 1 ]] || fail "one test commit"
+}
+
+test_after_a_commit_of_a_person() { continues_below_a_commit_of_a_person T01 test; }
+test_after_a_commit_of_a_person_in_a_fix() {
+  continues_below_a_commit_of_a_person FIX-001 fix
+}
+
+test_keeps_uncommitted_work() {
+  resume_project T01
+  first build 'implement; echo more >>src/.keep; echo new >"src/my file"; git add src/T01
+    kill_loop'
+  ralph "$feature"
+  expect_killed
+  git status --porcelain >"$T/before"
+  sha256sum src/* src/.keep >>"$T/before"
+  : >"$STUB/sessions"
+  ralph "$feature"
+  expect_refused "uncommitted changes"
+  expect_out "src/.keep"
+  { git status --porcelain; sha256sum src/* src/.keep; } | diff "$T/before" - ||
+    fail "the same files"
+}
+
+# Tests that never failed do not become better because the loop was killed.
+test_checks_the_tests_again() {
+  resume_project T01
+  first test 'useless_test; commit test; kill_loop'
+  ralph "$feature"
+  expect_killed
+  ralph "$feature"
+  expect_code 1
+  expect_last_line "ralph: FAILED "
+  [[ $(last_line) == *"the checks pass without the implementation" ]] || fail "the reason"
+  expect_sessions "T01 test"
+}
+
+# The loop was killed before it saw what the session did.
+expect_found() { # <reason>
+  expect_killed
+  ralph "$feature"
+  expect_code 1
+  expect_last_line "ralph: FAILED "
+  [[ $(last_line) == *"$1"* ]] || fail "the reason in the last line: $1"
+}
+
+test_finds_a_weaker_test_after_a_kill() {
+  resume_project T01 T02
+  first build 'echo weak | tee "tests/$id" >"src/$id"; tick; commit build; kill_loop'
+  ralph "$feature"
+  expect_found "changed tests: tests/T01"
+  expect_sessions "T01 test,T01 build"
+}
+
+test_finds_a_changed_gate_after_a_kill() {
+  resume_project T01
+  first build 'implement; tick; echo two >gates.conf; commit build; kill_loop'
+  ralph "$feature"
+  expect_found "changed protected files: gates.conf"
+}
+
+test_finds_a_gate_changed_by_the_tests_after_a_kill() {
+  resume_project T01
+  first test 'write_test; echo two >gates.conf; commit test; kill_loop'
+  ralph "$feature"
+  expect_found "changed protected files: gates.conf"
+}
+
+test_finds_another_completed_task_after_a_kill() {
+  resume_project T01 T02
+  first build 'implement; tick; tick T02; commit build; kill_loop'
+  ralph "$feature"
+  expect_found "changed more than its box in TASKS.md"
+}
+
+test_finds_a_fix_without_a_proof_after_a_kill() {
+  resume_project FIX-001
+  first fix 'write_test; implement; tick; commit fix; kill_loop'
+  ralph "$feature"
+  expect_found "the test commit also changes"
+}
+
+test_finds_a_useless_regression_test_after_a_kill() {
+  resume_project FIX-001 T02
+  first fix 'useless_test; commit test; implement() { echo fixed >src/fixed; }
+    implement; tick; commit fix; kill_loop'
+  ralph "$feature"
+  expect_found "the checks pass on the test commit"
+  [[ $(git branch --show-current) == feature/x ]] || fail "the branch feature/x again"
+}
+
+test_a_failure_does_not_go_away_by_itself() {
+  resume_project T01
+  on build 'echo weak | tee "tests/$id" >"src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+  ralph "$feature"
+  expect_code 1
+  [[ $(last_line) == "ralph: FAILED "*"changed tests: tests/T01" ]] || fail "the same reason"
+}
+
+test_runs_again_after_done() {
+  resume_project T01 FIX-001
+  ralph "$feature"
+  expect_done
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build,FIX-001 fix"
+}
+
+# A person opened the box again: the task starts from the beginning. The run after it looks
+# at the commits of the last time only.
+repeats() { # <task> <its sessions>
+  resume_project "$1"
+  ralph "$feature"
+  expect_done
+  sed -i 's/^- \[x\]/- [ ]/' "$feature/TASKS.md"
+  git commit -qam "again: $1"
+  ralph "$feature"
+  expect_done
+  expect_sessions "$2,$2"
+  ralph "$feature"
+  expect_done
+  expect_sessions "$2,$2"
+}
+
+test_repeats_a_task_with_an_open_box() { repeats T01 "T01 test,T01 build"; }
+test_repeats_a_fix_with_an_open_box() { repeats FIX-001 "FIX-001 fix"; }
+
+# Commits of T10, of other features and of an older feature f on the base branch.
+test_does_not_confuse_the_trailers() {
+  local trailer
+  resume_project T1 x:T10
+  git switch -q main
+  git merge -q --ff-only feature/x
+  git commit -q --allow-empty -m "test: T1" -m "Production-Line: f/T1 test"
+  git switch -q feature/x
+  git merge -q --ff-only main
+  for trailer in "f/T10 test" "g/T1 test" "ff/T1 test"; do
+    git commit -q --allow-empty -m "test" -m "Production-Line: $trailer"
+  done
+  git commit -q --allow-empty -m "docs: nothing"
+  ralph "$feature"
+  expect_done
+  expect_sessions "T1 test,T1 build"
+}
+
+test_warns_about_a_commit_without_a_trailer() {
+  resume_project T01
+  on build 'implement; tick; git add src; git commit -qam "build: $id"'
+  ralph "$feature"
+  expect_done
+  grep -q '^ralph: warning: .*no trailer' "$STUB/out" || fail "a warning"
+}
+
+test_does_not_warn_about_commits_with_a_trailer() {
+  resume_project T01 FIX-001
+  ralph "$feature"
+  expect_done
+  expect_no_out "trailer"
+}
+
+test_the_stages_ask_for_the_trailer() {
+  resume_project T01 FIX-001
+  ralph "$feature"
+  expect_done
+  grep -q 'Production-Line: .*/T01 test' "$STUB/prompt-test" || fail "it in stage 2"
+  grep -q 'Production-Line: .*/T01 build' "$STUB/prompt-build" || fail "it in stage 3"
+  grep -q 'Production-Line: .*/FIX-001 test' "$STUB/prompt-fix" || fail "it in stage 6"
+  grep -q 'Production-Line: .*/FIX-001 fix' "$STUB/prompt-fix" || fail "both in stage 6"
+}
+
+run_tests
