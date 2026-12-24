@@ -234,4 +234,44 @@ test_warns_without_flock() {
   grep -q '^ralph: warning: flock is not installed' "$STUB/out" || fail "a warning"
 }
 
+
+# setsid: a process outside the process group. $away leaves its ID like $hang.
+away='setsid sleep 30 & echo $! >"$STUB/processes"'
+
+test_ends_processes_that_left_the_group_after_a_session() {
+  project
+  on build "implement; tick; commit build; $away; sleep 0.2"
+  ralph "$feature"
+  expect_done
+  expect_no_processes
+}
+
+test_ends_processes_that_left_the_group_after_the_checks() {
+  project
+  on check "$away; sleep 0.2"
+  on test 'read -r pid <"$STUB/processes"; ps -o stat= -p "$pid" | grep -v Z
+    [[ $? != 0 ]] || exit 5; write_test; commit test'
+  ralph "$feature"
+  expect_done
+  expect_no_processes
+}
+
+test_ends_processes_that_left_the_group_after_the_limit() {
+  project
+  set_to "Stage timeout: 1s"
+  save
+  on test "$away; sleep 30"
+  ralph "$feature"
+  expect_failed "T01 2-test" "took longer than 1s"
+  expect_no_processes
+}
+
+test_ends_processes_that_left_the_group_after_a_signal() {
+  project
+  on test "$away"'; sleep 0.2; touch "$STUB/ready"; sleep 30'
+  ctrl_c
+  expect_failed "T01 2-test" "interrupted"
+  expect_no_processes
+}
+
 run_tests
