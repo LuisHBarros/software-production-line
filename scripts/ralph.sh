@@ -382,6 +382,10 @@ read_settings() {
     require_committed "$word"
     gates+=(":(literal)$word")
   done
+  # So are hooks that are in the project. git_settings compares the others.
+  hooks=$(git rev-parse --path-format=absolute --git-path hooks)
+  hooks=${hooks#"$PWD"/}
+  [[ $hooks == /* ]] || gates+=(":(literal)$hooks")
   artifacts=("$project" "${project_files[@]}" "$(setting Learnings)")
   artifacts+=("$feature"/{PLAN,REVIEW,VERIFICATION}.md)
   artifacts=("${artifacts[@]/#/:(literal)}")
@@ -551,18 +555,22 @@ except() { # <path>…: removes them from files
   files=("${rest[@]}")
 }
 
-# Everything that changes how Git behaves here: its configuration, excludes and hooks.
+# Everything that changes how Git behaves here: its configuration, excludes and hooks. Hooks
+# that the project commits are gates instead.
 git_settings() {
-  local hooks excludes file found
+  local excludes file files committed
   git config --list -z | tr '\0' '\n'
   excludes=$(git rev-parse --git-path info/exclude)
   [[ ! -f $excludes ]] || cat "$excludes"
-  hooks=$(git rev-parse --git-path hooks)
   [[ -d $hooks ]] || return 0
-  mapfile -d '' -t found < <(find -L "$hooks" -type f -print0 | sort -z)
-  ((${#found[@]})) || return 0
-  for file in "${found[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
-  git hash-object --no-filters -- "${found[@]}"
+  mapfile -d '' -t files < <(find -L "$hooks" -type f -print0 | sort -z)
+  if [[ $hooks != /* ]]; then
+    mapfile -d '' -t committed < <(git ls-files -z -- ":(literal)$hooks")
+    except "${committed[@]}"
+  fi
+  ((${#files[@]})) || return 0
+  for file in "${files[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
+  git hash-object --no-filters -- "${files[@]}"
 }
 
 short() { git rev-parse --short "$1"; } # <commit>
