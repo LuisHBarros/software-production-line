@@ -175,6 +175,60 @@ incomplete_kinds() {
   done
 }
 
+# uses <file> <link>
+uses() { grep -qxF "$2" < <(links "$root/$1") || echo "$1: has no link to $2"; }
+
+unchecked_artifacts() {
+  local stage
+  for stage in 1-plan 5-fix-planning 8-learn; do
+    uses "prompts/$stage.md" ../scripts/artifacts.sh
+  done
+  uses skills/project-discovery/SKILL.md ../../scripts/artifacts.sh
+  uses skills/project-discovery/SKILL.md ../../templates/check.sh
+}
+
+# The words that belong to one project, language, tool, database, branch or agent.
+project_words() {
+  local tools='go-museion|go (test|build|vet|run|mod)|gofmt|golangci|golang|python3?|pytest|unittest'
+  tools+='|ruff|mypy|npm|npx|pnpm|yarn|node|jest|vitest|eslint|prettier|javascript|typescript|tsc'
+  tools+='|cargo|rust|java|maven|gradle|makefile|sqlite|postgres|postgresql|mysql|mariadb|mongodb'
+  tools+='|dialect|master|claude|codex|gemini|copilot|anthropic|openai'
+  local file
+  while read -r file; do
+    [[ $file != scripts/ralph.sh ]] || continue # until T19 is complete
+    grep -niE "\\b($tools)\\b|lint/rules|\`make |\\bmake (lint|test|check|cover|build)\\b" "$root/$file" |
+      sed "s|^|$file:|" || true
+  done < <(git -C "$root" ls-files --cached --others --exclude-standard \
+    production-line.md prompts skills templates scripts)
+}
+
+# fields <file>: its headings and the names of its fields, without IDs and placeholders.
+fields() {
+  sed -nE -e '/^#{2,3} (R|L)-/d' -e '/<[^>]*$/{N;s/\n.*//}' \
+    -e 's/^(#{2,3} [^<]*[^ <]).*/\1/p' -e 's/^ *(- )?([A-Z][A-Za-z ]*:).*/\2/p' \
+    -e 's/^(\*\*[^*]+\*\*).*/\1/p' "$1"
+}
+
+# missing_fields <template> <example>
+missing_fields() {
+  local field
+  while read -r field; do
+    grep -qxF -- "$field" < <(fields "$2") || echo "${2##*/}: does not have: $field"
+  done < <(fields "$1")
+}
+
+incomplete_examples() {
+  local templates=$root/templates examples=$root/examples
+  sed '/^## Review fixes/,$d' "$templates/TASKS.md" | sed '/^## Implementation/d' >task.md
+  sed -n '/^## Review fixes/,$p' "$templates/TASKS.md" >fix-task.md
+  missing_fields task.md "$examples/task.md"
+  missing_fields fix-task.md "$examples/fix-task.md"
+  missing_fields "$templates/PLAN.md" "$examples/plan.md"
+  missing_fields "$templates/REVIEW.md" "$examples/review.md"
+  missing_fields "$templates/VERIFICATION.md" "$examples/verification.md"
+  missing_fields "$templates/LEARNINGS.md" "$examples/engineering-learning.md"
+}
+
 wrong_formats() {
   has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
   has templates/PLAN.md '- Status: PROPOSED'
@@ -240,6 +294,25 @@ test_architecture_fixture_passes_its_checks() {
   git init -q
   go build -o "$T/library" ./cmd/library
   .production-line/check.sh
+}
+test_stages_check_the_artifacts_they_write() { none unchecked_artifacts; }
+test_the_core_names_no_project_or_tool() { none project_words; }
+test_examples_have_every_field() { none incomplete_examples; }
+test_examples_are_valid_artifacts() {
+  local feature=docs/transfers
+  repository
+  project_md docs "Features: docs"
+  mkdir "$feature"
+  cp "$root/examples/plan.md" "$feature/PLAN.md"
+  {
+    printf '%s\n' '- [x] T01 — Add the table' '- [x] T02 — Transfer an amount'
+    cat "$root/examples/task.md" "$root/examples/fix-task.md"
+  } >"$feature/TASKS.md"
+  cp "$root/examples/review.md" "$feature/REVIEW.md"
+  cp "$root/examples/verification.md" "$feature/VERIFICATION.md"
+  cp "$root/examples/engineering-learning.md" docs/LEARNINGS.md
+  run "$root/scripts/artifacts.sh" "$feature"
+  expect_code 0
 }
 test_the_plugin_has_a_manifest() {
   local manifest=$root/.claude-plugin/plugin.json
