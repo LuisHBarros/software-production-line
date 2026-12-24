@@ -39,8 +39,8 @@ This file proposes learnings. To implement approved ones, follow
 5. Choose the strongest prevention that is practical: first a lint rule, then a script, a test,
    and last a written instruction. Name the mechanism of the project that would hold it.
 
-Do not turn a one-off mistake into a rule unless its severity justifies it. Do not propose what
-a rule already enforces.
+Do not turn a one-off mistake into a rule unless its severity justifies it, or a person approved
+the finding with `Leads to: learning`. Do not propose what a rule already enforces.
 
 ## Evidence and counts
 

@@ -6,7 +6,8 @@ Turn the approved findings of the review into fix tasks.
 
 ## Inputs
 
-- The findings in `REVIEW.md` with `Decision: APPROVED`, and no others.
+- The findings in `REVIEW.md` with `Decision: APPROVED`, and no others. Those that also have
+  `Leads to: learning` get no fix task: stage 8 takes them.
 - `PLAN.md` with the original requirements, and `TASKS.md`.
 - The current implementation.
 
@@ -35,7 +36,7 @@ Turn the approved findings of the review into fix tasks.
 
 ## Stop if
 
-- No finding is approved.
+- No approved finding leads to a fix.
 - A finding is invalid, ambiguous, outdated or conflicts with the approved plan. Flag it for
   the person instead of creating its task, and go on with the others.
 - The root cause is in the architecture or the requirements. Recommend a change of `PLAN.md`

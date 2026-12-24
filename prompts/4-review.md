@@ -19,6 +19,8 @@ requirements or design.
 - Only a Markdown report with the structure of [the review template](../templates/REVIEW.md),
   without a code fence around it. The caller saves it as `REVIEW.md`.
 - In direct-write mode, write that file instead, and nothing else.
+- A finding that is solved by a rule, a test or an instruction, and not by a correction of this
+  code, has the line `- Leads to: learning`. All others lead to a fix and do not have the line.
 - If the existing `REVIEW.md` already has decisions, leave it as it is and return the new
   report separately, so that the person can merge the two.
 

@@ -40,6 +40,15 @@ findings() {
   awk "$common"'/^###? R-[0-9]+/ { printf "%s ", heading_id() }' <"$1"
 }
 
+# learnings_of <REVIEW.md>: the IDs of the findings that lead to a learning.
+learnings_of() {
+  [[ -f $1 ]] || return 0
+  awk "$common"'
+    /^##? / { id = "" }
+    /^###? R-[0-9]+/ { id = heading_id() }
+    id != "" && /^- Leads to:/ && value($0) == "learning" { printf "%s ", id }' <"$1"
+}
+
 # The line of a setting, or 1 if there is none.
 line_of() {
   key="- $2:" awk '
@@ -87,10 +96,12 @@ check_plan() {
 
 # check_tasks <TASKS.md> <PLAN.md> <REVIEW.md>
 check_tasks() {
-  local criteria findings
+  local criteria findings learnings
   criteria=$(ids AC "$2")
   findings=$(findings "$3")
-  file=$1 plan=$2 review=$3 criteria=$criteria findings=$findings awk "$common"'
+  learnings=$(learnings_of "$3")
+  file=$1 plan=$2 review=$3 criteria=$criteria findings=$findings learnings=$learnings \
+    awk "$common"'
     # The value of a field is on its line or on the next one that is not empty.
     function check_field(text,  count, words, i, found) {
       count = split(text, words, /[^A-Za-z0-9-]+/)
@@ -102,6 +113,8 @@ check_tasks() {
           found = has_finding = 1
           if (!known("findings", words[i]))
             problem(NR, words[i] " is not in " ENVIRON["review"])
+          if (known("learnings", words[i]))
+            problem(NR, words[i] " leads to a learning in " ENVIRON["review"] ", not to a fix")
         } else if (field == "Depends on" && words[i] ~ /^(T|FIX-)[0-9]+$/) {
           found = 1
           needed[++needs] = words[i]
@@ -173,6 +186,9 @@ check_review() {
       decided = 1
       if (!has("PENDING APPROVED REJECTED DEFERRED", value($0)))
         problem(NR, "unknown Decision " value($0))
+    }
+    id != "" && /^- Leads to:/ && value($0) != "learning" {
+      problem(NR, "unknown value \"" value($0) "\" of Leads to: use learning, or leave out the line")
     }
     END { end_finding() }' <"$1"
 }

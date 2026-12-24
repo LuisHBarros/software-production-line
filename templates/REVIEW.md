@@ -27,6 +27,7 @@
 - File: <path:line at reviewed commit, or plan section for omissions>
 - Requirement: <criterion ID or affected contract>
 - Decision: PENDING
+- Leads to: <learning, or leave out this line if it leads to a fix>
 
 **Problem** — <actual behavior and supporting evidence>
 **Impact** — <who is affected and how>

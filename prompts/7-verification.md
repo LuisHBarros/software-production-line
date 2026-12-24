@@ -15,6 +15,8 @@ Verify as an independent engineer that the approved findings are really resolved
 - `VERIFICATION.md`, with the structure of
   [the verification template](../templates/VERIFICATION.md): one section for each finding with
   `Decision: APPROVED`, and a final recommendation, `APPROVE` or `REQUEST_CHANGES`.
+- No section for a finding with `Leads to: learning`. It needs no fix, does not count as
+  unresolved, and goes to stage 8.
 
 ## Procedure
 
@@ -27,4 +29,4 @@ Use [fix-verification](../skills/fix-verification/SKILL.md).
 
 ## Stop if
 
-- No finding is approved, or the reviewed commit is unknown.
+- No approved finding leads to a fix, or the reviewed commit is unknown.

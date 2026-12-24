@@ -288,7 +288,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - The tests of T04 and T14. Compare rule by rule.
 
-- [ ] T23 — Let a finding lead to a learning
+- [x] T23 — Let a finding lead to a learning
 
   Requirements: AC-22
   Depends on: T16, T17

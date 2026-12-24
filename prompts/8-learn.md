@@ -6,7 +6,10 @@ Propose engineering learnings from the feature.
 
 ## Inputs
 
-- `REVIEW.md`, `TASKS.md` and `VERIFICATION.md` of the feature.
+- `REVIEW.md` of the feature, with `TASKS.md` and `VERIFICATION.md` if they exist. The review of
+  a component leaves only a `REVIEW.md`, and that is enough.
+- Findings with `Decision: APPROVED` and `Leads to: learning` have no fix task and no
+  verification. The approval is all they need.
 - `LEARNINGS.md`, and the earlier reviews: each `REVIEW.md` under `Features`.
 - Prevention mechanisms in `PROJECT.md`, and the rules, scripts and instructions listed there.
 
