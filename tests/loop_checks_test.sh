@@ -116,7 +116,7 @@ test_needs_no_test_without_test_paths() {
 
 test_warns_about_deleted_tests() {
   project
-  tasks T01 FIX-001
+  tasks T01 $'Red exceptions:\n  - tests/old one' FIX-001 $'Red exceptions:\n  - tests/old two'
   echo old | tee "tests/old one" >"src/old one"
   echo old | tee "tests/old two" >"src/old two"
   save
@@ -130,6 +130,7 @@ test_warns_about_deleted_tests() {
 
 test_does_not_warn_about_other_deleted_files() {
   project
+  tasks T01 $'Red exceptions:\n  - tests/long\n  - tests/longer'
   seq 50 >tests/long
   seq 50 >src/long
   echo old >src/old

@@ -798,7 +798,7 @@ test_keeps_no_state_after_done() {
   resume_project T01 FIX-001
   ralph "$feature"
   expect_done
-  [[ $(echo .git/production-line*) == .git/production-line.lock ]] || fail "no state"
+  [[ $(echo .git/production-line.*) == .git/production-line.lock ]] || fail "no state"
 }
 
 run_tests

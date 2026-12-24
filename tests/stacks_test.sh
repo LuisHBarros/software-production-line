@@ -62,6 +62,7 @@ completes() { # <stack>
   [[ ${out##*$'\n'} == "ralph: DONE: no open tasks" ]] || fail "DONE in the last line"
   expect_stages "T01 test" "T01 build" "FIX-001 test" "FIX-001 fix"
   [[ -z $(git status --porcelain) ]] || fail "a clean tree"
+  grep -q $'failed\t' ".git/production-line-red/${feature##*/}-T01" || fail "the evidence of T01"
 
   mapfile -t commits < <(git rev-list --reverse main..)
   for i in "${!commits[@]}"; do
@@ -95,6 +96,60 @@ stops_without_the_build() { # <stack>
 test_go_stops_without_the_build() { stops_without_the_build go; }
 test_python_stops_without_the_build() { stops_without_the_build python; }
 test_typescript_stops_without_the_build() { stops_without_the_build typescript; }
+
+# The tests of T01 fail as they should, but the session adds one more that does not. The check
+# fails all the same, so only the report can tell.
+rejects_another_test() { # <stack> <does not load / skipped / passes> <text in the last line>
+  local file text
+  stack "$1"
+  case $1 in
+    go) file=more_test.go text=$'package bill\n\nimport "testing"\n\nfunc TestMore(t *testing.T) ' ;;
+    python) file=tests/test_more.py text=$'import unittest\n\nimport slugs\n' ;;
+    typescript) file=test/more.test.ts text=$'import { test } from \'node:test\';\n' ;;
+  esac
+  case "$1 $2" in
+    "go does not load") text+='{ missing() }' ;;
+    "go skipped") text+='{ t.Skip("later") }' ;;
+    "go passes") text+='{ Split(900, 3) }' ;;
+    "python does not load") text+='from slugs import missing' ;;
+    "python skipped") text+='@unittest.skip("later")' ;;
+    "typescript does not load") text+='import { missing } from "../src/duration.ts"; missing();' ;;
+    "typescript skipped") text+='test("more", { skip: true }, () => {});' ;;
+    "typescript passes") text+='test("more", () => {});' ;;
+  esac
+  [[ $1 != python ]] || text+=$'\nclass MoreTest(unittest.TestCase):
+    def test_more(self):
+        self.assertEqual(slugs.slugify("a"), "a")'
+  git apply --index "$T/patches/T01-test.patch"
+  printf '%s\n' "$text" >"$file"
+  git add "$file"
+  git diff --cached >"$T/patches/T01-test.patch"
+  git reset -q --hard
+
+  run_loop
+  expect_code 1
+  [[ ${out##*$'\n'} == "ralph: FAILED T01 2-test: red is not valid: "*"$3"* ]] ||
+    fail "red is not valid because of: $3"
+  expect_stages "T01 test"
+}
+
+test_go_rejects_a_test_that_does_not_load() { rejects_another_test go "does not load" error; }
+test_go_rejects_a_skipped_test() { rejects_another_test go skipped TestMore; }
+test_go_rejects_a_test_that_passes() { rejects_another_test go passes TestMore; }
+test_python_rejects_a_test_that_does_not_load() {
+  rejects_another_test python "does not load" test_more
+}
+test_python_rejects_a_skipped_test() { rejects_another_test python skipped test_more; }
+test_python_rejects_a_test_that_passes() { rejects_another_test python passes test_more; }
+test_typescript_rejects_a_test_that_does_not_load() {
+  rejects_another_test typescript "does not load" test/more.test.ts
+}
+test_typescript_rejects_a_skipped_test() {
+  rejects_another_test typescript skipped "test/more.test.ts more"
+}
+test_typescript_rejects_a_test_that_passes() {
+  rejects_another_test typescript passes "test/more.test.ts more"
+}
 
 test_stops_without_the_tests() {
   stack go
