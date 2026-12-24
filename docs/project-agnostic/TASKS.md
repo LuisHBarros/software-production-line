@@ -337,7 +337,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
   Verification:
   - The tests of T14. The result itself is checked by hand, below.
 
-- [ ] T19 — Remove the last project-specific words
+- [x] T19 — Remove the last project-specific words
 
   Requirements: AC-01, AC-16
   Depends on: T15, T18, T24
