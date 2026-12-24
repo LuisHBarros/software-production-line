@@ -40,8 +40,28 @@ optional_setting() {
   printf '%s\n' "${value:-$2}"
 }
 
-# project_command <setting>
-project_command() { echo "project_command: not implemented" >&2; return 1; }
+# project_command <setting>: the words of the command in it, one per line. It is an error if the
+# command cannot run. These messages start with the name of the script that asks.
+project_command() {
+  local value command path name=${0##*/}
+  name=${name%.sh}
+  value=$(setting "$1") || return 1
+  # No shell reads the command, so these would not do what the person who approved it expects.
+  [[ $value != *[\;\&\|\<\>\$\(\)\"\']* ]] || {
+    echo "$name: $1 has shell operators or quotes: $value. Put them in a script and run that" >&2
+    return 1
+  }
+  read -ra command <<<"$value"
+  path=$(type -P -- "${command[0]}") || {
+    echo "$name: ${command[0]} was not found or is not executable" >&2
+    return 1
+  }
+  [[ -f $path && -x $path ]] || {
+    echo "$name: ${command[0]} is not an executable file" >&2
+    return 1
+  }
+  printf '%s\n' "${command[@]}"
+}
 
 # items <list>: the items of a list separated by commas, one per line.
 items() {

@@ -12,7 +12,7 @@ the test commits yourself.
 
 ## Implementation
 
-- [ ] T01 — Run the tests of the project and validate their report
+- [x] T01 — Run the tests of the project and validate their report
 
   Requirements: AC-01, AC-02
   Depends on: none
