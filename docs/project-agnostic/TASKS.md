@@ -381,7 +381,7 @@ is its `max-tasks`. That old loop has the gaps listed in `PLAN.md`, so read what
 
 ### Phase 6 — Documentation
 
-- [ ] T22 — Rewrite the documentation
+- [x] T22 — Rewrite the documentation
 
   Requirements: AC-20
   Depends on: T06, T21
