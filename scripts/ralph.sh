@@ -18,6 +18,7 @@ tests=()    # Test paths
 commits=()  # of the current task, the oldest first
 finished=() # "T01: <commit> <commit>"
 child=      # the command that has a time limit
+lock=       # the file descriptor of the lock
 detached=   # set while the loop is on the test commit of a fix
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
@@ -30,6 +31,7 @@ main() {
   trap 'fail "interrupted"' INT TERM HUP
 
   command -v timeout >/dev/null || fail "timeout is not installed"
+  lock_worktree
   require_branch
   require_approved_artifacts
   read_settings
@@ -570,7 +572,18 @@ joined() { # <path>…
   echo "${text%, }"
 }
 
-# --- Time limits and the end
+# --- The lock, time limits and the end
+
+# The sessions inherit the lock, so it also holds while one of them survives its loop. One
+# that is just ending gets a second.
+lock_worktree() {
+  if ! command -v flock >/dev/null; then
+    warn "flock is not installed, so make sure that no other loop runs here"
+    return
+  fi
+  exec {lock}>"$(git rev-parse --absolute-git-dir)/production-line.lock"
+  flock -w 1 "$lock" || fail "another loop or its session is still running"
+}
 
 # Sets status to the exit code. In the background, because a signal for the loop would wait
 # for a command in the foreground. timeout ends the command and all its processes.
@@ -601,6 +614,8 @@ end() { # <exit code> <result>
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
   fi
+  # A process that a session left would keep the lock if it were only closed.
+  [[ -z $lock ]] || flock -u "$lock"
   for task in "${finished[@]}"; do echo "ralph: finished $task"; done
   echo "ralph: $2"
   exit "$1"
