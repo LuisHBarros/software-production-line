@@ -379,4 +379,78 @@ test_a_test_after_a_part_of_the_fix_is_found_in_every_run() {
   [[ $(last_line) == *"the test commit also changes: src/part" ]] || fail "the same reason"
 }
 
+
+test_goes_on_after_a_part_of_a_fix_that_needs_no_test() {
+  resume_project FIX-001 "Regression test: none — only the text of a message changes"
+  first fix 'echo part >tests/part; commit fix; kill_loop'
+  sed -i 's/^    fails.*/cp tests\/part src\/part; tick; commit fix/' "$STUB/fix"
+  ralph "$feature"
+  ralph "$feature"
+  expect_done
+  expect_sessions "FIX-001 fix,FIX-001 fix"
+}
+
+# A person takes back what the loop rejected.
+test_goes_on_after_a_reverted_build() {
+  resume_project T01
+  first build 'echo weak | tee "tests/$id" >"src/$id"; tick; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed tests: tests/T01"
+  git revert --no-edit HEAD
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build,T01 build"
+}
+
+starts_again_after_reverting() { # <task> <stage> <code> <commits to revert> <all sessions>
+  resume_project "$1"
+  first "$2" "$3 exit 3"
+  ralph "$feature"
+  expect_code 1
+  # shellcheck disable=SC2086 # several commits
+  git revert --no-edit $4
+  ralph "$feature"
+  expect_done
+  expect_sessions "$5"
+  ralph "$feature"
+  expect_done
+}
+
+test_starts_again_after_reverted_tests() {
+  starts_again_after_reverting T01 test "$test" HEAD "T01 test,T01 test,T01 build"
+}
+
+test_starts_again_after_a_reverted_task() {
+  starts_again_after_reverting T01 build "$build" "HEAD HEAD~1" \
+    "T01 test,T01 build,T01 test,T01 build"
+}
+
+test_starts_again_after_a_reverted_regression_test() {
+  starts_again_after_reverting FIX-001 fix "$test" HEAD "FIX-001 fix,FIX-001 fix"
+}
+
+# The build stays, and the box is open: only the tests were reverted.
+test_starts_again_if_only_the_tests_were_reverted() {
+  resume_project T01
+  first build 'echo part >src/part; commit build; exit 3'
+  ralph "$feature"
+  expect_code 1
+  git revert --no-edit HEAD~1
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build,T01 test,T01 build"
+}
+
+test_goes_on_after_a_revert_that_was_reverted() {
+  resume_project T01
+  first test "$test exit 3"
+  ralph "$feature"
+  expect_code 1
+  git revert --no-edit HEAD
+  git revert --no-edit HEAD
+  ralph "$feature"
+  expect_done
+  expect_sessions "T01 test,T01 build"
+}
+
 run_tests
