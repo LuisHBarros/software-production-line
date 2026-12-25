@@ -22,8 +22,10 @@ async function report(path) {
     if (type === 'test:start') open[data.nesting] = { name: data.name, reported: false, failed: false };
     if (type !== 'test:pass' && type !== 'test:fail') continue;
 
-    if (resolve(data.name) === path) {
-      // The file itself is a test only if none of its tests ran.
+    // A file event has no entryFile and points to the start of the file.
+    // A real test can have exactly the same name as the running file.
+    if (data.nesting === 0 && !data.entryFile && (data.line ?? 1) === 1 &&
+        (data.column ?? 1) === 1 && resolve(data.name) === path) {
       if (type === 'test:fail') lines.push(`error\t${file}`);
       continue;
     }

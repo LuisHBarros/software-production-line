@@ -290,7 +290,8 @@ a run that ends too early is noticed.
 | `skipped` | The test was skipped |
 
 A later cleanup cannot turn a setup error into a skip or an ordinary failure.
-Two different tests never share an ID. A runner may say nothing
+Report each test under the suite and file that ran it, even if a helper declared it
+or its name matches a file. Two different tests never share an ID. A runner may say nothing
 about the tests of a skipped group. The report then has one `skipped` line with the ID of the
 group.
 

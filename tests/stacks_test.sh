@@ -478,6 +478,105 @@ describe('after', () => { afterEach(broken); it('runs', () => {}); });"
   expect_stages "T01 test"
 }
 
+# Check every row of both reports. The runner also emits events for files and suites.
+expect_leaf_rows() {
+  local which evidence=".git/production-line-red/${feature##*/}-T01"
+  {
+    printf 'passed\ttest/duration.test.ts parse adds hours, minutes and seconds\n'
+    printf '%s\n' "$@"
+  } | sort >"$T/expected"
+  for which in first second; do
+    awk -v which="$which" '
+      $0 == "Report with the tests, " which " run:" { inside = 1; next }
+      inside && $0 == "complete" { exit }
+      inside && NF { print }
+    ' "$evidence" | sort >"$T/actual"
+    diff -u "$T/expected" "$T/actual" || fail "the leaves of the $which run"
+  done
+}
+
+test_typescript_keeps_children_named_after_their_file() {
+  local file rows=()
+  stack typescript
+  cat >test/util.ts <<'TS'
+import { it } from 'node:test';
+
+export function register(file: string) {
+  it(file, () => {});
+  it('bad', () => { throw new Error('bad'); });
+}
+TS
+  for file in test/one.test.ts test/two.test.ts; do
+    cat >"$file" <<TS
+import { describe } from 'node:test';
+import { register } from './util.ts';
+describe('outer', () => register('$file'));
+TS
+    rows+=($'passed\t'"$file::[\"outer\",\"$file\"]" $'failed\t'"$file::[\"outer\",\"bad\"]")
+  done
+  only_test_patch test/util.ts test/one.test.ts test/two.test.ts
+  run_loop
+  expect_leaf_rows "${rows[@]}"
+  expect_code 1
+  expect_no_out "== T01 3-build"
+  for file in test/one.test.ts test/two.test.ts; do
+    expect_out "a new test did not fail, it is passed: $file::[\"outer\",\"$file\"]"
+  done
+}
+
+test_typescript_helper_hook_failures_follow_the_body() {
+  stack typescript
+  export BODY=$T/body
+  cat >test/util.ts <<'TS'
+import { it } from 'node:test';
+import { appendFileSync } from 'node:fs';
+
+export function register(name: string) {
+  it('child', () => appendFileSync(process.env.BODY!, name + '\n'));
+}
+TS
+  cat >test/more.test.ts <<'TS'
+import { afterEach, beforeEach, describe } from 'node:test';
+import { register } from './util.ts';
+const broken = () => { throw new Error('broken'); };
+describe('before', () => { beforeEach(broken); register('before'); });
+describe('after', () => { afterEach(broken); register('after'); });
+TS
+  only_test_patch test/util.ts test/more.test.ts
+  expect_execution_error 'test/more.test.ts::["before","child"]'
+  expect_leaf_rows $'error\ttest/more.test.ts::["before","child"]' \
+    $'failed\ttest/more.test.ts::["after","child"]'
+  grep -qx after "$BODY" || fail "afterEach followed the body"
+  ! grep -qx before "$BODY" || fail "beforeEach prevented the body"
+}
+
+test_typescript_distinguishes_a_file_from_a_test_with_its_name() {
+  stack typescript
+  cat >test/more.test.ts <<'TS'
+import { it } from 'node:test';
+it('test/more.test.ts', () => {});
+TS
+  echo 'export {};' >test/empty.test.ts
+  "$root/scripts/test-report.sh" >"$T/report"
+  grep -Fxq $'passed\ttest/more.test.ts test/more.test.ts' "$T/report" || fail "the test ran"
+  ! grep -Fq 'test/empty.test.ts' "$T/report" || fail "no test for the empty file"
+}
+
+test_typescript_failing_child_qualifies_alone() {
+  stack typescript
+  "$root/scripts/test-report.sh" >"$T/before"
+  cat >test/more.test.ts <<'TS'
+import { describe, it } from 'node:test';
+describe('outer', () => {
+  it('test/more.test.ts', () => { throw new Error('bad'); });
+});
+TS
+  "$root/scripts/test-report.sh" >"$T/after"
+  grep -Fxq $'failed\ttest/more.test.ts::["outer","test/more.test.ts"]' "$T/after" ||
+    fail "the failing child"
+  "$root/scripts/red.sh" "$T/before" "$T/after"
+}
+
 test_typescript_reports_a_skipped_suite_in_a_suite() {
   rejects_typescript_tests "describe('outer', () => {
   describe.skip('later', () => { it('waits', () => {}); });
