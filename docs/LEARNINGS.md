@@ -122,7 +122,7 @@ the saved branch and tip, and the original rejection after manual recovery.
 - Occurrences: 1
 - Severity: High
 - Prevention: script
-- Mechanism: `command_files` and `require_same_command` in `scripts/ralph.sh`, `command_path` in `scripts/lib.sh`
+- Mechanism: `command_files` and `require_same_command` in `scripts/loop/checks.sh`, `command_path` in `scripts/lib.sh`
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
 - Enforcement commit: bb4c8351daa6a5a0e55218e6be154e0a1ae8b9d2
@@ -302,8 +302,54 @@ beside a new failure.
   with a space. These tests cover collisions between top-level and nested tests,
   not collisions between two legacy top-level IDs.
 
+## L-007 — Check the names in a mechanism against the code
+
+- Category: Documentation integrity
+- Status: DEFERRED
+- Occurrences: 1
+- Severity: Low
+- Prevention: test
+- Mechanism: a new test in `tests/text_test.sh`, beside `wrong_script_paths`
+- First observed: 2026-12-25
+- Last observed: 2026-12-25
+- Enforcement commit: none
+
+### Evidence
+
+- split-ralph/R-001
+
+### Root cause
+
+T04 of `split-ralph` moved `command_files` and `require_same_command` to another file. The plan saw
+that L-003 names them, but no task of the loop could change this file, because the loop protects it.
+So the correction depended on somebody remembering it after the loop.
+
+No check noticed. `wrong_script_paths` reads only `CLAUDE.md`, and only asks if a path exists. The path
+in L-003 did exist: `scripts/ralph.sh` was still there, without the two functions.
+
+### Action
+
+For each learning with the status `ENFORCED`, the test reads the line Mechanism. Every path in it must
+exist, and each function named before "in" and a path must be defined in that file. The test names the
+learning, the function and the file.
+
+### Verification
+
+- Not implemented. A trial of the same comparison, outside the repository, reported both functions of
+  L-003 in the version before `0a86c62`, and nothing in the current one.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: Only names in backticks can be compared. The test does not see if a mechanism
+  that is still there has lost its effect. During a loop that moves such a function the gate would
+  fail, so a person has to correct the line before the loop can go on.
+
 ## Without a learning
 
 - red-verification-contract/R-001: Amendment A and FIX-017 already test an unrelated source failure against a changed test that fails in isolation. Stage 7 case 4 needs a separate decision on whether rule 4 rejects an error on another ID in the tests-only report.
 - red-verification-contract/R-006: Amendment B already gates the shared result writer and FIX-013 checks an unauthorized edit. Test files can still write rows in the same shell, an explicit limit of the amendment.
 - red-verification-contract/R-010: FIX-006 already checks exact and trimmed exception IDs with leading, trailing and inline spaces. Stage 7 found no remaining gap in that syntax.
+- split-ralph/R-002: FIX-001 and FIX-003 already added the prevention, `.production-line/check-loop-variables.sh`, which `tests/loop_files_test.sh` runs in the gate. `PLAN.md` names the forms that it does not cover.
+- split-ralph/R-003: One missing comment with low severity, corrected in FIX-002. No check can tell if a comment is complete, and `CLAUDE.md` already has the rule that such a function says so.

@@ -1,7 +1,7 @@
 # Project — software-production-line
 
 - Status: APPROVED
-- Discovered at: fe234f64f033a66b18fe4a5d70ca46cf12ebfe94
+- Discovered at: 8a0ad5ccc26ca489096a7bf429a8d0b090be8a78
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
@@ -33,7 +33,7 @@ What has no source goes only under Assumptions.
 - Where each kind of rule belongs (CLAUDE.md, Where something goes)
 - The core names no language, tool or agent (tests/text_test.sh, `project_words`)
 - What depends on one agent is only in `adapters/` (CLAUDE.md, Where something goes)
-- The loop sends the rules, the prompt and its skills as one text (scripts/ralph.sh,
+- The loop sends the rules, the prompt and its skills as one text (scripts/loop/prompt.sh,
   `session_text`)
 - Files and commits carry the state between sessions (CLAUDE.md, How the parts fit together)
 - Only a person sets `APPROVED`, `REJECTED` or `DEFERRED` (CLAUDE.md, How the parts fit together)
