@@ -721,6 +721,76 @@ test_goes_back_to_the_branch_after_a_signal_in_a_fix() {
   expect_fix_accepted
 }
 
+expect_state() { # <entry>: the state file of the session has it
+  local file
+  for file in .git/production-line.*; do
+    [[ $file == *.lock ]] || ! grep -qxF -- "$1" < <(tr '\0' '\n' <"$file") || return 0
+  done
+  fail "the state has: $1"
+}
+
+# expect_stash <file> <line>: the only stash has this change, and no file that Git did not track.
+expect_stash() {
+  [[ $(git stash list | wc -l) == 1 ]] || fail "one stash"
+  [[ $(git stash show --name-only 'stash@{0}') == "$1" ]] || fail "only $1 in the stash"
+  [[ $(git stash show -p 'stash@{0}') == *$'\n'"+$2"* ]] || fail "the change in the stash"
+  ! git rev-parse -q --verify 'stash@{0}^3' >/dev/null || fail "no new files in the stash"
+  expect_out "$(git rev-parse --short 'stash@{0}')"
+}
+
+# The file differs on the branch, where its box is ticked, so Git cannot switch with the change.
+# The test commit must not pass for the end of the session: its box is open.
+test_remembers_the_fix_if_the_report_changes_a_file_of_the_branch() {
+  local fix
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  in_red 'echo "a line of the report" >>"$feature/TASKS.md"; echo kept >src/stray'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "the test report changes tracked files: "
+  [[ -f src/stray ]] || fail "the file that Git does not track"
+  rm src/stray
+  fix=$(git rev-parse HEAD)
+  expect_fix_failed "the test report changes tracked files: "
+  expect_state "ended=$fix"
+  expect_stash "$feature/TASKS.md" "a line of the report"
+
+  on report ''
+  commit_a_note
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+}
+
+# Git could switch with this change, but it does not belong to the branch.
+test_stashes_what_the_checks_change_on_a_test_commit() {
+  fix_project
+  on check '[[ ! -e tests/FIX-001 || -e src/FIX-001 ]] || echo "a line of the check" >>gates.conf'
+  ralph "$feature"
+  expect_fix_failed "the checks change tracked files: gates.conf"
+  expect_stash gates.conf "a line of the check"
+}
+
+test_remembers_the_fix_if_a_new_file_blocks_the_way_back() {
+  local fix
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  in_red 'echo blocks >src/FIX-001'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "git switch feature/x failed"
+  expect_out "HEAD is still on an older commit"
+  [[ $(<src/FIX-001) == blocks ]] || fail "the new file"
+  fix=$(git rev-parse feature/x)
+  expect_state "ended=$fix"
+  expect_state "ended_on=feature/x"
+
+  rm src/FIX-001
+  git switch -q feature/x
+  on report ''
+  commit_a_note
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  expect_sessions "FIX-001 fix"
+}
+
 # No trap runs, so a person has to go back to the branch.
 test_judges_a_fix_after_a_kill_during_the_verdict() {
   fix_project
