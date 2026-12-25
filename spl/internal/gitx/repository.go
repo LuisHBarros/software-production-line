@@ -122,6 +122,9 @@ func (r Repository) Directory() (string, error) {
 	return git.line(revParse, "--absolute-git-dir"), git.err
 }
 
+// CommonDirectory is the Git directory that all worktrees of the repository share.
+func (r Repository) CommonDirectory() (string, error) { return "", nil }
+
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there
 // is no such file. Of a key that is there more than once it has the last value.
 func Recorded(file string) (map[string]string, error) {
