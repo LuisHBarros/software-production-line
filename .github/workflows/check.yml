@@ -1,0 +1,53 @@
+# Runs the quality gates of this repository, as .production-line/check.sh does on a machine.
+# Only the stub agents of tests/helpers.sh and tests/fixtures/agent.sh run: no real agent, no
+# secrets, and the token can only read.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - uses: actions/setup-node@v7
+        with:
+          # tests/stacks_test.sh looks for [ERR_ASSERTION] in the output of a failing check. Node 24
+          # prints it there, Node 22 does not.
+          node-version: 24
+
+      # The shellcheck of Ubuntu (0.9) reports infos that newer versions do not. The awk of
+      # Ubuntu is mawk, where tests/artifacts_test.sh
+      # test_rejects_a_placeholder_in_the_list_of_red_exceptions fails: gawk replaces it.
+      - name: Install shellcheck and gawk
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gawk
+          pipx install shellcheck-py==0.12.0.1
+          shellcheck --version
+          awk --version | head -n 1
+
+      # Each test file already runs six tests at the same time. With every file at once, this
+      # runner is so slow that the loops in the tests hit their limit of 20 seconds.
+      - name: Check
+        env:
+          TEST_FILES_AT_ONCE: 1
+        run: .production-line/check.sh </dev/null

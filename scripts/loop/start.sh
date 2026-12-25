@@ -45,8 +45,9 @@ read_settings() {
   done
   ((${#bases[@]})) || fail "there is no base branch $base, here or in origin"
 
-  # Git prefers the longest URL that matches, so these win over the one that blocks a push.
-  ! git config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
+  # Git prefers the longest URL that matches, so these win over the one that blocks a push. In a
+  # terminal git config opens a pager, which could wait for a key.
+  ! git --no-pager config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
     warn "with these settings a session can push"
 
   read_test_paths "$(setting "Test paths")"
