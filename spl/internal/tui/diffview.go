@@ -58,6 +58,13 @@ func (d diff) rule(width int) string {
 	} else if d.split {
 		view = fmt.Sprintf("unified: side by side needs %d columns", widest)
 	}
+	if d.finding != nil {
+		id := d.finding.ID
+		if d.finding.Stale != "" {
+			id += " stale"
+		}
+		view = id + " · " + view
+	}
 	if d.ignoreSpace {
 		view += " · spaces ignored"
 	}
@@ -100,7 +107,15 @@ func (d diff) unified(r row) string {
 	if r.part == 0 {
 		gutter = fmt.Sprintf("%*s %*s %s ", d.doc.digits, number(line.Old), d.doc.digits, number(line.New), line.Sign)
 	}
-	return style.Render(gutter) + d.text(r.left, r.part, plain)
+	return d.gutter(r.left, r.part, gutter, style) + d.text(r.left, r.part, plain)
+}
+
+// gutter is what comes before a line. The one of the finding has a mark.
+func (d diff) gutter(i, part int, text string, style lipgloss.Style) string {
+	if i == d.found && part == 0 {
+		text, style = strings.TrimSuffix(text, " ")+">", accent
+	}
+	return style.Render(text)
 }
 
 // side is a line of one version, as wide as its half of the screen.
@@ -120,7 +135,7 @@ func (d diff) side(i, part, width int, isNew bool) string {
 	}
 	start, end := d.layout.span(d.doc, i, part)
 	space := strings.Repeat(" ", max(width-ansi.StringWidth(d.doc.items[i].text[start:end]), 0))
-	return signStyle(line.Sign).Render(gutter) + d.text(i, part, plain) + space
+	return d.gutter(i, part, gutter, signStyle(line.Sign)) + d.text(i, part, plain) + space
 }
 
 func number(line int) string {

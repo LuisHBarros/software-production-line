@@ -20,7 +20,8 @@ type diff struct {
 	directory, feature string
 	width, height      int
 
-	from, to    *app.Point // nil until they are chosen
+	from, to    *app.Point   // nil until they are chosen
+	finding     *app.Finding // the one that the diff was opened for, until other points are chosen
 	ignoreSpace bool
 	split       bool // the person wants the versions beside each other
 	err         error
@@ -32,6 +33,7 @@ type diff struct {
 	doc    *document // nil until it is read
 	layout *layout
 	offset int // the first row on the screen
+	found  int // the item with the line of the finding, or none
 	search search
 }
 
@@ -49,9 +51,20 @@ type filesMsg struct {
 
 // open starts with what the feature changes: the merge base and HEAD.
 func (d diff) open(directory, feature string) (diff, tea.Cmd) {
-	d = diff{directory: directory, feature: feature, width: d.width, height: d.height,
-		pointsAsked: d.pointsAsked, filesAsked: d.filesAsked + 1, search: newSearch()}
-	return d.readPoints()
+	return d.clear(directory, feature).readPoints()
+}
+
+// openFinding compares the points of a review, and starts at the line of one of its findings.
+func (d diff) openFinding(directory, feature string, review app.Review, finding app.Finding) (diff, tea.Cmd) {
+	d = d.clear(directory, feature)
+	d.from, d.to, d.finding = &review.Reviewed, &review.To, &finding
+	return d.readFiles()
+}
+
+// clear is the screen without a diff. The answers to what it asked before come too late.
+func (d diff) clear(directory, feature string) diff {
+	return diff{directory: directory, feature: feature, width: d.width, height: d.height,
+		pointsAsked: d.pointsAsked + 1, filesAsked: d.filesAsked + 1, search: newSearch()}
 }
 
 func (d diff) readPoints() (diff, tea.Cmd) {
@@ -67,8 +80,15 @@ func (d diff) readFiles() (diff, tea.Cmd) {
 	d.filesAsked++
 	d.err = nil
 	asked, directory, from, to, ignoreSpace := d.filesAsked, d.directory, *d.from, *d.to, d.ignoreSpace
+	finding := d.finding
 	return d, func() tea.Msg {
-		files, err := app.Compare(context.Background(), directory, from, to, ignoreSpace)
+		var files []app.File
+		var err error
+		if finding != nil {
+			files, err = app.CompareAt(context.Background(), directory, from, to, ignoreSpace, finding.Place)
+		} else {
+			files, err = app.Compare(context.Background(), directory, from, to, ignoreSpace)
+		}
 		if err != nil {
 			return filesMsg{asked, nil, err}
 		}
@@ -115,31 +135,78 @@ func (d diff) setPoints(msg pointsMsg) (diff, tea.Cmd) {
 	return d, nil
 }
 
-// setFiles stays at the same line, if the new diff has it.
+// setFiles stays at the same line, if the new diff has it. The first diff of a finding starts at its
+// line.
 func (d diff) setFiles(msg filesMsg) diff {
 	before := d
 	d.doc, d.err = msg.doc, msg.err
-	d.layout, d.offset, d.search.match = nil, 0, none
+	d.layout, d.offset, d.found, d.search.match = nil, 0, none, none
 	if d.doc == nil {
 		d.search.typing = false
 		return d
 	}
 	d.search.matches = d.search.in(d.doc)
 	d.layout = d.doc.layout(d.columns(), d.beside())
+	if d.finding != nil {
+		d.found = d.doc.find(d.finding.Place)
+	}
+	if before.doc == nil && d.found != none {
+		return d.startAt(d.found)
+	}
 	if before.doc != nil && len(before.doc.items) > 0 && len(d.doc.items) > 0 {
 		d.offset = d.layout.first[d.doc.near(before.doc, before.top())]
+	}
+	return d.keepFinding(before)
+}
+
+// startAt shows an item with some rows above it, but none of another file.
+func (d diff) startAt(i int) diff {
+	title := i
+	for d.doc.items[title].kind != fileItem {
+		title--
+	}
+	d.offset = max(min(d.layout.first[i]-d.rows()/3, d.lastTop()), d.layout.first[title])
+	return d
+}
+
+// find is the item with a line of the first point or, without one, the title of its file.
+func (d *document) find(place app.Place) int {
+	title := none
+	for i, item := range d.items {
+		if d.files[item.file].Old != place.Path {
+			continue
+		}
+		if item.kind == fileItem {
+			title = i
+		}
+		if item.kind == lineItem && d.lineOf(item).Old == place.Line && place.Line > 0 {
+			return i
+		}
+	}
+	return title
+}
+
+// keepFinding goes to the line of the finding if it was on the screen before a change and no longer is.
+func (d diff) keepFinding(before diff) diff {
+	if before.showsFinding() && d.found != none && !d.showsFinding() {
+		return d.startAt(d.found)
 	}
 	return d
 }
 
+func (d diff) showsFinding() bool {
+	return d.finding != nil && d.layout != nil && d.found != none && d.shows(d.layout.first[d.found])
+}
+
 func (d diff) resize(width, height int) diff {
+	before := d
 	full := d.layout != nil && d.offset <= d.lastTop() // no empty rows below the diff
 	d.width, d.height = width, height
 	d = d.arrange()
 	if full {
 		d.offset = min(d.offset, d.lastTop())
 	}
-	return d
+	return d.keepFinding(before)
 }
 
 // arrange makes the rows again for another width or view, with the same item at the top.
@@ -236,8 +303,9 @@ func (d diff) press(msg tea.KeyPressMsg) (next diff, cmd tea.Cmd, stays bool) {
 		next, cmd = d.readFiles()
 		return next, cmd, true
 	case key.Matches(msg, viewKey):
+		before := d
 		d.split = !d.split
-		return d.arrange(), nil, true
+		return d.arrange().keepFinding(before), nil, true
 	case key.Matches(msg, searchKey):
 		d.search.typing = true
 		d.search.input.Reset()

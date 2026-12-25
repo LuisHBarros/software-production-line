@@ -179,13 +179,16 @@ docs/split-ralph/REVIEW.md:3 Base: origin/main, 2e35bf85e6c865713fd10aca490b5f09
 docs/split-ralph/REVIEW.md:4 Merge base: 2e35bf85e6c865713fd10aca490b5f09c477275c
 docs/split-ralph/REVIEW.md:5 Reviewed commit: 7c5010ea08b87df07b1dd09421166922de66ebb1
 docs/split-ralph/REVIEW.md:46 R-001: L-003 names a file that no longer has its mechanism
+docs/split-ralph/REVIEW.md:48 R-001 Severity: P3
 docs/split-ralph/REVIEW.md:50 R-001 File: docs/LEARNINGS.md:125
 docs/split-ralph/REVIEW.md:52 R-001 Decision: APPROVED
 docs/split-ralph/REVIEW.md:53 R-001 Leads to: learning
 docs/split-ralph/REVIEW.md:68 R-002: The gate accepts a shared variable that is declared too high in the chain
+docs/split-ralph/REVIEW.md:70 R-002 Severity: P3
 docs/split-ralph/REVIEW.md:72 R-002 File: scripts/ralph.sh:15
 docs/split-ralph/REVIEW.md:74 R-002 Decision: APPROVED
 docs/split-ralph/REVIEW.md:93 R-003: `end` does not say that it can read a local variable of its caller
+docs/split-ralph/REVIEW.md:95 R-003 Severity: P3
 docs/split-ralph/REVIEW.md:97 R-003 File: scripts/loop/end.sh:24
 docs/split-ralph/REVIEW.md:99 R-003 Decision: APPROVED
 docs/split-ralph/VERIFICATION.md:19 R-002: The gate accepts a shared variable that is declared too high in the chain

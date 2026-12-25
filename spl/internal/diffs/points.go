@@ -48,13 +48,9 @@ func Points(root, feature string) ([]Point, error) {
 	if err != nil {
 		return nil, err
 	}
-	learnings, err := found.Setting("Learnings")
-	if err != nil {
-		return nil, err
-	}
 	files := &artifacts.Feature{}
 	if feature != "" {
-		if files, err = artifacts.Read(root, feature, learnings); err != nil {
+		if files, err = readFeature(root, feature, found); err != nil {
 			return nil, err
 		}
 	}
@@ -90,6 +86,14 @@ func Points(root, feature string) ([]Point, error) {
 	return append(append(points, fixes...),
 		Point{Kind: Head, Label: "HEAD", SHA: state.Head},
 		Point{Kind: Worktree, Label: "Worktree"}), nil
+}
+
+func readFeature(root, feature string, found *project.Project) (*artifacts.Feature, error) {
+	learnings, err := found.Setting("Learnings")
+	if err != nil {
+		return nil, err
+	}
+	return artifacts.Read(root, feature, learnings)
 }
 
 // named is the point of a commit that a file names in the setting with this label.

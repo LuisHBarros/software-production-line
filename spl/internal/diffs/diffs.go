@@ -28,6 +28,8 @@ const (
 	Deleted  Change = "deleted"
 	Modified Change = "modified"
 	Renamed  Change = "renamed"
+	// Unchanged is only for a file that CompareAt adds.
+	Unchanged Change = "unchanged"
 )
 
 // Hunk is a part of a file with changes, and the lines around them.

@@ -27,7 +27,7 @@ type Point struct {
 
 // File is a file that differs between two points. See diffs.File.
 type File struct {
-	Change           string // added, deleted, modified or renamed
+	Change           string // added, deleted, modified, renamed or, from CompareAt, unchanged
 	Old, New         string // its paths. The one that a point does not have is empty
 	OldMode, NewMode string
 	Binary           bool
@@ -183,14 +183,15 @@ func Compare(ctx context.Context, directory string, from, to Point, ignoreSpace 
 		return nil, err
 	}
 	found, err := diffs.Compare(root, from.asDiffs(), to.asDiffs(), diffs.Options{IgnoreSpace: ignoreSpace})
-	if err != nil {
-		return nil, err
-	}
+	return newFiles(found), err
+}
+
+func newFiles(found []diffs.File) []File {
 	var files []File
 	for _, file := range found {
 		files = append(files, newFile(file))
 	}
-	return files, nil
+	return files
 }
 
 func (p Point) asDiffs() diffs.Point {

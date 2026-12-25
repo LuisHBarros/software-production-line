@@ -22,5 +22,6 @@
 .production-line/features/format-duration/REVIEW.md:4 Merge base: @COMMIT@
 .production-line/features/format-duration/REVIEW.md:5 Reviewed commit: @COMMIT@
 .production-line/features/format-duration/REVIEW.md:23 R-001: parse returns a wrong number for text that is not a duration
+.production-line/features/format-duration/REVIEW.md:25 R-001 Severity: P1
 .production-line/features/format-duration/REVIEW.md:27 R-001 File: src/duration.ts:6
 .production-line/features/format-duration/REVIEW.md:29 R-001 Decision: APPROVED

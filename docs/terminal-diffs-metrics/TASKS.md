@@ -165,7 +165,7 @@ and the quality gates pass.
   - teatest golden files for both views and for a search.
   - A golden test of `spl diff`, and tests of its points and its errors.
 
-- [ ] T10 — Jump from a finding to its line and flag stale findings
+- [x] T10 — Jump from a finding to its line and flag stale findings
 
   Requirements: AC-04
   Depends on: T09

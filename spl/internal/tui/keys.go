@@ -17,6 +17,8 @@ var (
 	stopKey = bind("ctrl+c") // also quits while a person types
 	diffKey = bind("d")
 
+	findingsKey = bind("f")
+
 	pageUpKey    = bind("pgup", "b")
 	pageDownKey  = bind("pgdown", "space")
 	startKey     = bind("home", "g")
@@ -41,7 +43,19 @@ var homeHelp = [][2]string{
 	{"↓ or j", "scroll down, or choose the feature below"},
 	{"enter", "open the chosen feature"},
 	{"d", "show what the feature changes"},
+	{"f", "show what the review found"},
 	{"esc", "close the help, or go back to the features"},
+	{"?", "open or close the help"},
+	{"q or ctrl+c", "quit"},
+}
+
+// findingsHelp is the same for the screen with the findings.
+var findingsHelp = [][2]string{
+	{"↑ or k", "scroll up, or choose the finding or point above"},
+	{"↓ or j", "scroll down, or choose the finding or point below"},
+	{"enter", "open the diff at the line of the finding, or take the chosen point"},
+	{"p", "choose the point to compare the reviewed commit with"},
+	{"esc", "go back"},
 	{"?", "open or close the help"},
 	{"q or ctrl+c", "quit"},
 }
@@ -85,14 +99,16 @@ func (m model) footer(overflows bool) string {
 			return m.diff.search.line(m.width)
 		}
 		hints = append(m.diff.hints(overflows), helpHint, quitHint)
+	case m.reviewing:
+		hints = append(m.findings.hints(overflows, m.width), helpHint, quitHint)
 	default:
 		if m.choosing() {
 			hints = append(hints, hint("↑/↓", "choose"), hint("enter", "open"))
-		} else {
+		} else if m.width >= sideBySide || !m.canGoBack() { // else there is no room
 			hints = scrollHint(overflows)
 		}
 		if m.canCompare() {
-			hints = append(hints, hint("d", "diff"))
+			hints = append(hints, hint("d", "diff"), hint("f", "findings"))
 		}
 		if m.canGoBack() {
 			hints = append(hints, hint("esc", "features"))
@@ -115,6 +131,24 @@ func scrollHint(overflows bool) []key.Binding {
 		return nil
 	}
 	return []key.Binding{hint("↑/↓", "scroll")}
+}
+
+func (f findings) hints(overflows bool, width int) []key.Binding {
+	choose, back := hint("↑/↓", "choose"), hint("esc", "back")
+	switch {
+	case f.picker != nil:
+		return []key.Binding{choose, hint("enter", "take"), back}
+	case !f.ready():
+		return append(scrollHint(overflows), back)
+	}
+	hints := []key.Binding{choose}
+	if f.chosen() != nil {
+		hints = append(hints, hint("enter", "diff"))
+	}
+	if width >= widest {
+		hints = append(hints, hint("p", "point"))
+	}
+	return append(hints, back)
 }
 
 // hints fit in 60 columns with those for the help and to quit. The help has the other keys.

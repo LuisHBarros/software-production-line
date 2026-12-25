@@ -92,6 +92,7 @@ type Finding struct {
 	Source
 	ID       string // R-001
 	Title    string
+	Severity Value // P0 to P3
 	Decision Value
 	File     Value // as the review names it: often path:line, at the reviewed commit
 	LeadsTo  Value
@@ -323,6 +324,7 @@ func (d *document) findings() []Finding {
 	for _, e := range d.entries(findingTitle) {
 		found = append(found, Finding{
 			Source: e.Source, ID: e.id, Title: e.title,
+			Severity: e.value("- Severity:"),
 			Decision: e.value("- Decision:"),
 			File:     e.value("- File:"),
 			LeadsTo:  e.value("- Leads to:"),

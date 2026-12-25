@@ -23,7 +23,7 @@ func (m model) View() tea.View {
 	}
 	lines, chosen := m.body()
 	rows, top := m.rows(), m.offset
-	if m.choosing() || m.comparing && !m.help && m.diff.picker != nil {
+	if m.choosing() || !m.help && m.inList() {
 		// The line below shows that the list goes on, or its end.
 		top = max(chosen+2-rows, 0)
 	}
@@ -33,11 +33,19 @@ func (m model) View() tea.View {
 	return view
 }
 
+// inList says if the screen over the home screen is a list with a chosen line.
+func (m model) inList() bool {
+	if m.comparing {
+		return m.diff.picker != nil
+	}
+	return m.reviewing && (m.findings.picker != nil || m.findings.ready())
+}
+
 // rows is what the footer leaves.
 func (m model) rows() int { return max(m.height-1, 1) }
 
 // body has all lines above the footer, also those that do not fit, and which of them has the chosen
-// feature or point.
+// feature, finding or point.
 func (m model) body() (lines []string, chosen int) {
 	width := max(m.width, narrowest)
 	switch {
@@ -45,10 +53,14 @@ func (m model) body() (lines []string, chosen int) {
 		help := homeHelp
 		if m.comparing {
 			help = diffHelp
+		} else if m.reviewing {
+			help = findingsHelp
 		}
 		return keysPanel(help, inner(width)).draw(width), 0
 	case m.comparing:
 		return m.diff.body(width)
+	case m.reviewing:
+		return m.findings.body(width)
 	case m.err != nil:
 		return errorPanel(m.err, inner(width)).draw(width), 0
 	case m.status == nil:

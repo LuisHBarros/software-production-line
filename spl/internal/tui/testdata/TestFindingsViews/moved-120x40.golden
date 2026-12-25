@@ -1,0 +1,40 @@
+Reviewed commit 0000000 → HEAD 0000000
+2/3 discount.go
+── R-001 stale · unified ───────────────────────────────────────────────────────────────────────────────────────────────
+modified discount.go
+@@ -4,7 +4,8 @@ package bill
+ 4  4   // Rule is a discount.
+ 5  5   type Rule struct {
+ 6  6       Name    string
+ 7    -     Percent int
+    7 +     Percent uint
+    8 +     Reason  string
+ 8  9   }
+ 9 10   
+10 11   // Apply takes the discounts from a total.
+@@ -12,14 +13,14 @@
+12 13       for _, rule := range rules {
+13 14           total -= total * rule.Percent / 100
+14 15       }
+15 16       return total
+16 17   }
+17 18   
+18 19   // Names lists the discounts.
+19 20   func Names(rules []Rule) []string {
+20 21       var names []string
+21 22       for _, rule := range rules {
+22 23  >        names = append(names, rule.Name)
+23 24       }
+24 25       return names
+25 26   }
+
+deleted old.go
+@@ -1 +0,0 @@
+ 1    - package bill
+
+
+
+
+
+
+←/→ file • tab hunk • / search • s view • w spaces • p points • esc back • ? help • q quit

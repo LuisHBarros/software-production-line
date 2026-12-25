@@ -1,0 +1,20 @@
+Reviewed commit 0000000 → HEAD 0000000
+2/3 discount.go
+── R-001 stale · unified ───────────────────────────────────
+14 15       }
+15 16       return total
+16 17   }
+17 18   
+18 19   // Names lists the discounts.
+19 20   func Names(rules []Rule) []string {
+20 21       var names []string
+21 22       for _, rule := range rules {
+22 23  >        names = append(names, rule.Name)
+23 24       }
+24 25       return names
+25 26   }
+
+deleted old.go
+@@ -1 +0,0 @@
+ 1    - package bill
+←/→ file • tab hunk • / search • esc back • ? help • q quit

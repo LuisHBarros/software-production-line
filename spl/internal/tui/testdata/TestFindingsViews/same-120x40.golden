@@ -1,0 +1,40 @@
+Reviewed commit 0000000 → HEAD 0000000
+2/4 bill.go
+── R-002 · unified ─────────────────────────────────────────────────────────────────────────────────────────────────────
+unchanged bill.go
+@@ -1,11 +1,11 @@
+ 1  1   // Package bill calculates what each person pays. All amounts are in cents.
+ 2  2   package bill
+ 3  3   
+ 4  4   // Split divides a total between people. The parts differ by at most one cent.
+ 5  5   func Split(total, people int) []int {
+ 6  6       parts := make([]int, people)
+ 7  7       for i := range parts {
+ 8  8  >        parts[i] = total / people
+ 9  9       }
+10 10       return parts
+11 11   }
+
+modified discount.go
+@@ -4,7 +4,8 @@ package bill
+ 4  4   // Rule is a discount.
+ 5  5   type Rule struct {
+ 6  6       Name    string
+ 7    -     Percent int
+    7 +     Percent uint
+    8 +     Reason  string
+ 8  9   }
+ 9 10   
+10 11   // Apply takes the discounts from a total.
+
+deleted old.go
+@@ -1 +0,0 @@
+ 1    - package bill
+
+
+
+
+
+
+
+←/→ file • tab hunk • / search • s view • w spaces • p points • esc back • ? help • q quit
