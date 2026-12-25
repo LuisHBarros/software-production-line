@@ -146,6 +146,29 @@ func TestFixesStayPointsOnTheBaseBranch(t *testing.T) {
 	}
 }
 
+// The clock of another computer can be wrong, so the dates do not say which commit is older.
+func TestAFixComesAfterTheOnesBelowIt(t *testing.T) {
+	root := testrepo.New(t, "go")
+	first := tagged(t, root, "tips/FIX-001 fix")
+	git(t, root, "switch", "-qc", "task")
+	t.Setenv("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
+	second := tagged(t, root, "tips/FIX-002 fix")
+	os.Unsetenv("GIT_COMMITTER_DATE")
+	git(t, root, "switch", "-q", branch)
+	commit(t, root, "something else")
+	git(t, root, "merge", "-q", "--no-ff", "-m", "merge", "task")
+
+	var found []string
+	for _, point := range points(t, root) {
+		if point.Kind == diffs.Fix {
+			found = append(found, point.SHA)
+		}
+	}
+	if want := []string{first, second}; !slices.Equal(found, want) {
+		t.Errorf("the fixes are %q, want %q", found, want)
+	}
+}
+
 func TestPointsWithoutAReview(t *testing.T) {
 	root := testrepo.New(t, "go")
 	git(t, root, "rm", "-q", review)

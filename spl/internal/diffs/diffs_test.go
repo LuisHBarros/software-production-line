@@ -491,6 +491,23 @@ renamed "moved.txt" "new.txt" 100644 100644
 	expectText(t, "without the spaces in the worktree", compare(t, root, at(before), worktree, ignore), want)
 }
 
+// What a build leaves in a submodule is no change, but a change to a file of it is one.
+func TestLocalChangesInASubmodule(t *testing.T) {
+	root := testrepo.New(t, "go")
+	git(t, root, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", root+"/.git", "sub")
+	head := commit(t, root, "before")
+	main := git(t, root, "rev-parse", "main")
+	write(t, root, "sub/new.txt", "new\n")
+	expectText(t, "a new file", compare(t, root, at(head), worktree, diffs.Options{}), "")
+	write(t, root, "sub/bill.go", "package bill\n")
+	expectText(t, "a changed file", compare(t, root, at(head), worktree, diffs.Options{}), `
+modified "sub" "sub"  
+@@ 1,1 1,1 ""
+1 0 -"Subproject commit `+main+`"
+0 1 +"Subproject commit `+main+`-dirty"
+`)
+}
+
 func TestNoDifference(t *testing.T) {
 	root := testrepo.New(t, "go")
 	head := at(git(t, root, "rev-parse", "HEAD"))
@@ -550,6 +567,8 @@ func TestTheWorktreeHasNewFiles(t *testing.T) {
 	git(t, root, "init", "-q", "other project")
 	write(t, root, "other project/file.txt", "ignored\n")
 	git(t, root, "config", "core.splitIndex", "true")
+	write(t, root, ".git/hooks/post-index-change", "#!/bin/sh\necho changed >>.git/hook-ran\n")
+	chmod(t, root, ".git/hooks/post-index-change", 0o755)
 	before := contents(t, root)
 
 	expectText(t, "the worktree", compare(t, root, at(head), worktree, diffs.Options{}), `
@@ -644,8 +663,11 @@ func TestSettingsOfAPersonChangeNothing(t *testing.T) {
 	write(t, root, "b.txt", numbered(8, nil))
 	write(t, root, "c.txt", "a\nd\nc\nb\nd\nd\nc\n")
 	write(t, root, "d.txt", numbered(8, map[int]string{1: "d\n", 2: "d\n"}))
+	write(t, root, "f.txt", "start\n\nif q\n\tr\nend\n")
+	write(t, root, "g.txt", "the same\n")
 	git(t, root, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", root+"/.git", "sub")
 	before := commit(t, root, "before")
+	write(t, root, "f.txt", "start\n\nif q\n\ts\nend\n\nif q\n\tr\nend\n") // the start of the new block is a guess
 	write(t, root, "a.txt", numbered(30, map[int]string{4: "four \n", 5: "\n", 13: "13\n"}))
 	remove(t, root, "b.txt")
 	write(t, root, "ü.txt", numbered(8, map[int]string{8: "8\n"}))
@@ -655,6 +677,10 @@ func TestSettingsOfAPersonChangeNothing(t *testing.T) {
 	git(t, filepath.Join(root, "sub"), "checkout", "-q", "origin/main~1")
 	after := commit(t, root, "after")
 	write(t, root, "new.txt", "new\n")
+	later := time.Now().Add(time.Hour) // the index says that the file could be another one
+	if err := os.Chtimes(filepath.Join(root, "g.txt"), later, later); err != nil {
+		t.Fatal(err)
+	}
 	commits := text(compare(t, root, at(before), at(after), diffs.Options{}))
 	files := text(compare(t, root, at(before), worktree, diffs.Options{}))
 	for _, part := range []string{`renamed "b.txt" "ü.txt"`, `renamed "d.txt" "e.txt"`, "Subproject commit"} {
@@ -675,6 +701,10 @@ func TestSettingsOfAPersonChangeNothing(t *testing.T) {
 		"diff.orderFile": filepath.Join(filepath.Dir(root), "order"), "diff.relative": "true",
 		"diff.suppressBlankEmpty": "true", "diff.wsErrorHighlight": "all", "diff.colorMoved": "zebra",
 		"diff.wordRegex": ".", "diff.submodule": "log",
+		"diff.indentHeuristic": "false", "diff.autoRefreshIndex": "false", "diff.mine.algorithm": "patience",
+		"core.ignoreStat": "true", "core.bigFileThreshold": "1", "core.abbrev": "4", "core.safecrlf": "true",
+		"core.checkStat": "minimal", "core.untrackedCache": "true", "core.whitespace": "cr-at-eol",
+		"index.version": "4", "index.skipHash": "true", "index.sparse": "true", "feature.manyFiles": "true",
 	} {
 		git(t, root, "config", "--global", key, value)
 	}
