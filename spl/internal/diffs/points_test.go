@@ -180,6 +180,22 @@ func TestPointsWithoutAReview(t *testing.T) {
 	})
 }
 
+// What is beside PROJECT.md is not a review of nothing.
+func TestPointsWithoutAFeature(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, root, "REVIEW.md", "- Reviewed commit: "+noCommit+"\n")
+	head := tagged(t, root, "tips/FIX-001 fix")
+	found, err := diffs.Points(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectPoints(t, found, []diffs.Point{
+		{Kind: diffs.MergeBase, Label: "Merge base", SHA: git(t, root, "rev-parse", "main")},
+		{Kind: diffs.Head, Label: "HEAD", SHA: head},
+		worktree,
+	})
+}
+
 // A short SHA of a commit is enough, and the point has the full one.
 func TestAPointHasTheFullSHA(t *testing.T) {
 	root := testrepo.New(t, "go")
