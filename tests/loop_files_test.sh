@@ -238,4 +238,21 @@ test_lists_every_link_on_the_way() {
     fail "every link in the project, and the file at the end"
 }
 
+test_ralph_has_only_the_arguments_and_the_flow() {
+  local functions
+  need start.sh recovery.sh
+  functions=$(sed -nE 's/^[[:space:]]*(function )?([a-z_]+) ?\(\).*/\2/p' "$root/scripts/ralph.sh" |
+    sort | paste -sd' ')
+  [[ $functions == "main read_arguments run_task usage" ]] || fail "four functions, not: $functions"
+}
+
+test_reads_the_test_paths() {
+  with start.sh 'read_test_paths "tests/, *_test.go ,my data/"
+    printf "<%s>" "${tests[@]}"
+    read_test_paths none
+    echo " ${#tests[@]}"'
+  expect_code 0
+  [[ $out == "<tests/><*_test.go><my data/> 0" ]] || fail "three paths, then none"
+}
+
 run_tests
