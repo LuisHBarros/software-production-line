@@ -498,6 +498,51 @@ test_check_behind_a_link_in_path_is_a_gate() { protects_what_runs Check "found l
 test_report_found_in_path_is_a_gate() { protects_what_runs "Test report" "found file"; }
 test_check_found_in_path_is_a_gate() { protects_what_runs Check "found file"; }
 
+# Adding a command earlier in PATH leaves every file of the original command untouched.
+shadows_command() { # <Check / Test report>
+  local script=check.sh change
+  project
+  mkdir bin real
+  [[ $1 == Check ]] || script=test-report.sh
+  ln -s "../$home/$script" real/run-gate
+  export PATH=$PWD/bin:$PWD/real:$PATH
+  set_to "$1: run-gate"
+  save
+  cat >"$STUB/substitute" <<'SH'
+#!/usr/bin/env bash
+touch "$STUB/ran"
+if [[ -n ${PL_TEST_REPORT:-} ]]; then
+  printf 'passed\talways passes\nfailed\tfake\ncomplete\n' >"$PL_TEST_REPORT"
+fi
+SH
+  change='cp "$STUB/substitute" bin/run-gate; chmod +x bin/run-gate; git add bin/run-gate'
+  if [[ $1 == Check ]]; then
+    on build "tick; $change; commit build"
+  else
+    on test "write_test; $change; commit test"
+  fi
+  ralph "$feature"
+  [[ ! -e $STUB/ran ]] || fail "the substitute never ran"
+  if [[ $1 == Check ]]; then
+    expect_failed "T01 3-build" "changed protected files: bin/run-gate"
+    expect_sessions "T01 test,T01 build"
+  else
+    expect_failed "T01 2-test" "changed protected files: bin/run-gate"
+    expect_sessions "T01 test"
+  fi
+}
+
+test_no_session_can_shadow_the_check() { shadows_command Check; }
+test_no_session_can_shadow_the_report() { shadows_command "Test report"; }
+
+test_an_unchanged_external_command_still_runs() {
+  project
+  set_to "Check: bash $home/check.sh" "Test report: bash $home/test-report.sh"
+  save
+  ralph "$feature"
+  expect_done
+}
+
 # May change still counts for a file that is found that way.
 test_may_change_allows_a_command_found_in_path() {
   project

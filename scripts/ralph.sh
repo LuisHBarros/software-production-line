@@ -34,6 +34,7 @@ scratch=    # a directory for reports, while they are needed as files
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 project_override=${PRODUCTION_LINE_DIR:-}
+declare -A protected_commands=()
 
 main() {
   local id
@@ -220,6 +221,7 @@ warn_about() { # <commit> <task>
 
 # False if the checks fail. Checks that take too long say nothing, so they are an error.
 checks_pass() {
+  require_same_command Check
   limited "$check_timeout" "$here/check.sh" </dev/null
   ! took_too_long || fail "the checks took longer than $check_timeout"
   list_changes
@@ -230,6 +232,7 @@ checks_pass() {
 # Puts the result of each test in report. In a variable, because a session could change a file.
 make_report() {
   local reason
+  require_same_command "Test report"
   scratch=$(mktemp -d)
   # The inner shell redirects, because a signal in limited prints the last line of the loop.
   # shellcheck disable=SC2016 # code for the inner shell
@@ -904,7 +907,7 @@ require_committed() { # <file>
 
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
-  local base ref setting words word path
+  local base ref setting selection path
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -921,17 +924,11 @@ read_settings() {
   # What these commands run is always a gate, for example ./check.sh or bash check.sh. The
   # command itself is also the one that PATH finds, as project_command looks it up.
   for setting in Check "Test report"; do
-    read -ra words <<<"$(setting "$setting")"
-    ((${#words[@]})) || continue
-    ! path=$(type -P -- "${words[0]}") || words+=("$path")
-    for word in "${words[@]}"; do
-      [[ -f $word ]] || continue
-      list_way "$word"
-      ((${#files[@]})) || continue # outside the project
-      for path in "${files[@]}"; do
-        require_committed "$path"
-        gates+=(":(literal)$path")
-      done
+    command_files "$setting" startup
+    protected_commands[$setting]=$selection
+    for path in "${files[@]}"; do
+      require_committed "$path"
+      gates+=(":(literal)$path")
     done
   done
   # So are hooks that are in the project. git_settings compares the others.
@@ -947,6 +944,34 @@ read_settings() {
   # timeout takes 0 for no limit.
   [[ $stage_timeout =~ ^[1-9][0-9]*[smhd]?$ && $check_timeout =~ ^[1-9][0-9]*[smhd]?$ ]] ||
     fail "Stage timeout and Check timeout must be like 60m"
+}
+
+# Resolve again in the checkout that will run the command. A new executable
+# earlier on PATH can take over without a change to any of the original gates.
+command_files() { # <setting> [startup], sets files and selection
+  local words word path paths=()
+  read -ra words <<<"$(setting "$1")"
+  path=$(command_path "${words[0]:-}") || path=
+  for word in "$path" "${words[@]:1}"; do
+    [[ -f $word ]] || continue
+    list_way "$word"
+    paths+=("${files[@]}")
+  done
+  # Quote each path separately so embedded whitespace cannot merge entries.
+  printf -v selection '%q ' "$path" "${paths[@]}"
+  # Keep the literal first word gated too, even when PATH selects a different file.
+  if [[ ${2:-} == startup && -f ${words[0]:-} && ${words[0]} != "$path" ]]; then
+    list_way "${words[0]}"
+    paths+=("${files[@]}")
+  fi
+  files=("${paths[@]}")
+}
+
+require_same_command() { # <setting>
+  local selection
+  command_files "$1"
+  [[ $selection == "${protected_commands[$1]}" ]] ||
+    fail "changed protected files: $(joined "${files[@]:-$1}")"
 }
 
 # Puts in files the paths of the project that a path to a file leads through: every link on the

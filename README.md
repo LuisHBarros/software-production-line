@@ -262,7 +262,8 @@ What `Check` and `Test report` run is a gate too: every file of the project that
 command leads to, also through links, and the command itself if `PATH` finds it in the project.
 Such a file must be committed, or the loop does not start. A tool in a directory that Git ignores,
 for example in a local environment on `PATH`, stops it: call a committed script instead, or use a
-tool from outside the project.
+tool from outside the project. The loop checks the selection again before each run.
+Adding an executable earlier on `PATH` cannot silently replace a protected command.
 
 `PROJECT.md` is searched in `$PRODUCTION_LINE_DIR`, `.production-line/` and `docs/`, in this
 order. `$PRODUCTION_LINE_AGENT` changes the default agent.

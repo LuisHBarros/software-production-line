@@ -40,6 +40,9 @@ optional_setting() {
   printf '%s\n' "${value:-$2}"
 }
 
+# Use the same fresh lookup in the loop and the command wrappers.
+command_path() { hash -r; type -P -- "$1"; }
+
 # project_command <setting>: the words of the command in it, one per line. It is an error if the
 # command cannot run. These messages start with the name of the script that asks.
 project_command() {
@@ -52,7 +55,7 @@ project_command() {
     return 1
   }
   read -ra command <<<"$value"
-  path=$(type -P -- "${command[0]}") || {
+  path=$(command_path "${command[0]}") || {
     echo "$name: ${command[0]} was not found or is not executable" >&2
     return 1
   }
