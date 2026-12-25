@@ -160,14 +160,14 @@ wrappers and loop share the same fresh command lookup.
 ## L-004 — Distinguish a failed test from a failure to run it
 
 - Category: Test execution
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 2
 - Severity: High
 - Prevention: test
 - Mechanism: `tests/stacks_test.sh` with the fixture reporters and `scripts/red.sh`
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
-- Enforcement commit: none
+- Enforcement commit: 3bc7814b5e39757e26ea3a9970e63fd023c97085
 
 ### Evidence
 
@@ -185,29 +185,24 @@ earlier error before another cleanup fails.
 
 ### Action
 
-Use a marker written only by the test body. For direct and subtest setup failures,
-make cleanup skip and then fail, in that order. Require an absent marker, a final
-`error` for that ID and rejection before build. Run each case as the only candidate
-for red so another error cannot mask it. Pair with a body failure and a teardown
-failure after a marked body, each of which must still qualify. Apply the same check
-to a runner timeout, which AC-02 excludes even when the body started.
+The Python fixture preserves a setup error when a cleanup skips. The TypeScript
+fixture classifies a runner timeout as an error. Isolated tests use body markers
+and check the result and verdict for each failure.
 
 ### Verification
 
-- The first verification saw missing commands classified correctly after FIX-005.
-  The Bash gate already checks exits 126 and 127 against a false assertion.
-  A setup `subTest` with no body marker still qualified before and after FIX-007.
-- The second verification saw the setup error survive ordinary cleanup but turn
-  into an accepted `failed` after skip then failure. It also saw a TypeScript
-  `testTimeoutFailure` qualify on all three revisions. Check the individual row
-  and verdict for each sequence.
+- On `beca248`, direct and subtest setup failures followed by a skipped and a
+  failing cleanup both reached stage 3. So did a timed-out test. The body and
+  teardown failure controls qualified individually.
+- Ran the full gate after the change. All 619 tests passed. Each error now stops
+  before build. Only the timeout among those errors had a body marker.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
-- Remaining limitations: A reporter cannot recover an exit status that a test
-  catches and translates before returning it.
+- Remaining limitations: The reporter depends on the runner exposing the failure
+  type. A test may hide a missing command by translating its exit status.
 
 ## L-005 — Match report rows to the tests that ran under each suite
 
