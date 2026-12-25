@@ -3,12 +3,15 @@
 The observations below come from the reviews and stage 7 reports. For
 `red-verification-contract`, the first report is in `167277a` and verifies `27f86e0`.
 The second verifies `b13bfe5`. Its four additional cases have no review IDs yet.
-They inform the proposals below and the note on rule 4 without adding occurrences.
+They inform the learnings below and the note on rule 4 without adding occurrences.
 Both reviewed commits (`fdc2b6a` and `e2b6f62`) have commit date 2026-12-24.
 
 Stage 8 inspected the history, scripts and tests. It did not replay the scenarios or
 run the full gate. Stage 9 verification below records the checks run for each
-enforcement commit. The counts cover observations since enforcement.
+enforcement commit. The effectiveness counts cover observations since enforcement.
+The full gate ran through the stage 9 check script with a temporary Go cache
+and a Git wrapper that checks both identities for fixture commits. The loop
+used stubs. Only the automated link check scanned the guide.
 
 ## L-001 — Replay a rejection with the inputs that governed the attempt
 
@@ -254,14 +257,14 @@ sharing a helper. Body markers distinguish beforeEach from afterEach failures.
 ## L-006 — Keep file and test name boundaries distinct across revisions
 
 - Category: Test identity
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 1
 - Severity: High
 - Prevention: test
 - Mechanism: TypeScript replacement cases in `tests/stacks_test.sh` with `scripts/red.sh`
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
-- Enforcement commit: none
+- Enforcement commit: a4884a64a38858cc4cf761743888eec1d57b7cd2
 
 ### Evidence
 
@@ -277,28 +280,27 @@ Two different tests can trade places between reports with no duplicate in either
 
 ### Action
 
-Extend the replacement case across legal filenames. Exercise each pair together
-and across two revisions, moving a boundary between the filename and the test name.
-Require two distinct rows together. Replace a passing test with the other pass
-beside a separate failure and require both the missing ID and the new pass in the
-rejection. Keeping the original pass alongside the failure must still allow red.
+The TypeScript fixture keeps existing top-level IDs. When a nested ID could
+look like a top-level ID, or the filename contains `::`, the JSON list includes
+the running file. The tests cover coexistence, replacement and an unchanged pass
+beside a new failure.
 
 ### Verification
 
-- The first verification distinguished `a b` / `c` from `a` / `b c` and a top-level
-  `a b c` by checking both coexistence and replacement. FIX-008 merged their IDs.
-  The single-file tests now cover both cases.
-- In the second verification's case 3, the top-level name `second.test.ts::["a","b"]`
-  in `test/more.test.ts` collided with `a` / `b` in `test/more.test.ts second.test.ts`.
-  Replacement was rejected before FIX-014 and accepted afterwards. Coexistence
-  alone only demonstrated a duplicate.
+- Ran the three cases on `8f2eff4`. The two passes together produced a duplicate
+  ID. Replacing one with the other allowed stage 3. The unchanged control passed.
+- All three cases passed after the change. Both reports contain distinct identities
+  for the replacement and the original across revisions. The loop names the
+  removed test and the new pass and stops before build. The full gate passed
+  all 626 tests.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
-- Remaining limitations: The contract also preserves existing top-level IDs.
-  The check does not choose a new encoding.
+- Remaining limitations: The legacy top-level format still joins file and name
+  with a space. These tests cover collisions between top-level and nested tests,
+  not collisions between two legacy top-level IDs.
 
 ## Without a learning
 
