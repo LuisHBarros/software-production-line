@@ -273,6 +273,42 @@ test_checks_where_shared_variables_are_declared() {
   expect_out "ending is declared in process.sh, but end.sh below it reads it"
 }
 
+# A chain of two files of its own, to check one form of a declaration or a read.
+small_chain() { # <copy> <line of the upper file> <text of the lower file>
+  mkdir -p "$1/scripts/loop"
+  printf '%s\n' '#!/usr/bin/env bash' "$2" '. "loop/a.sh"' >"$1/scripts/ralph.sh"
+  printf '%s\n' "$3" >"$1/scripts/loop/a.sh"
+}
+
+test_checks_the_other_forms_of_shared_variables() {
+  local check=$root/.production-line/check-loop-variables.sh i
+  # A declaration and the code that reads v below it.
+  local reported=(
+    'v=' 'f() { [[ v -gt 0 ]]; }'
+    'v=' 'f() { local s=x; echo "${s:v}"; }'
+    'v=' 'f() { local s=x; echo "${s:0:v}"; }'
+    'v=' 'f() { let v+1; }'
+    'w= v=' 'f() { echo "$v"; }'
+    'declare -a v' 'f() { echo "${v[@]}"; }'
+  )
+  local accepted=(
+    'v=' 'f() { declare v=1; echo "$v"; }'
+    'v=' $'f() {\n  local w=1 \\\n    v=2\n  echo "$v$w"\n}'
+    'v=' 'f() { local s=; echo "${s:-v}${s:=v}"; }'
+  )
+  for ((i = 0; i < ${#reported[@]}; i += 2)); do
+    small_chain "$T/reported$i" "${reported[i]}" "${reported[i + 1]}"
+    run "$check" "$T/reported$i"
+    expect_code 1
+    expect_out "v is declared in ralph.sh, but a.sh below it reads it"
+  done
+  for ((i = 0; i < ${#accepted[@]}; i += 2)); do
+    small_chain "$T/accepted$i" "${accepted[i]}" "${accepted[i + 1]}"
+    run "$check" "$T/accepted$i"
+    expect_code 0
+  done
+}
+
 test_reads_the_test_paths() {
   with start.sh 'read_test_paths "tests/, *_test.go ,my data/"
     printf "<%s>" "${tests[@]}"
