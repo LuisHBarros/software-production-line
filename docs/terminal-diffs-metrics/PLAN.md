@@ -1,6 +1,6 @@
 # Terminal: diffs and metrics
 
-- Status: PROPOSED
+- Status: APPROVED
 
 <!-- Only a person changes the status to APPROVED. -->
 

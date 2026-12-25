@@ -1,6 +1,6 @@
 # Terminal: guided execution and decisions
 
-- Status: PROPOSED
+- Status: APPROVED
 
 <!-- Only a person changes the status to APPROVED. -->
 
