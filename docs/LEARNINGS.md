@@ -1,0 +1,309 @@
+# Engineering Learnings
+
+The observations below come from the reviews and stage 7 reports. For
+`red-verification-contract`, the first report is in `167277a` and verifies `27f86e0`.
+The second verifies `b13bfe5`. Its four additional cases have no review IDs yet.
+They inform the learnings below and the note on rule 4 without adding occurrences.
+Both reviewed commits (`fdc2b6a` and `e2b6f62`) have commit date 2026-12-24.
+
+Stage 8 inspected the history, scripts and tests. It did not replay the scenarios or
+run the full gate. Stage 9 verification below records the checks run for each
+enforcement commit. The effectiveness counts cover observations since enforcement.
+The full gate ran through the stage 9 check script with a temporary Go cache
+and a Git wrapper that checks both identities for fixture commits. The loop
+used stubs. Only the automated link check scanned the guide.
+
+## L-001 — Replay a rejection with the inputs that governed the attempt
+
+- Category: Session recovery
+- Status: ENFORCED
+- Occurrences: 4
+- Severity: High
+- Prevention: test
+- Mechanism: `tests/loop_red_test.sh` with the stub adapter
+- First observed: 2026-12-24
+- Last observed: 2026-12-24
+- Enforcement commit: 0ba0001164b97a5f9b2ecd4ad1e72e005b9e5111
+
+### Evidence
+
+- project-agnostic/R-001
+- red-verification-contract/R-002
+- red-verification-contract/R-003
+- red-verification-contract/R-011
+
+### Root cause
+
+Recovery reconstructed a past decision from information that could change between runs.
+In `project-agnostic` the loop had no record of the refused session and trusted trailers
+and current Git state. The state file fixed those cases. For red, the first resume after
+a kill could judge an untagged commit that trailer-based recovery later omitted. A later
+exemption could also erase a rejected FIX while its commits remained.
+
+FIX-001 checked trailers but used today's test paths to decide which commits to omit.
+Its repeated resumes and personal note left those paths unchanged. FIX-002 and FIX-010
+read past values through today's project filename. The move test used an empty destination,
+so it could catch a missing file but never a readable, previously inactive one.
+
+### Action
+
+The loop records the active project file, uses the historical selection for test
+paths and reports, and checks whether the attempt survives before reading its
+settings. Six stub cases move the settings after a killed test, a source-only
+test commit or a rejected FIX, with and without a full revert.
+
+### Verification
+
+- Ran all six cases on `d466bff`. Two sessions advanced, the source-only rejection
+  changed reason, and all three full reverts failed to restart.
+- Ran the full gate after the change. All 607 tests passed. The three refusals
+  kept the same final line and session log. All three reverted attempts restarted.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: Without recorded state, recovery relies on trailers and
+  project discovery. A live attempt still stops if the current project file is
+  absent from the historical tree.
+
+## L-002 — Check what survives the whole checkout and cleanup sequence
+
+- Category: Working tree preservation
+- Status: ENFORCED
+- Occurrences: 3
+- Severity: High
+- Prevention: test
+- Mechanism: `tests/loop_red_test.sh` in disposable Git projects
+- First observed: 2026-12-24
+- Last observed: 2026-12-24
+- Enforcement commit: aee0bf2b13264af75f231d68edb7abf2bb5bf9a5
+
+### Evidence
+
+- red-verification-contract/R-004
+- red-verification-contract/R-012
+- red-verification-contract/R-013
+
+### Root cause
+
+Cleanup inferred the session tip and file ownership from the checkout it happened to
+be in. A blocked return left a detached test commit in the session record. FIX-003 saved
+the real tip, but its new stash could unblock a destructive switch or take a replacement
+file itself. The tests used a stray file away from the tracked edit and an ordinary
+blocker. FIX-009 checked changes of file type. A regular file can become untracked
+without changing type, and the destination can track a path the source ignores.
+
+### Action
+
+Four cases capture private bytes and index entries during a historical report,
+on both a FIX test commit and the tests-only commit. They check a staged rename
+with a replacement, an ignored collision with a tracked edit, stash contents,
+the saved branch and tip, and the original rejection after manual recovery.
+
+### Verification
+
+- Replayed the two FIX cases against the scripts at `27f86e0`. Both detected a
+  byte mismatch after cleanup. The rename also produced an unsafe stash.
+- All four cases passed with the current scripts. The full gate passed 611 tests,
+  including the existing safe tracked-only stash control.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: A blocked return can still require moving a file and
+  switching back manually.
+
+## L-003 — Compare the command selected at execution with the protected command
+
+- Category: Gate integrity
+- Status: ENFORCED
+- Occurrences: 1
+- Severity: High
+- Prevention: script
+- Mechanism: `command_files` and `require_same_command` in `scripts/ralph.sh`, `command_path` in `scripts/lib.sh`
+- First observed: 2026-12-24
+- Last observed: 2026-12-24
+- Enforcement commit: bb4c8351daa6a5a0e55218e6be154e0a1ae8b9d2
+
+### Evidence
+
+- red-verification-contract/R-005
+
+### Root cause
+
+The gate list described paths at startup. The wrappers looked up the command again
+when they ran it. FIX-004 followed ordinary relative links, but filtered out paths
+starting with `../` and stripped final newlines from link targets. Its tests edited
+targets behind ordinary links. FIX-012 expanded startup resolution. Its tests still
+edited an existing target, leaving command selection unchanged.
+
+### Action
+
+The loop records the executable and in-project paths at startup. It repeats the
+lookup before each check and report and stops on a different selection. The
+wrappers and loop share the same fresh command lookup.
+
+### Verification
+
+- Ran both substitutions on `1e034d0`. Each replacement wrote its marker and the
+  loop finished. The unchanged external command also finished.
+- Ran the full gate after the change. All 614 tests passed. Neither replacement
+  ran, and both the external command and a permitted edit to the selected target
+  still worked.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: The comparison cannot detect changes between lookup and
+  execution or control code loaded by the selected program.
+
+## L-004 — Distinguish a failed test from a failure to run it
+
+- Category: Test execution
+- Status: ENFORCED
+- Occurrences: 2
+- Severity: High
+- Prevention: test
+- Mechanism: `tests/stacks_test.sh` with the fixture reporters and `scripts/red.sh`
+- First observed: 2026-12-24
+- Last observed: 2026-12-24
+- Enforcement commit: 3bc7814b5e39757e26ea3a9970e63fd023c97085
+
+### Evidence
+
+- red-verification-contract/R-007
+- red-verification-contract/R-008
+
+### Root cause
+
+The reporters treated a nonzero exit or a runner's start event as proof of an
+executed test failure. Report validation accepts both `failed` and `error` and
+cannot recover the phase from the row. FIX-007 covered direct setup exceptions
+through `addError` and `addFailure`. A failed setup subtest used `addSubTest`
+instead. FIX-016 covered that callback, but a cleanup skip can overwrite an
+earlier error before another cleanup fails.
+
+### Action
+
+The Python fixture preserves a setup error when a cleanup skips. The TypeScript
+fixture classifies a runner timeout as an error. Isolated tests use body markers
+and check the result and verdict for each failure.
+
+### Verification
+
+- On `beca248`, direct and subtest setup failures followed by a skipped and a
+  failing cleanup both reached stage 3. So did a timed-out test. The body and
+  teardown failure controls qualified individually.
+- Ran the full gate after the change. All 619 tests passed. Each error now stops
+  before build. Only the timeout among those errors had a body marker.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: The reporter depends on the runner exposing the failure
+  type. A test may hide a missing command by translating its exit status.
+
+## L-005 — Match report rows to the tests that ran under each suite
+
+- Category: Test discovery and reporting
+- Status: ENFORCED
+- Occurrences: 2
+- Severity: High
+- Prevention: test
+- Mechanism: TypeScript fixture cases in `tests/stacks_test.sh`
+- First observed: 2026-12-24
+- Last observed: 2026-12-24
+- Enforcement commit: 37dad97779faecbe1265eddf5e6c7fa7405a6041
+
+### Evidence
+
+- red-verification-contract/R-009
+- red-verification-contract/R-015
+
+### Root cause
+
+The reporter first substituted a suite result for all its children. FIX-008 tracked
+nesting by declaring file, assuming a child and parent shared that file. It also
+treated cancellation by the parent as the only way a child could fail before its
+body. The suite tests used local declarations and a `before` hook. A valid report
+with a missing child can pass the format check and both runs can omit the same row.
+
+### Action
+
+The fixture distinguishes file events using nesting and source metadata. The
+tests compare both complete reports with the expected leaves for two files
+sharing a helper. Body markers distinguish beforeEach from afterEach failures.
+
+### Verification
+
+- On `c62ecc1`, the two file-named passes disappeared and stage 3 ran. A lone
+  failing child lost its row and a file-named top-level test disappeared. The
+  helper hook control already passed.
+- The full gate passed 623 tests after the change. Both passes now stop the
+  build, the isolated failure qualifies, and an empty file contributes no row.
+  The skipped-suite controls passed.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: Verified on Node v26.15.1. File event metadata can
+  vary between runner versions.
+
+## L-006 — Keep file and test name boundaries distinct across revisions
+
+- Category: Test identity
+- Status: ENFORCED
+- Occurrences: 1
+- Severity: High
+- Prevention: test
+- Mechanism: TypeScript replacement cases in `tests/stacks_test.sh` with `scripts/red.sh`
+- First observed: 2026-12-24
+- Last observed: 2026-12-24
+- Enforcement commit: a4884a64a38858cc4cf761743888eec1d57b7cd2
+
+### Evidence
+
+- red-verification-contract/R-014
+
+### Root cause
+
+FIX-008 joined names with spaces. Its same-name cases varied the words in the
+ancestry but never moved a separator between components. FIX-014 encoded nested
+names as a list but still concatenated the file with the rest of the ID. Tests
+kept the file fixed. Duplicate detection only sees IDs present in one report.
+Two different tests can trade places between reports with no duplicate in either.
+
+### Action
+
+The TypeScript fixture keeps existing top-level IDs. When a nested ID could
+look like a top-level ID, or the filename contains `::`, the JSON list includes
+the running file. The tests cover coexistence, replacement and an unchanged pass
+beside a new failure.
+
+### Verification
+
+- Ran the three cases on `8f2eff4`. The two passes together produced a duplicate
+  ID. Replacing one with the other allowed stage 3. The unchanged control passed.
+- All three cases passed after the change. Both reports contain distinct identities
+  for the replacement and the original across revisions. The loop names the
+  removed test and the new pass and stops before build. The full gate passed
+  all 626 tests.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: The legacy top-level format still joins file and name
+  with a space. These tests cover collisions between top-level and nested tests,
+  not collisions between two legacy top-level IDs.
+
+## Without a learning
+
+- red-verification-contract/R-001: Amendment A and FIX-017 already test an unrelated source failure against a changed test that fails in isolation. Stage 7 case 4 needs a separate decision on whether rule 4 rejects an error on another ID in the tests-only report.
+- red-verification-contract/R-006: Amendment B already gates the shared result writer and FIX-013 checks an unauthorized edit. Test files can still write rows in the same shell, an explicit limit of the amendment.
+- red-verification-contract/R-010: FIX-006 already checks exact and trimmed exception IDs with leading, trailing and inline spaces. Stage 7 found no remaining gap in that syntax.

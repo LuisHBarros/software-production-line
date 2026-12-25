@@ -188,6 +188,76 @@ unchecked_artifacts() {
   uses skills/project-discovery/SKILL.md ../../templates/check.sh
 }
 
+# Everything that says which settings a project needs has the report, as a required one.
+missing_test_report() {
+  grep -q '^- Test report: <' "$root/templates/PROJECT.md" ||
+    echo "templates/PROJECT.md: does not have the setting"
+  grep -qF '| `Test report` | ' "$root/skills/project-discovery/SKILL.md" ||
+    echo "skills/project-discovery/SKILL.md: does not explain the setting"
+  grep -qF '| `Test report` | yes | ' "$root/README.md" ||
+    echo "README.md: does not say that the setting is required"
+}
+
+# says <file> <section> <text>…: a paragraph, list item or table row has all the texts, in any
+# case. The section is the start of its heading, or empty for the whole file.
+says() {
+  local file=$1 section=$2 text found
+  found=$(section=$section awk '
+    /^## / { inside = index($0, "## " ENVIRON["section"]) == 1 }
+    ENVIRON["section"] != "" && !inside { next }
+    /^$/ || /^ *([-|#]|[0-9]+\.)/ { print "" }
+    { sub(/^ +/, ""); printf "%s ", $0 }' "$root/$file")
+  for text in "${@:3}"; do found=$(grep -iF -- "$text" <<<"$found" || true); done
+  [[ -n $found ]] || echo "$file: nothing${section:+ under $section} says: ${*:3}"
+}
+
+# The sessions that write tests make the report themselves, while they can still correct them.
+sessions_without_report() {
+  local skill=skills/test-driven-development/SKILL.md
+  uses prompts/2-test.md ../scripts/test-report.sh
+  uses prompts/6-fix-execution.md ../scripts/test-report.sh
+  awk '
+    /^## / { red = $0 == "## Red" }
+    red && /`Test report`/ && !commit { found = 1 }
+    red && /Commit the tests/ { commit = 1 }
+    END { exit !(found && commit) }' "$root/$skill" ||
+    echo "$skill: Red does not use before the commit: \`Test report\`"
+}
+
+sessions_that_accept_a_passing_test() {
+  says prompts/2-test.md "Stop if" '`Red exceptions`'
+  says prompts/6-fix-execution.md "Stop if" '`Red exceptions`'
+  says skills/test-driven-development/SKILL.md Red '`Red exceptions`' stop
+}
+
+unexplained_report_script() {
+  local skill=skills/project-discovery/SKILL.md
+  uses "$skill" ../../templates/test-report.sh
+  uses "$skill" ../../scripts/test-report.sh
+  says "$skill" "5. What would stop the loop" 'test report'
+}
+
+unexplained_format() {
+  local word
+  for word in '$PL_TEST_REPORT' '`passed`' '`failed`' '`error`' '`skipped`' '`complete`' \
+    templates/test-report.sh scripts/test-report.sh; do
+    says README.md "" "$word"
+  done
+}
+
+unexplained_verdict() {
+  says README.md "The loop" 'new test' '`Red exceptions`'
+  says README.md "The loop" 'production-line-red/'
+}
+
+# What a person has to know to go on after a red that was rejected.
+unexplained_rejection() {
+  says README.md "The loop" 'commit on top' 'rejected red' '`T`' '`FIX`'
+  says README.md "" 'rejected red' 'report script' 'starts again'
+  says README.md "" '`Red exceptions`' backticks
+  says README.md "" 'state file' trailer
+}
+
 # The words that belong to one project, language, tool, database, branch or agent.
 project_words() {
   local tools='go-museion|go (test|build|vet|run|mod)|gofmt|golangci|golang|python3?|pytest|unittest'
@@ -231,12 +301,28 @@ incomplete_examples() {
   missing_fields "$templates/LEARNINGS.md" "$examples/engineering-learning.md"
 }
 
+# The stages that write tasks say who approves the exceptions, in a paragraph or list item that
+# names the field.
+exceptions_without_approval() {
+  local file items
+  for file in prompts/1-plan.md prompts/5-fix-planning.md; do
+    items=$(awk '/^$/ || /^ *([-|#]|[0-9]+\.)/ { print "" } { printf "%s ", $0 }' "$root/$file" |
+      grep -F '`Red exceptions`' || true)
+    [[ $items == *"the person"* || $items == *"The person"* ]] ||
+      echo "$file: does not say that the person approves: Red exceptions"
+  done
+}
+
 wrong_formats() {
   has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
   has templates/PLAN.md '- Status: PROPOSED'
   has prompts/1-plan.md '`- Status: PROPOSED`'
   [[ $(grep -c '^  May change: <paths, or none>$' "$root/templates/TASKS.md") == 2 ]] ||
     echo "templates/TASKS.md: not every task has: May change"
+  [[ $(grep -c '^  Red exceptions: <.*>$' "$root/templates/TASKS.md") == 2 ]] ||
+    echo "templates/TASKS.md: not every task has: Red exceptions"
+  has examples/task.md '  Red exceptions:'
+  has examples/fix-task.md '  Red exceptions:'
   has prompts/1-plan.md '`May change`'
   has prompts/5-fix-planning.md '`May change`'
   has templates/TASKS.md 'none — <reason>'
@@ -291,6 +377,16 @@ test_discovery_fills_in_the_template() {
     grep -qF "\`$key\`" "$skill" || fail "it explains the setting $key"
   done <<<"$found"
 }
+test_the_test_report_is_a_required_setting() { none missing_test_report; }
+test_sessions_make_the_report_before_they_commit() { none sessions_without_report; }
+test_sessions_stop_at_a_new_test_that_passes() { none sessions_that_accept_a_passing_test; }
+test_discovery_explains_the_report_script() { none unexplained_report_script; }
+test_the_readme_explains_the_format_of_the_report() { none unexplained_format; }
+test_the_readme_explains_the_verdict() { none unexplained_verdict; }
+test_the_readme_explains_a_rejected_red() { none unexplained_rejection; }
+test_the_readme_explains_the_migration_to_the_report() {
+  none says README.md Migration '`Test report`'
+}
 test_architecture_review_has_eight_kinds_with_evidence() { none incomplete_kinds; }
 # The project for architecture-review has design problems, but no defects.
 test_architecture_fixture_passes_its_checks() {
@@ -299,6 +395,12 @@ test_architecture_fixture_passes_its_checks() {
   git init -q
   go build -o "$T/library" ./cmd/library
   .production-line/check.sh
+  run "$root/scripts/artifacts.sh"
+  expect_code 0
+  "$root/scripts/test-report.sh" >"$T/report"
+  grep -q $'^passed\texample.com/library/internal/loan ' "$T/report" ||
+    fail "a test of loan in the report"
+  if grep -vE $'^(passed\t.*|complete)$' "$T/report"; then fail "every test passes"; fi
 }
 test_stages_check_the_artifacts_they_write() { none unchecked_artifacts; }
 test_the_core_names_no_project_or_tool() { none project_words; }
@@ -326,6 +428,7 @@ test_the_plugin_has_a_manifest() {
 }
 test_nothing_gives_an_approval() { none approvals; }
 test_formats_match_the_templates() { none wrong_formats; }
+test_the_person_approves_the_red_exceptions() { none exceptions_without_approval; }
 test_the_rules_have_no_literal_parent_path() {
   if grep -nF '../' "$root/production-line.md"; then fail "no ../ in production-line.md"; fi
 }

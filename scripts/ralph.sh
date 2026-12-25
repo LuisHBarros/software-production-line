@@ -20,12 +20,21 @@ finished=() # "T01: <commit> <commit>"
 child=      # the command that has a time limit
 marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
 lock=       # the file descriptor of the lock
-detached=   # set while the loop is on the test commit of a fix
+detached=   # set while the loop looks at an older commit
+left=       # the last commit of the branch, while it is set
 session=()  # what is known about a session that is not accepted yet, like "task=T01"
 state=      # the file with the same, for the next run
 ending=     # set at the end of the loop
+report=     # the last test report
+passing=    # the last commit that had a report without failures
+passing_report=
+tests_alone= # a commit without a branch, with only the changes of the tests of a task
+judged=     # the task of an earlier session, if its red was judged in this run
+scratch=    # a directory for reports, while they are needed as files
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
+project_override=${PRODUCTION_LINE_DIR:-}
+declare -A protected_commands=()
 
 main() {
   local id
@@ -49,8 +58,10 @@ main() {
   find_interrupted_work "$id"
   if ((${#commits[@]} == 0)); then
     checks_pass || fail_at_the_start
+    require_passing_tests
+  elif [[ $id == T* ]]; then
+    [[ $judged == "$id" ]] || judge_earlier_red "$id"
   elif [[ $(trailer_of "${commits[-1]}") == "$id test" ]]; then
-    [[ $id != T* ]] || require_a_test
     if checks_pass; then fail "$id: the checks pass without the implementation"; fi
   fi # with a part of the implementation, both are possible
 
@@ -75,11 +86,11 @@ fail_at_the_start() {
 # With commits from an earlier run, the tests of the task are there already, and maybe a part
 # of the implementation.
 run_task() { # <task>
+  if ((${#commits[@]} == 0)) && needs_red "$1"; then require_passing_tests; fi
   if [[ $1 == T* ]]; then
     if ((${#commits[@]} == 0)); then
       run_session "$1" 2-test
-      require_a_test
-      if checks_pass; then fail "the checks pass without the implementation"; fi
+      judge_red "$1"
       accept_session
     fi
     run_session "$1" 3-build
@@ -101,7 +112,7 @@ run_session() { # <task> <stage>
   text=$(session_text "$1" "$2")
   count=${GIT_CONFIG_COUNT:-0}
 
-  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2")
+  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2" "project=$project")
   session+=("before=$(git rev-parse HEAD)" "settings=$(git_settings)")
   session+=("${commits[@]/#/earlier=}")
   list ls-files -z --others --exclude-standard
@@ -210,11 +221,214 @@ warn_about() { # <commit> <task>
 
 # False if the checks fail. Checks that take too long say nothing, so they are an error.
 checks_pass() {
+  require_same_command Check
   limited "$check_timeout" "$here/check.sh" </dev/null
   ! took_too_long || fail "the checks took longer than $check_timeout"
   list_changes
   ((${#files[@]} == 0)) || fail "the checks change tracked files: $(joined "${files[@]}")"
   ((status == 0))
+}
+
+# Puts the result of each test in report. In a variable, because a session could change a file.
+make_report() {
+  local reason
+  require_same_command "Test report"
+  scratch=$(mktemp -d)
+  # The inner shell redirects, because a signal in limited prints the last line of the loop.
+  # shellcheck disable=SC2016 # code for the inner shell
+  limited "$check_timeout" bash -c '"$1" >"$2/report" 2>"$2/output"' - \
+    "$here/test-report.sh" "$scratch" </dev/null
+  cat "$scratch/output"
+  ! took_too_long || fail "the test report took longer than $check_timeout"
+  list_changes
+  ((${#files[@]} == 0)) ||
+    fail "the test report changes tracked files: $(joined "${files[@]}")"
+  if ((status != 0)); then
+    # The script ends with the reason. What the tests print is above it, or before it on the
+    # same line.
+    reason=$(tail -n 1 "$scratch/output")
+    fail "the test report is not valid: ${reason#*test-report: }"
+  fi
+  report=$(<"$scratch/report")
+  rm -rf "$scratch"
+  scratch=
+}
+
+# Otherwise nobody could tell later if a test fails because of a task. Keeps the report of the
+# commit, because the red of the task is compared with it.
+require_passing_tests() {
+  local commit ids failing
+  commit=$(git rev-parse HEAD)
+  [[ $commit != "$passing" ]] || return 0
+  make_report
+  ids=$(sed -nE $'s/^(failed|error)\t//p' <<<"$report")
+  if [[ -n $ids ]]; then
+    mapfile -t failing <<<"$ids"
+    fail "tests fail before the change: $(joined "${failing[@]}")"
+  fi
+  passing=$commit
+  passing_report=$report
+}
+
+# --- The red of a task
+
+# Stage 3 starts, and a fix is accepted, only if the tests in commits ran and failed, twice with
+# the same results. The verdict comes from the commits alone, so that a new run comes to the same
+# one.
+judge_red() { # <task>
+  local tests=()
+  local earlier_project PRODUCTION_LINE_DIR=$PRODUCTION_LINE_DIR
+  local before after first second alone='' reasons evidence verdict="red is valid"
+  local passed="the checks pass without the implementation"
+  [[ $1 == T* ]] || passed="the checks pass on the test commit"
+  read_earlier_test_paths "${commits[0]}"
+  PRODUCTION_LINE_DIR=${earlier_project%/*}
+  leave_out_commits_on_top "$1"
+  require_a_test
+  before=$(git rev-parse "${commits[0]}^")
+  after=${commits[-1]}
+  evidence=$(git rev-parse --absolute-git-dir)/production-line-red/${feature##*/}-$1
+  # If there is no verdict now, nobody should take an old one for it.
+  rm -f "$evidence" || fail "cannot write $evidence"
+
+  if [[ $before != "$passing" ]]; then
+    go_to "$before"
+    require_passing_tests
+  fi
+  go_to "$after"
+  if checks_pass; then fail "$passed"; fi
+  make_report
+  first=$report
+  make_report
+  second=$report
+  if ((${#tests[@]})) && only_earlier_tests_failed "$passing_report" "$first"; then
+    commit_tests_alone "$before" "$after"
+    go_to "$tests_alone"
+    make_report
+    alone=$report
+  fi
+  back_to_branch || fail "git switch $branch failed"
+
+  scratch=$(mktemp -d)
+  printf '%s\n' "$passing_report" >"$scratch/before"
+  printf '%s\n' "$first" >"$scratch/first"
+  printf '%s\n' "$second" >"$scratch/second"
+  # As they were before the session, so that it cannot give itself an exception.
+  git show "$before:$tasks" | red_exceptions "$1" >"$scratch/exceptions"
+  [[ -z $alone ]] || printf '%s\n' "$alone" >"$scratch/alone"
+  reasons=$(red_reasons "$1")
+  [[ -z $reasons ]] || verdict="red is not valid"
+  save_evidence "$1" || fail "cannot write $evidence"
+  rm -rf "$scratch"
+  scratch=
+
+  echo "ralph: $1: $verdict: ${evidence#"$PWD"/}"
+  [[ -z $reasons ]] || fail "$verdict: ${reasons//$'\n'/; }"
+}
+
+# True if tests failed, and all of them were there before the change. Then only the report of
+# the tests alone can show that the changes of the tests make one of them fail.
+only_earlier_tests_failed() { # <report before> <report with the tests>
+  local failed
+  failed=$(sed -n $'s/^failed\t//p' <<<"$2")
+  [[ -n $failed ]] && ! grep -qvxFf <(sed -n $'s/^[a-z]*\t//p' <<<"$1") <<<"$failed"
+}
+
+# Puts in tests_alone a commit without a branch: the first commit with the changes that the
+# second one has under Test paths.
+commit_tests_alone() { # <before> <with the tests>
+  local meta path mode id tree index
+  scratch=$(mktemp -d)
+  index=$scratch/index
+  GIT_INDEX_FILE=$index git read-tree "$1" || fail "cannot read the commit $1"
+  git diff-tree -r -z --no-renames "$1" "$2" -- "${tests[@]}" |
+    while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+      # ":<mode> <mode> <object> <object> <status>". The mode 0 takes a path out.
+      read -r _ mode _ id _ <<<"$meta"
+      printf '%s %s\t%s\0' "$mode" "$id" "$path"
+    done | GIT_INDEX_FILE=$index git update-index -z --index-info ||
+    fail "cannot apply the changes of the tests to $1"
+  tree=$(GIT_INDEX_FILE=$index git write-tree) || fail "cannot write the changes of the tests"
+  tests_alone=$(git commit-tree "$tree" -p "$1" -m "tests only") ||
+    fail "cannot commit the changes of the tests"
+  rm -rf "$scratch"
+  scratch=
+}
+
+# Why red is not valid, with one reason on each line, or nothing if it is. Reads the files of
+# judge_red.
+red_reasons() { # <task>
+  local found run commit
+  # Later nobody could tell such a commit from one of a person.
+  if [[ $1 == T* ]]; then
+    for commit in "${commits[@]}"; do
+      [[ $(trailer_of "$commit") == "$1 test" ]] ||
+        echo "$(git rev-parse --short "$commit") does not have the trailer of stage 2"
+    done
+  fi
+  local files=("$scratch"/{before,first,exceptions})
+  [[ ! -f $scratch/alone ]] || files+=("$scratch/alone")
+  found=$("$here/red.sh" "${files[@]}" 2>&1) ||
+    printf '%s\n' "${found:-red.sh failed}"
+  for run in first second; do LC_ALL=C sort "$scratch/$run" >"$scratch/$run.sorted"; done
+  # comm puts a tab before the lines that only the second run has.
+  LC_ALL=C comm -3 "$scratch/first.sorted" "$scratch/second.sorted" |
+    LC_ALL=C sed -E $'s/^\t?[^\t]*\t/two runs had different results: /' | LC_ALL=C sort -u
+}
+
+# After a kill, the commits on top that have no trailer and change no test count as those of a
+# person: they have no effect on the red of stage 2 below them. So every run judges the same
+# commits.
+leave_out_commits_on_top() { # <task>
+  local count=${#commits[@]} commit
+  [[ $1 == T* && -n $(recorded unsure) ]] || return 0
+  ((${#tests[@]})) || return 0 # nothing shows that a commit changes no test
+  while ((count)); do
+    commit=${commits[count - 1]}
+    [[ -z $(git show -s --format='%(trailers:key=Production-Line)' "$commit") ]] || break
+    list_committed "$commit" "${tests[@]}"
+    ((${#files[@]} == 0)) || break
+    count=$((count - 1))
+  done
+  for commit in "${commits[@]:0:count}"; do
+    [[ $(trailer_of "$commit") != "$1 test" ]] || { commits=("${commits[@]:0:count}"); return; }
+  done
+}
+
+# For a person, with the variables and files of judge_red. It does not have the output of the
+# tests, which can contain secrets.
+save_evidence() { # <task>
+  mkdir -p "${evidence%/*}" &&
+    {
+      printf '%s\n' "$feature $1: $verdict" "" "Before the tests: $before" \
+        "With the tests: $after"
+      [[ -z $reasons ]] || printf '\n%s\n' "Reasons:" "$reasons"
+      printf '\n%s\n\n' "Report before the tests:"
+      cat "$scratch/before"
+      printf '\n%s\n\n' "Report with the tests, first run:"
+      cat "$scratch/first"
+      printf '\n%s\n\n' "Report with the tests, second run:"
+      cat "$scratch/second"
+      [[ ! -f $scratch/alone ]] || {
+        printf '\n%s\n\n' "Report with only the changes of the tests:"
+        cat "$scratch/alone"
+      }
+    } >"$evidence.new" &&
+    mv -f "$evidence.new" "$evidence"
+}
+
+# For commits of an earlier run. Those of stage 2 end before the first one with another trailer.
+judge_earlier_red() { # <task>
+  local all=("${commits[@]}") commit
+  step="$1 2-test"
+  commits=()
+  for commit in "${all[@]}"; do
+    [[ $(trailer_of "$commit") == "$1 test" ]] || break
+    commits+=("$commit")
+  done
+  judge_red "$1"
+  commits=("${all[@]}")
+  step="before the first session"
 }
 
 # --- What a session may commit
@@ -268,11 +482,22 @@ require_a_test() {
   fail "no commit changes a test"
 }
 
-# The regression test must be committed before the fix, and must have failed then.
+# The regression test must be committed before the fix, and its red must be valid. A later edit
+# of TASKS.md or PROJECT.md does not change that: whether the fix needs a red, and which paths are
+# tests, is read as it was before its first commit.
 check_fix() { # <task>
-  local commit last_test='' after='' changed_tests
-  ! needs_no_test "$1" || return 0
-  ((${#tests[@]})) || return 0 # nothing tells a test from the fix
+  local old_tasks earlier_project
+  local tests=() # also for a failure, because the end of the loop reads it
+  read_earlier_test_paths "${commits[0]}"
+  ((${#tests[@]})) || return 0
+  old_tasks=$(git show "${commits[0]}^:$tasks") ||
+    fail "red is not valid: cannot read $tasks as it was before the task"
+  ! needs_no_test "$1" <<<"$old_tasks" || return 0
+  check_red_of_fix "$1"
+}
+
+check_red_of_fix() { # <task>
+  local all=("${commits[@]}") commit last_test='' after='' changed_tests
 
   for commit in "${commits[@]}"; do
     list_committed "$commit" "${tests[@]}"
@@ -280,34 +505,126 @@ check_fix() { # <task>
   done
   [[ -n $last_test ]] || fail "no commit with a regression test"
 
-  for commit in "${commits[@]}"; do
+  commits=()
+  for commit in "${all[@]}"; do
     list_committed "$commit" "${tests[@]}"
     changed_tests=("${files[@]}")
     list_committed "$commit" .
     except "${changed_tests[@]}"
     ((${#files[@]} == 0)) || fail "the test commit also changes: $(joined "${files[@]}")"
+    commits+=("$commit")
     [[ $commit != "$last_test" ]] || break
   done
   [[ -n $after ]] || fail "no fix after the test commit"
 
-  detached=1
-  git switch -q --detach "$last_test" || fail "git switch failed"
-  if checks_pass; then fail "the checks pass on the test commit"; fi
-  back_to_branch || fail "git switch $branch failed"
+  judge_red "$1"
+  commits=("${all[@]}")
 }
 
-needs_no_test() { [[ $(task_field "$1" "Regression test" <"$tasks") == "none — "* ]]; } # <task>
+# Without test paths nothing tells the test of a fix from the fix.
+needs_red() { # <task>
+  [[ $1 == T* ]] || { ((${#tests[@]})) && ! needs_no_test "$1" <"$tasks"; }
+}
+
+needs_no_test() { [[ $(task_field "$1" "Regression test") == "none — "* ]]; } # <task>, reads TASKS.md
+
+# As they were before the first commit of a task, so that a later edit of PROJECT.md does not
+# change which commits are judged, or how.
+read_earlier_test_paths() { # <first commit of the task>
+  local old paths file
+  # Keep refusing a replay if the current project file is missing in the old tree.
+  git cat-file -e "$1^:$project" ||
+    fail "red is not valid: cannot read $project as it was before the task"
+  earlier_project=$(recorded project)
+  if [[ -z $earlier_project ]]; then
+    # Trailer-only recovery and state files from before the location was recorded.
+    earlier_project=$project
+    if [[ -z $project_override ]]; then
+      for file in "${project_files[@]}"; do
+        if git cat-file -e "$1^:$file" 2>/dev/null; then earlier_project=$file; break; fi
+      done
+    fi
+  fi
+  old=$(git show "$1^:$earlier_project") &&
+    paths=$(setting_in /dev/stdin "Test paths" <<<"$old") && [[ -n $paths ]] ||
+    fail "red is not valid: cannot read $earlier_project as it was before the task"
+  read_test_paths "$paths"
+}
+
+# none means that nothing tells the tests from the code.
+read_test_paths() { # <value of the setting Test paths>
+  mapfile -t tests < <(items "$1")
+  [[ ${tests[*]} != none ]] || tests=()
+}
+
+# By default Git replaces and removes ignored files to switch, and nothing has their content.
+switch_keeping_files() { git switch -q --no-overwrite-ignore "$@"; }
+
+go_to() { # <commit>
+  [[ $(git rev-parse HEAD) != "$1" ]] || return 0
+  # Where the branch was, for the case that the loop cannot go back.
+  [[ -n $detached ]] || left=$(git rev-parse HEAD)
+  detached=1
+  switch_keeping_files --detach "$1" || fail "git switch failed"
+}
 
 back_to_branch() {
   [[ -n $detached ]] || return 0
-  git switch -q "$branch" || return 1
+  switch_keeping_files "$branch" || return 1
   detached=
+}
+
+# True if a stash could remove a file that Git does not track: one in a directory that stands
+# where a tracked file was, or one that stands where a tracked directory was. A submodule, with
+# the mode 160000, is a directory.
+stash_removes_files() {
+  local entry path
+  while IFS= read -r -d '' entry; do
+    path=${entry#*$'\t'}
+    if [[ $entry == 160000* ]]; then
+      [[ ! -L $path && (-d $path || ! -e $path) ]] || return 0
+    elif [[ -d $path && ! -L $path ]]; then
+      return 0
+    fi
+    while [[ $path == */* ]]; do
+      path=${path%/*}
+      [[ ! -L $path && (-d $path || ! -e $path) ]] || return 0
+    done
+  done < <(git ls-files -s -z; git ls-tree -r -z HEAD)
+  return 1
+}
+
+# True if a file is at a path that the index does not have any more. Git does not track it, but a
+# stash would take it and put the old file back.
+stash_takes_new_files() {
+  local path
+  while IFS= read -r -d '' path; do
+    [[ ! -e $path && ! -L $path ]] || return 0
+  done < <(git diff-index --cached --no-renames --diff-filter=D --name-only -z HEAD)
+  return 1
+}
+
+# The loop leaves the branch only without changes, so changes to tracked files on an older commit
+# come from the check or the test report. A stash can take or remove a file that Git does not track
+# to put a tracked file back: then there is no stash, and the status is 2.
+stash_changes() {
+  local changed id
+  [[ -n $detached ]] || return 0
+  changed=$(git status --porcelain --untracked-files=no) || return 1
+  [[ -n $changed ]] || return 0
+  ! stash_removes_files && ! stash_takes_new_files || return 2
+  id=$(git rev-parse --short HEAD)
+  git stash push -q -m "production line: changes on $id" || return 1
+  id=$(git rev-parse --short refs/stash) || return 1
+  warn "the check or the test report changed tracked files. They are in the stash $id:" \
+    "git stash apply $id"
 }
 
 # --- What an earlier run left
 
 # A session that the loop did not accept, because it failed or the loop was killed. It is
-# judged again by what the loop wrote down, until a person commits on top.
+# judged again by what the loop wrote down, until a person commits on top. A red that is not
+# valid stays also then.
 check_last_session() {
   local id stage before after
   if ! find_session; then check_last_task; return; fi
@@ -315,12 +632,17 @@ check_last_session() {
   stage=$(recorded stage)
   step="$id $stage"
   after=$(recorded ended)
-  if [[ -n $after ]] && ! git merge-base --is-ancestor "$after" HEAD; then
+  if [[ -z $after ]]; then
+    # The loop was killed, so the last commits can also be those of a person.
+    replace_recorded unsure 1
+  elif ! git merge-base --is-ancestor "$after" HEAD; then
     # A person took commits of the session away or changed them.
     read -r before after <<<"$(rest_of_session)"
     replace_recorded before "$before"
     replace_recorded ended "$after"
-  elif [[ -n $after ]] && person_committed_since "$after"; then
+  fi
+  if [[ -n $after ]] && person_committed_since "$after"; then
+    judge_red_below "$id" "$stage"
     accept_session
     step="before the first session"
     check_last_task
@@ -330,17 +652,53 @@ check_last_session() {
   check_session
   if [[ $(recorded before) != "$(ended)" ]]; then
     if [[ $stage == 2-test ]]; then
-      require_a_test
-      # With the trailer of this stage, main runs the checks.
-      if [[ $(trailer_of "${commits[-1]}") != "$id test" ]] && checks_pass; then
-        fail "the checks pass without the implementation"
-      fi
+      judge_red "$id"
+      judged=$id
     elif [[ $id == FIX-* ]] && is_ticked "$id"; then
       check_fix "$id"
     fi
   fi
   accept_session
   step="before the first session"
+}
+
+# With commits of a person on top. After this nothing would show a red that is not valid: the box
+# of a fix is ticked, and a commit of stage 2 without its trailer looks like one of a person. All
+# commits are judged, so that the verdict is the same as before.
+judge_red_below() { # <task> <stage>
+  local on_top commit other trailer left='' earlier_project
+  local -A stray=()
+  local tests=()
+  local -A reverted=()
+  on_top=$(git rev-list "$(ended)..HEAD")
+  for commit in $on_top; do # the newest first, so also a revert can be reverted
+    [[ -z ${reverted[$commit]-} && -z $(trailer_of "$commit") ]] || continue
+    for other in $(reverted_by "$commit"); do reverted[$other]=1; done
+  done
+
+  mapfile -t commits < <(recorded earlier; git rev-list --reverse "$(recorded before)..$(ended)")
+  # A fully reverted attempt needs no historical settings. After a kill, an
+  # untagged personal commit alone cannot keep the attempt alive.
+  for commit in "${commits[@]}"; do
+    [[ -z ${reverted[$commit]-} ]] || continue
+    git merge-base --is-ancestor "$commit" HEAD || continue
+    trailer=$(trailer_of "$commit")
+    [[ ${trailer% *} != "$1" && -n $(recorded unsure) ]] || left=1
+    [[ $trailer == "$1 test" ]] || stray[$commit]=1
+  done
+  [[ -n $left ]] || return 0
+
+  if [[ $1 == FIX-* ]]; then
+    [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_fix "$1"
+  elif [[ $2 == 2-test ]]; then
+    read_earlier_test_paths "${commits[0]}"
+    leave_out_commits_on_top "$1"
+    for commit in "${commits[@]}"; do
+      [[ -n ${stray[$commit]-} ]] || continue
+      judge_red "$1"
+      break
+    done
+  fi
 }
 
 # Reads the state of this branch, or of the one that the session left for this one. False if
@@ -373,8 +731,7 @@ person_committed_since() { # <commit>
 }
 
 # The commit before the first one that still has the changes of a commit of the session, for
-# example after a rebase, and the last one. Twice HEAD if there is none, or if a person committed
-# something on top.
+# example after a rebase, and the last one. Twice HEAD if there is none.
 rest_of_session() {
   local before after id commit last='' first=''
   local -A changes=()
@@ -386,7 +743,7 @@ rest_of_session() {
     last=${last:-$commit}
     first=$commit
   done <<<"$(patches HEAD --not "$before" "${bases[@]}")"
-  if [[ -n $first ]] && ! person_committed_since "$last"; then
+  if [[ -n $first ]]; then
     echo "$(git rev-parse "$first^") $last"
   else
     echo "$(git rev-parse HEAD) $(git rev-parse HEAD)"
@@ -425,7 +782,7 @@ find_interrupted_work() { # <task, or nothing>
   [[ -n $1 ]] || return 0
   find_attempt "$1"
   ((${#commits[@]})) || return 0
-  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || needs_no_test "$1" || commits=()
+  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || needs_no_test "$1" <"$tasks" || commits=()
 }
 
 # Puts the commits of the last attempt at a task in commits, from its first test on. An older
@@ -550,7 +907,7 @@ require_committed() { # <file>
 
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
-  local base ref check word
+  local base ref setting selection path
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -562,17 +919,17 @@ read_settings() {
   ! git config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
     warn "with these settings a session can push"
 
-  # none means that nothing tells the tests from the code.
-  mapfile -t tests < <(items "$(setting "Test paths")")
-  [[ ${tests[*]} != none ]] || tests=()
+  read_test_paths "$(setting "Test paths")"
   mapfile -t gates < <(items "$(setting "Gate paths")")
-  # What the check runs is always a gate, for example ./check.sh or bash check.sh.
-  read -ra check <<<"$(setting Check)"
-  for word in "${check[@]}"; do
-    word=${word#"$PWD"/}
-    [[ -f $word && $word != /* && $word != ../* ]] || continue
-    require_committed "$word"
-    gates+=(":(literal)$word")
+  # What these commands run is always a gate, for example ./check.sh or bash check.sh. The
+  # command itself is also the one that PATH finds, as project_command looks it up.
+  for setting in Check "Test report"; do
+    command_files "$setting" startup
+    protected_commands[$setting]=$selection
+    for path in "${files[@]}"; do
+      require_committed "$path"
+      gates+=(":(literal)$path")
+    done
   done
   # So are hooks that are in the project. git_settings compares the others.
   hooks=$(git rev-parse --path-format=absolute --git-path hooks)
@@ -587,6 +944,61 @@ read_settings() {
   # timeout takes 0 for no limit.
   [[ $stage_timeout =~ ^[1-9][0-9]*[smhd]?$ && $check_timeout =~ ^[1-9][0-9]*[smhd]?$ ]] ||
     fail "Stage timeout and Check timeout must be like 60m"
+}
+
+# Resolve again in the checkout that will run the command. A new executable
+# earlier on PATH can take over without a change to any of the original gates.
+command_files() { # <setting> [startup], sets files and selection
+  local words word path paths=()
+  read -ra words <<<"$(setting "$1")"
+  path=$(command_path "${words[0]:-}") || path=
+  for word in "$path" "${words[@]:1}"; do
+    [[ -f $word ]] || continue
+    list_way "$word"
+    paths+=("${files[@]}")
+  done
+  # Quote each path separately so embedded whitespace cannot merge entries.
+  printf -v selection '%q ' "$path" "${paths[@]}"
+  # Keep the literal first word gated too, even when PATH selects a different file.
+  if [[ ${2:-} == startup && -f ${words[0]:-} && ${words[0]} != "$path" ]]; then
+    list_way "${words[0]}"
+    paths+=("${files[@]}")
+  fi
+  files=("${paths[@]}")
+}
+
+require_same_command() { # <setting>
+  local selection
+  command_files "$1"
+  [[ $selection == "${protected_commands[$1]}" ]] ||
+    fail "changed protected files: $(joined "${files[@]:-$1}")"
+}
+
+# Puts in files the paths of the project that a path to a file leads through: every link on the
+# way and the file at the end. Git sees a change behind a link as a change of that other path only.
+list_way() { # <path, from the root of the project or absolute>
+  local way=$1 at=$PWD part target
+  files=()
+  [[ $way != /* ]] || at=
+  while [[ -n $way ]]; do
+    part=${way%%/*}
+    way=${way:${#part}}
+    way=${way#/}
+    case $part in
+      '' | .) continue ;;
+      ..) at=${at%/*}; continue ;; # no link is left in at
+    esac
+    at+=/$part
+    if [[ -L $at ]]; then
+      [[ $at != "$PWD"/* ]] || files+=("${at#"$PWD"/}")
+      # The dot keeps the line breaks at the end of the target.
+      target=$(readlink -n -- "$at" && echo .) || fail "cannot read the link $at"
+      target=${target%.}
+      way=$target${way:+/$way}
+      if [[ $target == /* ]]; then at=; else at=${at%/*}; fi
+    fi
+  done
+  [[ $at != "$PWD"/* ]] || files+=("${at#"$PWD"/}")
 }
 
 require_feature_branch() {
@@ -674,6 +1086,7 @@ is_ticked() { [[ $(box "$1" <"$tasks") == x ]]; } # <task>
 allowed_commands() {
   items "$(setting "Allowed commands")"
   echo "$here/check.sh"
+  echo "$here/test-report.sh"
 }
 
 # The rules, the prompt and its skills as one text: a session may not be able to open the
@@ -825,9 +1238,15 @@ marked_processes() {
 end() { # <exit code> <result>
   trap '' INT TERM HUP
   trap - EXIT
-  local task
+  local task stashed=0
   stop_processes
-  back_to_branch || warn "HEAD is still on the test commit. To go back: git switch $branch"
+  [[ -z $scratch ]] || rm -rf "$scratch"
+  stash_changes || stashed=$?
+  ((stashed == 0)) || warn "cannot stash the changes to tracked files"
+  # With 2 the loop stays, because Git could remove the same files to switch.
+  if ((stashed == 2)) || ! back_to_branch; then
+    warn "HEAD is still on an older commit. To go back: git switch $branch"
+  fi
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
   fi
@@ -842,12 +1261,18 @@ end() { # <exit code> <result>
 # For the next run, with the last commit of the session. What the session left is looked at now,
 # because later nobody can tell it from the work of a person.
 keep_failure() {
-  local problem
+  local problem commit on
   [[ -z $ending ]] || return 0
   ending=1
   if [[ -z $(recorded ended) ]]; then
-    replace_recorded ended "$(git rev-parse HEAD)"
-    replace_recorded ended_on "$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')"
+    if [[ -n $detached ]]; then # HEAD is an older commit, not where the session ended
+      commit=$left on=$branch
+    else
+      commit=$(git rev-parse HEAD)
+      on=$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')
+    fi
+    replace_recorded ended "$commit"
+    replace_recorded ended_on "$on"
   fi
   save_session && look_around
 }

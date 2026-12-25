@@ -4,7 +4,8 @@ A task is done when its test was seen failing and then passing,
 and the quality gates pass.
 
 <!-- Keep "- [ ] ID — title" on one line: ralph.sh reads it.
-     "May change" is for Gate paths of PROJECT.md. Any other gate path stays as it is. -->
+     "May change" is for Gate paths of PROJECT.md. Any other gate path stays as it is.
+     "Red exceptions" lists test IDs of the test report, each on its own line with "- ". -->
 
 ## Implementation
 
@@ -14,6 +15,7 @@ and the quality gates pass.
   Depends on: <none / T00>
   Risk: <High / Medium / Low>
   May change: <paths, or none>
+  Red exceptions: <test IDs, or none>
 
   Expected behavior:
   - <observable result>
@@ -31,6 +33,7 @@ and the quality gates pass.
   Complexity: <High / Medium / Low>
   Affected files: <paths>
   May change: <paths, or none>
+  Red exceptions: <test IDs, or none>
 
   Root cause:
   <cause>

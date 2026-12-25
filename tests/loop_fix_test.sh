@@ -141,6 +141,7 @@ test_works_without_test_paths() {
   ralph "$feature"
   expect_done
   expect_out "test integrity was not checked"
+  [[ ! -e .git/production-line-red ]] || fail "no verdict"
 }
 
 test_new_fix_tasks_can_have_a_reason() {

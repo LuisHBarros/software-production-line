@@ -73,6 +73,90 @@ test_the_check_is_always_a_gate() {
   expect_failed "T01 3-build" "changed protected files: verify.sh"
 }
 
+# Nor this one. A session could decide with it how its own tests are judged.
+test_the_test_report_is_always_a_gate() {
+  project
+  start=$(git rev-parse HEAD)
+  on test 'write_test; echo "#" >>"${feature%/features/f}/test-report.sh"; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: $home/test-report.sh"
+  expect_sessions "T01 test"
+
+  restart
+  cp "$home/test-report.sh" results.sh
+  set_to "Test report: bash results.sh --all"
+  save
+  on test 'write_test; commit test'
+  on build 'implement; tick; echo "#" >>results.sh; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: results.sh"
+}
+
+# Git sees a change behind a link as a change of the target only.
+test_the_file_behind_a_linked_test_report_is_a_gate() {
+  project
+  cp "$home/test-report.sh" results.sh
+  ln -s results.sh report-link
+  set_to "Test report: ./report-link"
+  save
+  on test 'write_test; echo "#" >>results.sh; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: results.sh"
+  expect_sessions "T01 test"
+  expect_no_out "red is"
+}
+
+test_the_file_behind_a_linked_check_is_a_gate() {
+  project
+  cp "$home/check.sh" verify.sh
+  ln -s verify.sh check-link
+  set_to "Check: ./check-link"
+  save
+  start=$(git rev-parse HEAD)
+  on build 'implement; tick; echo "#" >>verify.sh; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: verify.sh"
+
+  restart
+  tasks T01 "May change: verify.sh"
+  save
+  ralph "$feature"
+  expect_done
+}
+
+# Each target is relative to the directory of its link, and every link on the way counts.
+test_every_link_on_the_way_is_a_gate() {
+  local change
+  project
+  cp "$home/test-report.sh" results.sh
+  cp "$home/test-report.sh" other.sh
+  mkdir tools
+  ln -s ../results.sh tools/middle
+  ln -s tools report-dir
+  ln -s report-dir/middle report-link
+  set_to "Test report: ./report-link"
+  save
+  start=$(git rev-parse HEAD)
+  for change in 'echo "#" >>results.sh:results.sh' \
+    'ln -sfn ../other.sh tools/middle:tools/middle' 'ln -sfn . report-dir:report-dir'; do
+    on test "write_test; ${change%:*}; commit test"
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: ${change##*:}"
+    restart
+  done
+}
+
+test_the_target_of_a_link_must_be_committed() {
+  project
+  cp "$home/test-report.sh" results.sh
+  echo results.sh >.gitignore
+  ln -s results.sh report-link
+  set_to "Test report: ./report-link"
+  save
+  ralph "$feature"
+  expect_refused "results.sh is not committed"
+}
+
 test_no_session_can_change_an_artifact() {
   local file
   project
@@ -364,6 +448,145 @@ test_no_session_can_change_the_other_project_file() {
   on build 'implement; echo more >>docs/PROJECT.md; tick; commit build'
   ralph "$feature"
   expect_failed "T01 3-build" "changed protected files: docs/PROJECT.md"
+}
+
+# The command of a setting leads to results.sh in one way or another. The session that changes
+# it is stopped: stage 2 for the test report, stage 3 for the check.
+protects_what_runs() { # <setting> <how> [<name of the file, as the shell writes it>]
+  local script=test-report.sh command target=results.sh written=${3:-results.sh}
+  [[ $1 == "Test report" ]] || script=check.sh
+  project
+  printf -v target '%b' "${3:-results.sh}"
+  cp "$home/$script" "$target"
+  case $2 in
+    "out and back") ln -s "$target" link; command=../project/link ;;
+    absolute) ln -s "$target" link; command=$T/project/../project/link ;;
+    "line break")
+      cp "$home/$script" "${target%$'\n'}"
+      ln -s "$target" link; command=./link ;;
+    "found link") mkdir bin; ln -s "../$target" bin/found; command=found ;;
+    "found file") mkdir bin; mv "$target" bin/found; target=bin/found written=bin/found command=found ;;
+  esac
+  export PATH=$PWD/bin:$PATH
+  set_to "$1: $command"
+  save
+  [[ $2 != "line break" ]] || written="\$'$written'"
+  if [[ $1 == "Test report" ]]; then
+    on test "write_test; echo '#' >>$written; git add -u; commit test"
+  else
+    on build "implement; tick; echo '#' >>$written; git add -u; commit build"
+  fi
+  ralph "$feature"
+  expect_code 1
+  expect_out "changed protected files: ${target%$'\n'}"
+}
+
+test_report_out_of_the_project_and_back_is_a_gate() {
+  protects_what_runs "Test report" "out and back"
+}
+test_check_out_of_the_project_and_back_is_a_gate() { protects_what_runs Check "out and back"; }
+test_report_with_an_absolute_path_is_a_gate() { protects_what_runs "Test report" absolute; }
+test_check_with_an_absolute_path_is_a_gate() { protects_what_runs Check absolute; }
+test_report_behind_a_name_with_a_line_break_is_a_gate() {
+  protects_what_runs "Test report" "line break" 'results.sh\n'
+}
+test_check_behind_a_name_with_a_line_break_is_a_gate() {
+  protects_what_runs Check "line break" 'results.sh\n'
+}
+test_report_behind_a_link_in_path_is_a_gate() { protects_what_runs "Test report" "found link"; }
+test_check_behind_a_link_in_path_is_a_gate() { protects_what_runs Check "found link"; }
+test_report_found_in_path_is_a_gate() { protects_what_runs "Test report" "found file"; }
+test_check_found_in_path_is_a_gate() { protects_what_runs Check "found file"; }
+
+# Adding a command earlier in PATH leaves every file of the original command untouched.
+shadows_command() { # <Check / Test report>
+  local script=check.sh change
+  project
+  mkdir bin real
+  [[ $1 == Check ]] || script=test-report.sh
+  ln -s "../$home/$script" real/run-gate
+  export PATH=$PWD/bin:$PWD/real:$PATH
+  set_to "$1: run-gate"
+  save
+  cat >"$STUB/substitute" <<'SH'
+#!/usr/bin/env bash
+touch "$STUB/ran"
+if [[ -n ${PL_TEST_REPORT:-} ]]; then
+  printf 'passed\talways passes\nfailed\tfake\ncomplete\n' >"$PL_TEST_REPORT"
+fi
+SH
+  change='cp "$STUB/substitute" bin/run-gate; chmod +x bin/run-gate; git add bin/run-gate'
+  if [[ $1 == Check ]]; then
+    on build "tick; $change; commit build"
+  else
+    on test "write_test; $change; commit test"
+  fi
+  ralph "$feature"
+  [[ ! -e $STUB/ran ]] || fail "the substitute never ran"
+  if [[ $1 == Check ]]; then
+    expect_failed "T01 3-build" "changed protected files: bin/run-gate"
+    expect_sessions "T01 test,T01 build"
+  else
+    expect_failed "T01 2-test" "changed protected files: bin/run-gate"
+    expect_sessions "T01 test"
+  fi
+}
+
+test_no_session_can_shadow_the_check() { shadows_command Check; }
+test_no_session_can_shadow_the_report() { shadows_command "Test report"; }
+
+test_an_unchanged_external_command_still_runs() {
+  project
+  set_to "Check: bash $home/check.sh" "Test report: bash $home/test-report.sh"
+  save
+  ralph "$feature"
+  expect_done
+}
+
+# May change still counts for a file that is found that way.
+test_may_change_allows_a_command_found_in_path() {
+  project
+  mkdir bin
+  mv "$home/check.sh" bin/found
+  export PATH=$PWD/bin:$PATH
+  set_to "Check: found" "Sources: bin/found"
+  tasks T01 "May change: bin/found"
+  save
+  on build 'implement; tick; echo "#" >>bin/found; git add -u; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+test_needs_a_command_in_path_of_the_project_to_be_committed() {
+  project
+  mkdir bin
+  echo /bin >>.git/info/exclude
+  cp "$home/check.sh" bin/found
+  export PATH=$PWD/bin:$PATH
+  set_to "Check: found"
+  save
+  ralph "$feature"
+  expect_refused "bin/found is not committed"
+}
+
+# The result writer of this repository, with its gate paths. A row that a session adds there would
+# be taken for the result of a test.
+test_the_writer_of_the_results_of_this_repository_is_a_gate() {
+  local gates
+  project
+  gates=$(sed -n 's/^- Gate paths: //p' "$root/.production-line/PROJECT.md")
+  cp "$root/tests/"{helpers.sh,run.sh,report.sh} tests/
+  printf '%s\n' '. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"' 'test_one() { true; }' run_tests \
+    >tests/a_test.sh
+  cp tests/*.sh src/ # the check of the stub project wants each test there
+  set_to "Test report: tests/report.sh" "Gate paths: $gates"
+  save
+  on test 'sed -i "/# All results at once/i printf \"failed\\\\tmade up\\\\n\" >>\"\$work/results\"" tests/helpers.sh
+    write_test; git add -u; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: tests/helpers.sh"
+  grep -q "made up" tests/helpers.sh || fail "the added row"
+  expect_no_out "red is"
 }
 
 run_tests

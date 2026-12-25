@@ -40,12 +40,13 @@ Once for each project, start your agent at the root of that project:
 
 > Follow ~/software-production-line/skills/project-discovery/SKILL.md for this project.
 
-It writes `.production-line/PROJECT.md`, and a check script if the project has no single command
-for all its checks. Every fact names its source; what has none is under Assumptions.
+It writes `.production-line/PROJECT.md`, a check script if the project has no single command for
+all its checks, and a script for the [test report](#the-test-report) if it needs one. Every fact
+names its source; what has none is under Assumptions.
 
-Read it, above all `Check`, `Allowed commands`, `Test paths` and `Gate paths`. Then change
-`Status` to `APPROVED` and commit both files. **Approving it lets the sessions run those
-commands without asking.**
+Read it, above all `Check`, `Test report`, `Allowed commands`, `Test paths` and `Gate paths`. Then
+change `Status` to `APPROVED` and commit it with the scripts. **Approving it lets the sessions run
+those commands without asking.**
 
 If a file under `Sources` changes later, the loop stops and names it. Ask for a refresh with the
 same skill, then approve again.
@@ -151,8 +152,8 @@ It does at most 10 tasks unless you say otherwise. `T01` tasks take two sessions
 and `FIX-001` tasks one, stage 6.
 
 **Before the first session** it wants `PROJECT.md` and `PLAN.md` approved and committed, the files that
-`Check` runs committed, valid artifacts, an allowed branch, no uncommitted changes, and checks that
-pass. Only one loop can run in a worktree.
+`Check` and `Test report` run committed, valid artifacts, an allowed branch, no uncommitted changes,
+checks that pass, and a valid test report without failures. Only one loop can run in a worktree.
 
 **After each session** it verifies the result itself, with Git and exit codes:
 
@@ -160,11 +161,36 @@ pass. Only one loop can run in a worktree.
   left behind. The Git configuration and hooks are the same.
 - No session changed a file under `Gate paths` or an approved artifact, unless the task has it
   under `May change`. Only the box of the task changed in `TASKS.md`.
-- Stage 2 changed a test. After it the checks fail, after stage 3 they pass, and stage 3 changed no test.
-- A fix has a commit with only its test, on which the checks fail, and then the correction.
+- Stage 2 changed a test, and its red is valid. After stage 3 the checks pass, and stage 3 changed
+  no test.
+- A fix has a commit with only its test, whose red is valid, and then the correction.
 
 It warns, but goes on, if a session deleted tests, deleted files that were not in Git, or changed a
 `.gitignore`.
+
+**Red is valid** only if the new tests ran and failed. The loop compares the test report of the
+commit before the tests with two reports of the commit with them. That takes up to three more runs
+of all tests for each task.
+
+- Before the tests, nothing failed. With them, the checks fail.
+- At least one test is `failed` that is new, or that passed before and also fails with only the
+  changes that the task made under `Test paths`, and none is `error`. So a test that the code
+  breaks does not count. For this, if no new test failed, the loop makes a commit without a branch
+  with these changes, and reports it once. With `Test paths: none` only a new test counts. A
+  changed test that needs a new declaration cannot run alone, so such a task needs a new test too.
+- Every new test is `failed`, and no earlier test is gone or became `skipped`, unless the task
+  names it under `Red exceptions`. You approve those with the task.
+- Both reports with the tests have the same results.
+- Every commit of stage 2 has its trailer.
+
+Under `Red exceptions`, each ID is on its own line, exactly as in the report. Put no backticks
+around it, because they count as a part of the ID.
+
+The loop prints the verdict with the path of its evidence,
+`production-line-red/<feature>-<task>` in the Git directory. This file has the two commits, the
+three reports, the report with only the changes of the tests if there is one, and the reasons, for accepted and rejected reds. It does not have the output of the
+tests, which can contain secrets. It is not committed, and the next verdict on the task replaces
+it. If there is no verdict, for example because a report is not valid, there is no file.
 
 **It stops at the first problem.** The last line is the result:
 
@@ -173,19 +199,44 @@ It warns, but goes on, if a session deleted tests, deleted files that were not i
 | `ralph: DONE: no open tasks` | 0 |
 | `ralph: LIMIT: 3 tasks finished, next is T04` | 0 |
 | `ralph: FAILED T04 3-build: the checks fail` | 1 |
+| `ralph: FAILED T04 2-test: red is not valid: a new test did not fail, it is passed: <ID>` | 1 |
 
 After an interruption, start it again: it goes on with the stage that is missing, and first checks
 what the last session did. A failure stays until you remove the problem or commit on top, which
-means that you have seen it. For this, the loop keeps a small file in the Git directory until it
-accepts a session. If the loop was killed, start it once before you commit: it cannot tell your
-commits from those of the session yet. It never throws away uncommitted work. If tracked files have changes, it lists
-them and stops.
+means that you have seen it. The exception is a rejected red, for `T` and `FIX` tasks: a commit on
+top does not accept it. For this, the loop keeps a small state file in the Git directory until it
+accepts a session. A red is judged with the `Test paths` as they were before the first commit of
+the task. The state records which project file was active, so moving it over a fallback
+cannot change the verdict. After a full revert the next attempt uses today's settings.
+If the loop was killed, start it once before you commit: it cannot tell your
+commits from those of the session yet. After a kill in stage 2, a commit on top that has no trailer
+and changes a test makes red not valid; with `Test paths: none`, every such commit does. It never
+throws away uncommitted work. If tracked files have changes, it lists them and stops.
+
+To judge a red, the loop looks at older commits. If the check or the test report changes tracked
+files there, it puts these changes in a Git stash, goes back to your branch and names the stash. If
+a new file of theirs blocks the way back, also an ignored one, it stays on the older commit and says
+so: remove the file and switch back. It never replaces an ignored file to switch, in either
+direction. It also stays there, and makes no stash, if they put a directory where a tracked
+file was, or a file or a link where a tracked directory was, or removed a file from Git and left or
+wrote one at its path, because a stash could take or remove files that Git does not track. Save what you need from there, restore the tracked files and switch back.
+
+**After a rejected red,** revert or remove the commits of the task. Then it starts again. If the
+only reason is a commit without its trailer, take away just that one.
+
+If the report script or the `Red exceptions` were wrong, correct them too. The correction alone
+does not help, because the loop judges the old commits with what they contain: a task with a
+rejected red starts again, also after a correction of the report script.
 
 **What it does not protect you from:** the allowed commands are not a sandbox, because `make` or
 `npm run` can start anything. It never pushes, and it blocks `git push` in the sessions, but not
 if your Git configuration has a `pushurl` or `pushInsteadOf`: then it warns. It cannot prove that
-a person wrote an approval. A fix task without a regression test may change tests. Use a container
-for code that you do not trust, and read the commits before you merge.
+a person wrote an approval. A fix task without a regression test may change tests, and with
+`Test paths: none` the red of a fix is not judged. Without its state file, for example in another
+clone, the loop does not judge the commits of a session that have no trailer, and it accepts a
+rejected fix if there is a commit on top. A valid red proves that a test failed, not that it checks
+the right thing. Use a container for code that you do not trust, and read the commits before you
+merge.
 
 ## Configuration
 
@@ -197,6 +248,7 @@ pathspecs.
 | `Status` | yes | `APPROVED`, set by a person |
 | `Discovered at` | yes | The full SHA of the commit that was read |
 | `Check` | yes | `.production-line/check.sh` or `make check`, without shell operators |
+| `Test report` | yes | `.production-line/test-report.sh`, which writes the result of each test, without shell operators |
 | `Base branch` | yes | `main` |
 | `Protected branches` | no | `release/*` |
 | `Test paths` | yes | `*_test.go, testdata/`, or `none` if tests are inside source files |
@@ -206,14 +258,51 @@ pathspecs.
 | `Features`, `Learnings` | yes | `.production-line/features`, `.production-line/LEARNINGS.md` |
 | `Stage timeout`, `Check timeout` | no | `60m`, `30m` (the defaults) |
 
+What `Check` and `Test report` run is a gate too: every file of the project that a word of the
+command leads to, also through links, and the command itself if `PATH` finds it in the project.
+Such a file must be committed, or the loop does not start. A tool in a directory that Git ignores,
+for example in a local environment on `PATH`, stops it: call a committed script instead, or use a
+tool from outside the project. The loop checks the selection again before each run.
+Adding an executable earlier on `PATH` cannot silently replace a protected command.
+
 `PROJECT.md` is searched in `$PRODUCTION_LINE_DIR`, `.production-line/` and `docs/`, in this
 order. `$PRODUCTION_LINE_AGENT` changes the default agent.
 
-Two scripts are also useful alone, in your project:
+Three scripts are also useful alone, in your project:
 
 - `scripts/check.sh` runs the `Check` of the project. A check that cannot run is a failure.
+- `scripts/test-report.sh` runs the `Test report` of the project, and prints the report or the
+  reason why it is not valid.
 - `scripts/artifacts.sh [feature-dir]` finds duplicate IDs, unknown statuses and broken
   references in the artifacts.
+
+### The test report
+
+The command in `Test report` runs all tests and writes one line for each to the file
+`$PL_TEST_REPORT`: the result, a tab and the ID of the test. The last line is `complete`, so that
+a run that ends too early is noticed.
+
+| Result | Meaning |
+| --- | --- |
+| `passed` | The test ran and passed |
+| `failed` | The test started and did not pass |
+| `error` | A test, file or package could not load or start, setup failed, or a test timed out |
+| `skipped` | The test was skipped |
+
+A later cleanup cannot turn a setup error into a skip or an ordinary failure.
+Report each test under the suite and file that ran it, even if a helper declared it
+or its name matches a file. Two different tests never share an ID. A runner may say nothing
+about the tests of a skipped group. The report then has one `skipped` line with the ID of the
+group.
+
+Keep file, suite and test names distinguishable even when they contain the separator.
+Otherwise a new test can take the ID of a removed one across two reports.
+An ID is the same in every run, is there only once and has no control characters. The exit code of
+the command does not matter.
+
+Start from [templates/test-report.sh](templates/test-report.sh), and try your script with
+`scripts/test-report.sh`. The exit code of that one is 0 if the report is valid, also with failed
+tests.
 
 ## Skills
 
@@ -271,13 +360,14 @@ software-production-line/      the framework, the same for every project
   prompts/                     contract of each stage: inputs, outputs, when to stop
   skills/                      procedures
   templates/  examples/        structure of the artifacts, and samples
-  scripts/                     the loop, the check and the artifact checks
+  scripts/                     the loop, the check, the test report and the artifact checks
   adapters/                    one file for each agent
 
 your project/
   .production-line/
     PROJECT.md                 facts, settings and conventions
     check.sh                   the quality gates, if there is no command for them
+    test-report.sh             the result of each test, if there is no command for it
     LEARNINGS.md               shared by all features
     features/<feature>/        PLAN.md, TASKS.md, REVIEW.md, VERIFICATION.md
 ```
@@ -299,6 +389,13 @@ For projects that used the version for go-museion:
 | Failed verification goes to stage 5, not 6 | Stage 5 plans a new fix task |
 
 Features in `docs/<feature>/` stay there: put `PROJECT.md` in `docs/` as well.
+
+Every project without a `Test report` needs one, or the loop does not start. Refresh `PROJECT.md`
+with the skill project-discovery, which adds the setting and writes the script. Read both, approve
+`PROJECT.md` again and commit them. Existing `TASKS.md` files stay valid: a task without the field
+`Red exceptions` has none. If a task already has its test commit but is not finished, revert or
+remove its commits, so that it starts again: the loop cannot make a report of the commits from
+before the setting.
 
 ## Extension points
 

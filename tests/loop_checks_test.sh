@@ -103,20 +103,39 @@ test_finds_a_missing_test_after_a_kill() {
   expect_sessions "T01 test"
 }
 
+# The new test is in the code, as in a project that has its tests there.
 test_needs_no_test_without_test_paths() {
+  project
+  set_to "Test paths: none"
+  save
+  on report '{
+    printf "passed\talways passes\n"
+    [[ ! -e src/inline ]] ||
+      printf "%s\tinline\n" "$([[ -e src/done ]] && echo passed || echo failed)"
+    echo complete
+  } >"$PL_TEST_REPORT"; exit'
+  on check '[[ ! -e src/inline || -e src/done ]] || { echo "inline fails"; exit 1; }'
+  on test 'echo >src/inline; commit test'
+  on build 'echo >src/done; tick; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+# A changed test cannot be told from the code there, so it does not count.
+test_needs_a_new_test_without_test_paths() {
   project
   set_to "Test paths: none"
   echo old | tee tests/old >src/old
   save
   on test 'echo broken >src/old; commit test'
-  on build 'echo old >src/old; tick; commit build'
   ralph "$feature"
-  expect_done
+  expect_failed "T01 2-test" "no test failed that is new"
+  expect_sessions "T01 test"
 }
 
 test_warns_about_deleted_tests() {
   project
-  tasks T01 FIX-001
+  tasks T01 $'Red exceptions:\n  - tests/old one' FIX-001 $'Red exceptions:\n  - tests/old two'
   echo old | tee "tests/old one" >"src/old one"
   echo old | tee "tests/old two" >"src/old two"
   save
@@ -130,6 +149,7 @@ test_warns_about_deleted_tests() {
 
 test_does_not_warn_about_other_deleted_files() {
   project
+  tasks T01 $'Red exceptions:\n  - tests/long\n  - tests/longer'
   seq 50 >tests/long
   seq 50 >src/long
   echo old >src/old

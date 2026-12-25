@@ -5,13 +5,15 @@
 
 # shellcheck disable=SC2034 # the test files use it
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Where tests/report.sh wants the results of this file, if it runs the tests.
+results_dir=${PL_TEST_RESULTS:-}
 # The tests may run inside a session of the loop, which sets some of these.
 unset "${!GIT_@}" "${!PL_@}" "${!PRODUCTION_LINE_@}"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 timeout=$(command -v timeout)
 
 run_tests() {
-  local name=${0##*/} tests t work failed=0
+  local name=${0##*/} tests t work result failed=0
   mapfile -t tests < <(declare -F | sed -n 's/^declare -f \(test_.*\)/\1/p')
   ((${#tests[@]})) || { echo "$name: there are no tests"; return 1; }
   work=$(mktemp -d)
@@ -39,11 +41,21 @@ run_tests() {
   done
   wait
   for t in "${tests[@]}"; do
-    [[ $(<"$work/$t.code") == 0 ]] && continue
+    case $(<"$work/$t.code") in
+      0)
+        printf 'passed\t%s %s\n' "$name" "$t" >>"$work/results"
+        continue ;;
+      # The test could not run a command: it was not executable, or not found.
+      126 | 127) result=error ;;
+      *) result=failed ;;
+    esac
+    printf '%s\t%s %s\n' "$result" "$name" "$t" >>"$work/results"
     failed=$((failed + 1))
     echo "--- FAIL $name $t"
     sed 's/^/    /' "$work/$t.log"
   done
+  # All results at once, so that a file that stops earlier has none.
+  [[ -z $results_dir ]] || mv "$work/results" "$results_dir/$name"
   echo "$name: $((${#tests[@]} - failed)) of ${#tests[@]} passed"
   ((failed == 0))
 }
@@ -72,8 +84,24 @@ for t in tests/*; do
 done
 event "check passes"
 SH
-  chmod +x "$home/check.sh"
-  project_md "$home" "Check: $home/check.sh" "Gate paths: gates.conf, gates/" \
+  # The same tests for the report, and one that always passes: a report needs a test.
+  cat >"$home/test-report.sh" <<'SH'
+#!/usr/bin/env bash
+. "$STUB/functions"
+. "$STUB/report"
+{
+  printf 'passed\talways passes\n'
+  for t in tests/*; do
+    [[ -f $t ]] || continue
+    if cmp -s "$t" "src/${t##*/}"; then result=passed; else result=failed; fi
+    printf '%s\t%s\n' "$result" "$t"
+  done
+  echo complete
+} >"$PL_TEST_REPORT"
+SH
+  chmod +x "$home/check.sh" "$home/test-report.sh"
+  project_md "$home" "Check: $home/check.sh" "Test report: $home/test-report.sh" \
+    "Gate paths: gates.conf, gates/" \
     "Allowed commands: make, go test" "Sources: $home/check.sh" "Features: ${feature%/f}"
   printf '%s\n' "# Plan" "" "- Status: APPROVED" "" "## Acceptance Criteria" "" \
     "- AC-01: It works." >"$feature/PLAN.md"
@@ -140,8 +168,8 @@ save() {
 }
 
 # The adapter $STUB/agent. on <stage> <code> replaces what the agent does in the stage test,
-# build or fix. on check <code> runs before the check of the project. The code can use $id
-# and the functions below.
+# build or fix. on check <code> runs before the check of the project, and on report <code> before
+# its test report. The code can use $id and the functions below.
 stubs() {
   export STUB=$T/stub
   mkdir "$STUB"
@@ -150,6 +178,7 @@ stubs() {
   on build 'implement; tick; commit build'
   on fix 'fails || { write_test; commit test; }; implement; tick; commit fix'
   on check ''
+  on report ''
   cat >"$STUB/functions" <<'SH'
 event() { echo "$1" >>"$STUB/events"; }
 # True in the check with this number, counted over all runs of the loop.
@@ -214,6 +243,7 @@ project_md() {
 - Sources: check.sh
 - Features: $1/features
 - Learnings: $1/LEARNINGS.md
+- Test report: ./report.sh
 
 ## Tests
 

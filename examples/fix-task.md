@@ -8,6 +8,7 @@
   Complexity: Medium
   Affected files: internal/service/transfer.go, internal/repository/account.go
   May change: none
+  Red exceptions: none
 
   Root cause:
   The service opens a transaction for each balance.

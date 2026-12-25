@@ -116,8 +116,8 @@ test_names_the_allowed_commands() {
   ralph "$feature"
   expect_done
   sort "$STUB/allowed" | sed '/^$/d' >"$T/allowed"
-  printf '%s\n' make "go test" "$root/scripts/check.sh" | sort | diff - "$T/allowed" ||
-    fail "one command per line"
+  printf '%s\n' make "go test" "$root/scripts/check.sh" "$root/scripts/test-report.sh" | sort |
+    diff - "$T/allowed" || fail "one command per line"
 }
 
 expect_arguments() {

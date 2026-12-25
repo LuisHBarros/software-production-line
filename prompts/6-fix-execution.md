@@ -10,6 +10,8 @@ Implement only the approved fix task [TASK_ID].
 - The affected code, its callers and dependencies.
 - Tests in `PROJECT.md`: the conventions, and the environments that the tests need.
 - [The check](../scripts/check.sh), which runs all quality gates.
+- [The test report](../scripts/test-report.sh), which prints the result of each test. The loop
+  judges the red of the regression test by it.
 
 ## Outputs
 
@@ -46,6 +48,8 @@ Implement only the approved fix task [TASK_ID].
   defect does not occur.
 - The task asks for a regression test, but it is inappropriate or cannot fail before the fix.
   Explain why and propose another way to verify the fix.
+- A new test passes before the fix, and `Red exceptions` of the task does not name it. Only the
+  person can add it there.
 - The fix requires architectural changes, conflicts with `PLAN.md` or reveals a larger problem.
 
 ## Report

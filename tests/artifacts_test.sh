@@ -43,6 +43,7 @@ MD
   Requirements: AC-01
   Depends on: none
   Risk: High
+  Red exceptions: none
 
   Expected behavior:
   - Both balances change.
@@ -53,6 +54,9 @@ MD
   Requirements: AC-01, AC-02
   Depends on: T01
   Risk: Low
+  Red exceptions:
+  - transfer_test.sh refuses a repeated key, also later
+  - Store<Key> keeps the first result
 
 - [ ] T03 — Report the result
 
@@ -68,6 +72,7 @@ MD
 
   Finding: R-001
   Severity: P1
+  Red exceptions: none
 
   Regression test:
   The credit fails after the debit.
@@ -314,7 +319,7 @@ test_rejects_a_missing_setting() {
   local key
   valid_set
   cp "$project" "$T/project"
-  for key in Status "Discovered at" Check "Base branch" "Test paths" "Gate paths" \
+  for key in Status "Discovered at" Check "Test report" "Base branch" "Test paths" "Gate paths" \
     "Allowed commands" Sources Features Learnings; do
     cp "$T/project" "$project"
     change "$project" "/^- $key:/d"
@@ -560,6 +565,32 @@ test_rejects_a_fix_without_a_regression_test_that_does_not_say_why() {
     change "$tasks" -e "s/^  Regression test:\$/  Regression test: $value/" -e "${n}d"
     artifacts "$f"
     expect_problem "$tasks" "$(line "$tasks" "Regression test: $value")" reason
+  done
+}
+
+# The complete set has the valid forms: none, a list, and tasks without the field.
+test_rejects_a_placeholder_in_the_red_exceptions() {
+  local id
+  valid_set
+  cp "$tasks" "$T/tasks"
+  for id in T01 FIX-001; do
+    cp "$T/tasks" "$tasks"
+    change "$tasks" "/ $id —/,/Red exceptions:/s/exceptions: none/exceptions: <test IDs, or none>/"
+    artifacts "$f"
+    expect_problem "$tasks" "$(line "$tasks" "Red exceptions: <")" "Red exceptions"
+  done
+}
+
+test_rejects_a_placeholder_in_the_list_of_red_exceptions() {
+  local item n
+  valid_set
+  cp "$tasks" "$T/tasks"
+  for item in 'transfer_test.sh refuses' 'Store<Key> keeps'; do
+    cp "$T/tasks" "$tasks"
+    change "$tasks" "s/^  - $item.*/  - <test ID>/"
+    artifacts "$f"
+    n=$(line "$tasks" "  - <test ID>")
+    expect_problem "$tasks" "$((n - 2))-$n" "Red exceptions"
   done
 }
 

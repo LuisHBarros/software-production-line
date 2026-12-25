@@ -76,8 +76,8 @@ check_status() {
 }
 
 check_project() {
-  require "$1" Status "Discovered at" Check "Base branch" "Test paths" "Gate paths" \
-    "Allowed commands" Sources Features Learnings
+  require "$1" Status "Discovered at" Check "Test report" "Base branch" "Test paths" \
+    "Gate paths" "Allowed commands" Sources Features Learnings
   check_status "$1"
 }
 
@@ -128,6 +128,10 @@ check_tasks() {
       tested[start] = 1
       if (tolower(text) ~ /^none([^a-z]|$)/ && text !~ /^none — [^ <]/)
         problem(line, "no regression test without a reason: write \"none — <reason>\"")
+    }
+    # An ID can have < and > in it, as in Store<Key>. A placeholder has nothing around them.
+    field == "Red exceptions" && text ~ /^<[^<>]*>$/ {
+      problem(line, "Red exceptions has a placeholder: write none, or one test ID on each line")
     }
     field == "Requirements" {
       for (i = 1; i <= count; i++)

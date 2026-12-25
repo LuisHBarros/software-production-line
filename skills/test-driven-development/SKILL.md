@@ -37,8 +37,12 @@ commit after each. If you were asked for one half, do that one and stop.
 6. Read each failure. The test must fail because the required behavior is missing or incorrect.
    A compilation or import error, a broken environment, a timeout or an unrelated failure is
    not valid evidence. Neither is a test that passes: find out why.
-7. If you cannot produce a meaningful failing test, stop and explain why.
-8. Commit the tests separately.
+7. If `PROJECT.md` has a `Test report`, make it now, with the script that the stage links to.
+   Every new test must be `failed`, no test may be `error`, and no earlier test may be missing or
+   become `skipped`. Correct your tests if they are the reason. If a new test still passes and
+   the task does not name it under `Red exceptions`, stop: only a person adds an exception.
+8. If you cannot produce a meaningful failing test, stop and explain why.
+9. Commit the tests separately.
 
 ## Green
 

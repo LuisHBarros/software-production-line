@@ -54,6 +54,17 @@ test_ends_the_first_checks_after_their_limit() {
   expect_no_processes
 }
 
+# It has the limit of the checks.
+test_ends_the_first_test_report_after_its_limit() {
+  project
+  set_to "Check timeout: 1s"
+  save
+  on report "$hang"
+  ralph "$feature"
+  expect_refused "the test report took longer than 1s"
+  expect_no_processes
+}
+
 # They did not pass, but that says nothing about the new tests.
 test_slow_checks_are_no_failing_test() {
   project

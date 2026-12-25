@@ -31,7 +31,10 @@ Turn the approved findings of the review into fix tasks.
    Acceptance criteria.
 6. List under `May change` the `Gate paths` that the fix has to change, or `none`. Name
    every new dependency under Proposed correction.
-7. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
+7. List under `Red exceptions` the ID of each test that may pass before the fix, for example one
+   that guards existing behavior, and of each existing test that the task renames, removes or
+   skips. Otherwise write `none`. The person approves them with the task.
+8. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
    what it reports about the new tasks.
 
 ## Limits
@@ -46,5 +49,6 @@ Turn the approved findings of the review into fix tasks.
   the person instead of creating its task, and go on with the others.
 - The root cause is in the architecture or the requirements. Recommend a change of `PLAN.md`
   before any implementation, and create no task for that finding.
-- The tasks are written: wait for their approval. Point out every `May change` and every new
-  dependency. The person approves the tasks by committing `TASKS.md`.
+- The tasks are written: wait for their approval. Point out every `May change`, every
+  `Red exceptions` that is not `none`, and every new dependency. The person approves the tasks
+  by committing `TASKS.md`.
