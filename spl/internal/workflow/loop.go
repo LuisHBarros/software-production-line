@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
-	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 )
 
@@ -45,8 +45,7 @@ func (f *facts) attempt(task string) []gitx.Entry {
 
 // ticks says if a commit ticks the box of the task.
 func (f *facts) ticks(commit, task string) bool {
-	done := func(task artifacts.Task) bool { return task.Done }
-	return hasTask(f.tasksIn(commit), task, done) && !hasTask(f.tasksIn(commit+"^"), task, done)
+	return hasTask(f.tasksIn(commit), task, isDone) && !hasTask(f.tasksIn(commit+"^"), task, isDone)
 }
 
 var reverts = regexp.MustCompile(`.*This reverts commit ([0-9a-f]{7,64})`)
@@ -95,7 +94,7 @@ func (f *facts) stopped(next NextAction, loop bool, add adder) {
 	task, stage, ended := recorded["task"], recorded["stage"], recorded["ended"]
 	if task == "" { // no session, but the loop judges the tests of a task each time that it starts
 		if next.Stage == Build {
-			f.rejected(next.Task, add)
+			f.rejected(next.Task, nil, add)
 		}
 		return
 	}
@@ -109,7 +108,7 @@ func (f *facts) stopped(next NextAction, loop bool, add adder) {
 	case recorded["branch"] != f.git.Branch:
 		add(Stopped, file+": the session of "+task+" "+stage+" began on the branch "+recorded["branch"]+
 			". Go back to it")
-	case f.rejected(task, add):
+	case f.rejected(task, recorded, add):
 	case f.waits(recorded):
 		add(Stopped, file+": the loop stopped at "+task+" "+stage+" and did not accept it. "+
 			"Look at what the session did, then start the loop again or commit on top")
@@ -140,40 +139,69 @@ func (f *facts) waits(recorded map[string]string) bool {
 }
 
 // rejected adds a blocker if the last verdict says that the red of the task is not valid, and the
-// tests are still there. The loop comes to the same verdict again, whatever was committed on top.
-func (f *facts) rejected(task string, add adder) bool {
-	file := f.loopFile("production-line-red/" + filepath.Base(f.feature) + "-" + task)
-	text, err := os.ReadFile(file)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			f.keep(err)
-		}
-		return false
-	}
-	lines := strings.Split(string(text), "\n")
-	if lines[0] != f.feature+" "+task+": red is not valid" {
-		return false
-	}
-	tests := ""
-	for _, line := range lines {
-		if sha, ok := strings.CutPrefix(line, "With the tests: "); ok {
-			tests = sha
-			break
-		}
-	}
-	contains, err := f.repository.Contains(tests)
-	f.keep(err)
-	if !contains || !f.ok() {
-		return false
-	}
-	since, err := f.repository.Since(tests)
-	f.keep(err)
-	if f.reverted(since)(tests) {
+// loop will judge the same commits again. That is so whatever was committed on top.
+func (f *facts) rejected(task string, recorded map[string]string, add adder) bool {
+	file, tests := f.verdict(task)
+	if tests == "" || !f.inAttempt(task, tests) && !f.survives(task, recorded) {
 		return false
 	}
 	add(Stopped, f.shown(file)+": the loop rejected the tests of "+task+". A commit on top does not change that: "+
 		"revert the commits of the task")
 	return true
+}
+
+// verdict is the file with the last verdict on a task, and the last commit with its tests. The
+// commit is empty if the red was valid.
+func (f *facts) verdict(task string) (file, tests string) {
+	file = f.loopFile("production-line-red/" + filepath.Base(f.feature) + "-" + task)
+	text, err := os.ReadFile(file)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			f.keep(err)
+		}
+		return file, ""
+	}
+	first, rest, _ := strings.Cut(string(text), "\n")
+	if first != f.feature+" "+task+": red is not valid" {
+		return file, ""
+	}
+	for line := range strings.Lines(rest) {
+		if sha, ok := strings.CutPrefix(line, "With the tests: "); ok {
+			return file, strings.TrimSpace(sha)
+		}
+	}
+	return file, ""
+}
+
+// inAttempt says if the loop still goes on from these tests of a T task: judge_earlier_red.
+func (f *facts) inAttempt(task, tests string) bool {
+	return !strings.HasPrefix(task, "FIX-") && slices.ContainsFunc(f.attempt(task),
+		func(commit gitx.Entry) bool { return commit.SHA == tests })
+}
+
+// survives says if the loop judges a session again that has commits of a person on top:
+// judge_red_below. Of a T task it only judges one with a commit that has not the trailer of the
+// tests, because all others are in the attempt.
+func (f *facts) survives(task string, recorded map[string]string) bool {
+	ended := recorded["ended"]
+	if ended == "" || !f.ok() {
+		return false
+	}
+	contains, err := f.repository.Contains(ended)
+	f.keep(err)
+	if !contains || !f.ok() {
+		return false // a person took commits away or changed them
+	}
+	since, err := f.repository.Since(recorded["before"])
+	f.keep(err)
+	onTop, err := f.repository.Since(ended)
+	f.keep(err)
+	reverted := f.reverted(onTop)
+	return slices.ContainsFunc(since, func(commit gitx.Entry) bool {
+		tagged := f.own(commit.Commit) && commit.Task == task && commit.Step == "test"
+		return !slices.Contains(onTop, commit) && !reverted(commit.SHA) &&
+			(strings.HasPrefix(task, "FIX-") || !tagged)
+	})
 }
 
 // loopFile is a file of the loop in the Git directory.

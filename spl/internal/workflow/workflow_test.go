@@ -131,6 +131,12 @@ func (r repo) finish(task string) {
 	r.save("")
 }
 
+func (r repo) reopen(task string) {
+	r.Helper()
+	r.edit(tasks, "- [x] "+task+" ", "- [ ] "+task+" ")
+	r.save("")
+}
+
 // verify writes a VERIFICATION.md for HEAD.
 func (r repo) verify(status, recommendation string) {
 	r.Helper()
@@ -297,6 +303,48 @@ func TestNextHasARuleForEachStage(t *testing.T) {
 			return want{workflow.Verification, "", r.at(tasks, "- [x] FIX-002") +
 				"FIX-002 was finished after the verified commit"}
 		}},
+		// README: to repeat a task, revert all its commits, so that its box is open again.
+		{"a fix that was done again after the verification", func(r repo) want {
+			r.verified()
+			r.reopen("FIX-001")
+			r.finish("FIX-001")
+			return want{workflow.Verification, "", r.at(tasks, "- [x] FIX-001") +
+				"FIX-001 was finished after the verified commit"}
+		}},
+		{"a fix that was done again after requested changes", func(r repo) want {
+			r.fixesDone()
+			r.verify("UNRESOLVED", "REQUEST_CHANGES")
+			r.reopen("FIX-001")
+			r.finish("FIX-001")
+			r.save("")
+			return want{workflow.Verification, "", r.at(tasks, "- [x] FIX-001") +
+				"FIX-001 was finished after the verified commit"}
+		}},
+		{"a fix that was done again and is not committed", func(r repo) want {
+			r.verified()
+			r.reopen("FIX-001")
+			r.edit(tasks, "- [ ] FIX-001", "- [x] FIX-001")
+			return want{workflow.Verification, "", r.at(tasks, "- [x] FIX-001") +
+				"FIX-001 was finished after the verified commit"}
+		}},
+		{"a verification of whatever HEAD is", func(r repo) want {
+			r.verified()
+			r.edit(verification, r.git("rev-parse", "HEAD^"), "HEAD")
+			return want{workflow.Verification, "", r.at(verification, "- Verified commit") +
+				"the verified commit is not in this repository"}
+		}},
+		{"an approval with a finding that could not be verified", func(r repo) want {
+			r.fixesDone()
+			r.verify("BLOCKED", "APPROVE")
+			return want{workflow.Verification, "", r.at(verification, "Status: BLOCKED") +
+				"R-001 is BLOCKED. Provide what is missing first"}
+		}},
+		{"an approval with a finding that is not resolved", func(r repo) want {
+			r.fixesDone()
+			r.verify("PARTIALLY_RESOLVED", "APPROVE")
+			return want{workflow.FixPlanning, "", r.at(verification, "Status: PARTIALLY_RESOLVED") +
+				"R-001 is PARTIALLY_RESOLVED"}
+		}},
 		{"requested changes", func(r repo) want {
 			r.fixesDone()
 			r.verify("PARTIALLY_RESOLVED", "REQUEST_CHANGES — R-001 is partial")
@@ -417,6 +465,28 @@ func TestNextHasARuleForEachStage(t *testing.T) {
 				t.Errorf("because\n%s, want\n%s", got.Reason, want.reason)
 			}
 		})
+	}
+}
+
+// A merge brings the ticked boxes to a branch that did not have them, but it is no new fix.
+func TestNextKeepsTheVerificationOfAMergedBranch(t *testing.T) {
+	r := newRepo(t)
+	r.git("switch", "-qc", "side")
+	r.verified()
+	r.git("switch", "-q", branch)
+	r.save("") // so that the merge has news from both sides
+	r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+	if got := r.next(); got.Stage != workflow.Learn {
+		t.Errorf("after the merge next is %q because %s, want %q", got.Stage, got.Reason, workflow.Learn)
+	}
+
+	r.git("switch", "-qc", "again")
+	r.reopen("FIX-001")
+	r.finish("FIX-001")
+	r.git("switch", "-q", branch)
+	r.git("merge", "-q", "--no-ff", "-m", "merge", "again")
+	if got := r.next(); got.Stage != workflow.Verification {
+		t.Errorf("after a new fix next is %q because %s, want %q", got.Stage, got.Reason, workflow.Verification)
 	}
 }
 

@@ -63,6 +63,7 @@ func (f *facts) openTask() (NextAction, bool) {
 }
 
 func isOpen(task artifacts.Task) bool { return !task.Done }
+func isDone(task artifacts.Task) bool { return task.Done }
 func isFix(task artifacts.Task) bool  { return strings.HasPrefix(task.ID, "FIX-") }
 
 // work is the stage that the loop runs for an open task.
@@ -184,50 +185,74 @@ func (f *facts) verification() (NextAction, bool) {
 		return action, true
 	}
 	recommendation := f.Verification.Recommendation
-	switch recommendation.Text {
-	case "APPROVE":
-		return goOn()
-	case "REQUEST_CHANGES":
-		if finding, ok := f.blocked(); ok {
-			return is(Verification, "", at(finding.Status.Source,
-				"%s is BLOCKED. Provide what is missing first", finding.ID))
-		}
+	unresolved, needsFix := f.withStatus("UNRESOLVED", "PARTIALLY_RESOLVED")
+	blocked, unclear := f.withStatus("BLOCKED")
+	switch {
+	case unclear && !needsFix:
+		return is(Verification, "", at(blocked.Status.Source,
+			"%s is BLOCKED. Provide what is missing first", blocked.ID))
+	case recommendation.Text == "REQUEST_CHANGES":
 		return is(FixPlanning, "", at(recommendation.Source, "the recommendation is REQUEST_CHANGES"))
+	case needsFix:
+		return is(FixPlanning, "", at(unresolved.Status.Source, "%s is %s", unresolved.ID, unresolved.Status.Text))
+	case recommendation.Text == "APPROVE":
+		return goOn()
 	}
 	return is(Verification, "", at(recommendation.Source,
 		"the recommendation is neither APPROVE nor REQUEST_CHANGES"))
 }
 
-// outdated says that the verification did not see the last fix.
+// outdated says that the verification did not see the last fix. That can also be one that was
+// reverted and done again: then its box was ticked before, and a later commit ticks it once more.
 func (f *facts) outdated() (NextAction, bool) {
 	commit := f.Verification.VerifiedCommit
-	exists, err := f.repository.Exists(commit.Text)
-	f.keep(err)
-	if !exists {
+	if !f.exists(commit.Text) {
 		return is(Verification, "", at(commit.Source, "the verified commit is not in this repository"))
 	}
-	verified := f.tasksIn(commit.Text)
+	again := f.tickedSince(commit.Text)
+	verified, committed := f.tasksIn(commit.Text), f.tasksIn("HEAD")
 	for _, task := range f.Tasks {
-		if isFix(task) && !hasTask(verified, task.ID, func(task artifacts.Task) bool { return task.Done }) {
+		if !isFix(task) {
+			continue
+		}
+		if again[task.ID] || !hasTask(verified, task.ID, isDone) || !hasTask(committed, task.ID, isDone) {
 			return is(Verification, "", at(task.Source, "%s was finished after the verified commit", task.ID))
 		}
 	}
 	return goOn()
 }
 
-// blocked is a finding that could not be verified, if no other one needs a new fix.
-func (f *facts) blocked() (finding artifacts.Verified, ok bool) {
-	for _, verified := range f.Verification.Findings {
-		switch verified.Status.Text {
-		case "UNRESOLVED", "PARTIALLY_RESOLVED":
-			return verified, false
-		case "BLOCKED":
-			if !ok {
-				finding, ok = verified, true
+// tickedSince has the tasks whose box was ticked by a commit after this one.
+func (f *facts) tickedSince(commit string) map[string]bool {
+	since, err := f.repository.Since(commit, ":(literal)"+f.name("TASKS.md"))
+	f.keep(err)
+	found := map[string]bool{}
+	for _, later := range since {
+		// Where a shallow clone starts, every file looks new.
+		hasParent, err := f.repository.Exists(later.SHA + "^")
+		f.keep(err)
+		if !hasParent {
+			continue
+		}
+		// A merge has two parents. It brings a box that one of them has, and does not tick it.
+		before := append(f.tasksIn(later.SHA+"^"), f.tasksIn(later.SHA+"^2")...)
+		for _, task := range f.tasksIn(later.SHA) {
+			if task.Done && !hasTask(before, task.ID, isDone) {
+				found[task.ID] = true
 			}
 		}
 	}
-	return finding, ok
+	return found
+}
+
+// withStatus is the first finding that the verification gave one of these.
+func (f *facts) withStatus(statuses ...string) (finding artifacts.Verified, ok bool) {
+	for _, verified := range f.Verification.Findings {
+		if slices.Contains(statuses, verified.Status.Text) {
+			return verified, true
+		}
+	}
+	return artifacts.Verified{}, false
 }
 
 // learning has the rules for stages 8 and 9. All features share the learnings.

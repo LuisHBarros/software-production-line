@@ -22,11 +22,19 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	add := func(kind BlockerKind, reason string) { found = append(found, Blocker{kind, reason}) }
 
 	loop := slices.Contains([]string{Test, Build, FixExecution}, next.Stage)
-	if loop || next.Stage == ApplyLearning {
-		f.branch(add)
+	commits := loop || next.Stage == ApplyLearning
+	if commits && f.git.Branch == "" {
+		add(Detached, "HEAD is on no branch. Go back to one first")
+	}
+	var missing []string
+	if loop {
+		missing = f.missing(next.Task, add)
+	}
+	if commits {
+		f.protected(add)
 	}
 	if loop {
-		f.files(next.Task, add)
+		f.changes(missing, add)
 		f.sources(add)
 	}
 	f.stopped(next, loop, add)
@@ -38,11 +46,10 @@ func (f *facts) blockers(next NextAction) []Blocker {
 
 type adder func(kind BlockerKind, reason string)
 
-// branch is require_branch and require_feature_branch in scripts/loop/start.sh.
-func (f *facts) branch(add adder) {
+// protected is require_feature_branch in scripts/loop/start.sh.
+func (f *facts) protected(add adder) {
 	name := f.git.Branch
 	if name == "" {
-		add(Detached, "HEAD is on no branch. Go back to one first")
 		return
 	}
 	if name == f.base {
@@ -58,8 +65,8 @@ func (f *facts) branch(add adder) {
 	}
 }
 
-// files is require_committed and require_no_changes.
-func (f *facts) files(task string, add adder) {
+// missing has the artifacts that are not in Git: require_committed.
+func (f *facts) missing(task string, add adder) []string {
 	names := []string{f.projectFile, f.name("PLAN.md"), f.name("TASKS.md")}
 	if strings.HasPrefix(task, "FIX-") {
 		names = append(names, f.name("REVIEW.md"))
@@ -67,7 +74,7 @@ func (f *facts) files(task string, add adder) {
 	var missing []string
 	for _, name := range names {
 		if !f.ok() {
-			return
+			return nil
 		}
 		_, committed, err := f.repository.File("HEAD", name)
 		f.keep(err)
@@ -76,6 +83,11 @@ func (f *facts) files(task string, add adder) {
 			missing = append(missing, name)
 		}
 	}
+	return missing
+}
+
+// changes is require_no_changes, without the files that are only added.
+func (f *facts) changes(missing []string, add adder) {
 	changed := slices.DeleteFunc(slices.Clone(f.git.Changed), func(file string) bool {
 		return slices.Contains(missing, file)
 	})
@@ -86,16 +98,24 @@ func (f *facts) files(task string, add adder) {
 
 var commitName = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
+// exists says if this is the SHA of a commit. A branch or HEAD is none, because it would always be
+// up to date.
+func (f *facts) exists(sha string) bool {
+	if !f.ok() || !commitName.MatchString(sha) {
+		return false
+	}
+	exists, err := f.repository.Exists(sha)
+	f.keep(err)
+	return exists
+}
+
 // sources is require_current_sources.
 func (f *facts) sources(add adder) {
 	discovered, sources := f.required("Discovered at"), f.required("Sources")
 	if !f.ok() {
 		return
 	}
-	exists, err := f.repository.Exists(discovered.Text)
-	f.keep(err)
-	// Not a branch, which would always be up to date.
-	if !exists || !commitName.MatchString(discovered.Text) {
+	if !f.exists(discovered.Text) {
 		add(Sources, at(discovered.Source,
 			"no commit of this repository. Refresh PROJECT.md with project-discovery"))
 		return

@@ -15,6 +15,12 @@ func TestMatchesIsThePatternOfBash(t *testing.T) {
 		"feature/[a-z]", "feature/[!a-z]", "feature/[^x]", "feature/[xy]*", "[ef]*", "[[:lower:]]*x", "feature/[[:digit:]]",
 		"a[b]c", "a[[]b[]]c", "a[]]b", "a[!]]b", "a[^]b]b", `a[\]]b`, `a[\\]b`, "a[x-]b", "a[-x]b", "a[x^]b", "a[!^]b", "a[&&]*b",
 		"[", "a[b", "a[]b", "]", "a]b", "(a|b)*", "a-b|x", "$", "^a-b$",
+		// In [[ ]] the extended patterns always count.
+		"!(hotfix/*)", "!(feature/*)", "!(feature/x)", "!(*)", "!()", "!(a)*", "*!(x)", "a!(-)b", "@(feature|hotfix)/*",
+		"@(feature|release)/!(1*)", "@(feature)", "@(a-b", "@(a|b", "+([a-z])/x", "+(a|-|b)", "+(f)x", "*(a|b)-b", "*(z)a-b",
+		"a*(-)b", "a?(-)b", "?(z)a-b", "?(feature/)x", "@(!(feature)/x|a-b)", "+(@(a|b)|-)", "a@(\\||-)b", "@(a[)]|a-b)", "@()a-b",
+		`feature/[\x]`, `a[\-]b`, `a[\]]b`, "a[+--]b", "a[a-]b", "[z-a]-b", "[[:foo:]]-b", "[[.a.]]-b", "[[=a=]]-b", "a[[:punct:]]b",
+		"[[:alpha:]-]*", "[[:x]-b", "[!]", "[^]", "a[!-]b", "a+b", "fix+(+)a.b", "fix[+]a.b", "*(*)", "+(*)", "!(!(feature/x))",
 	}
 	script := `names=("${@:1:$1}"); names=("${names[@]:1}"); shift "$1"
 for name in "${names[@]}"; do for pattern; do [[ $name == $pattern ]] && echo yes || echo no; done; done`
