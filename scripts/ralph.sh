@@ -9,17 +9,14 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 # The files in loop/ name each other without a directory.
-# shellcheck source-path=SCRIPTDIR/loop source=loop/prompt.sh
-. "$(dirname "${BASH_SOURCE[0]}")/loop/prompt.sh"
+# shellcheck source-path=SCRIPTDIR/loop source=loop/session.sh
+. "$(dirname "${BASH_SOURCE[0]}")/loop/session.sh"
 
-commits=()  # of the current task, the oldest first
 report=     # the last test report
 passing=    # the last commit that had a report without failures
 passing_report=
 tests_alone= # a commit without a branch, with only the changes of the tests of a task
 judged=     # the task of an earlier session, if its red was judged in this run
-# The places where the scripts look for it. No session can add one.
-project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 project_override=${PRODUCTION_LINE_DIR:-}
 declare -A protected_commands=()
 
@@ -91,119 +88,6 @@ run_task() { # <task>
   accept_session
   finished+=("$1: $(git show -s --format=%h "${commits[@]}" | paste -sd' ' -)")
   commits=()
-}
-
-run_session() { # <task> <stage>
-  local text count file
-  step="$1 $2"
-  text=$(session_text "$1" "$2")
-  count=${GIT_CONFIG_COUNT:-0}
-
-  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2" "project=$project")
-  session+=("before=$(git rev-parse HEAD)" "settings=$(git_settings)")
-  session+=("${commits[@]/#/earlier=}")
-  list ls-files -z --others --exclude-standard
-  session+=("${files[@]/#/untracked=}")
-  list_hidden
-  session+=("${files[@]/#/hidden=}")
-  for file in "${project_files[@]}"; do [[ -e $file ]] || session+=("missing=$file"); done
-  save_session || fail "cannot write $state"
-
-  echo "== $step"
-  # The last three make Git replace every URL that it pushes to.
-  limited "$stage_timeout" \
-    env PL_TASK="$1" PL_STAGE="$2" PL_ALLOWED_COMMANDS="$(allowed_commands)" \
-    GIT_CONFIG_COUNT=$((count + 1)) \
-    "GIT_CONFIG_KEY_$count=url.push-is-blocked://.pushInsteadOf" "GIT_CONFIG_VALUE_$count=" \
-    "$adapter" "${agent_arguments[@]}" <<<"$text"
-  ! took_too_long || fail "the session took longer than $stage_timeout"
-  ((status == 0)) || fail "the session failed (exit $status)"
-  check_branch
-  [[ $(git rev-parse HEAD) != "$(recorded before)" ]] || fail "nothing was committed"
-  check_session
-}
-
-# Everything that the session must not have done. Puts its commits in commits, after those of
-# the task from earlier sessions.
-check_session() {
-  local task stage before new commit
-  task=$(recorded task)
-  stage=$(recorded stage)
-  before=$(recorded before)
-  check_branch
-  git merge-base --is-ancestor "$before" HEAD || fail "history was rewritten"
-  look_around
-  [[ -z $problem ]] || fail "$problem"
-  require_no_changes
-
-  mapfile -t commits < <(recorded earlier)
-  new=$(git rev-list --reverse "$before..$(ended)")
-  for commit in $new; do
-    check_commit "$commit" "$task" "$stage"
-    warn_about "$commit" "$task"
-    commits+=("$commit")
-  done
-}
-
-check_branch() {
-  [[ $(git symbolic-ref -q HEAD) == "refs/heads/$(recorded branch)" ]] || fail "the branch changed"
-}
-
-# What a session can change without a commit. Sets problem, or forgets how it was before: what
-# changes from then on is not the work of the session.
-look_around() {
-  local entry before untracked missing=() rest=()
-  problem=
-  before=$(recorded settings)
-  [[ -n $before ]] || return 0
-  if [[ $(git_settings) != "$before" ]]; then
-    problem="the Git configuration or a hook changed"
-    return
-  fi
-  # Also if Git ignores it, because the next run would read it.
-  list_recorded missing
-  for entry in "${files[@]}"; do
-    [[ ! -e $entry ]] || { problem="changed protected files: $entry"; return; }
-  done
-  list_recorded hidden
-  rest=("${files[@]}")
-  list_hidden
-  except "${rest[@]}"
-  ((${#files[@]} == 0)) || { problem="changes hidden from Git: $(joined "${files[@]}")"; return; }
-  list_recorded untracked
-  untracked=("${files[@]}")
-  list ls-files -z --others --exclude-standard
-  except "${untracked[@]}"
-  ((${#files[@]} == 0)) ||
-    { problem="new files that are not committed: $(joined "${files[@]}")"; return; }
-
-  for entry in "${untracked[@]}"; do
-    [[ -e $entry || -L $entry ]] || missing+=("$entry")
-  done
-  ((${#missing[@]} == 0)) ||
-    warn "the session deleted files that were not in Git: $(joined "${missing[@]}")"
-
-  rest=()
-  for entry in "${session[@]}"; do
-    [[ $entry == @(settings|untracked|hidden|missing)=* ]] || rest+=("$entry")
-  done
-  session=("${rest[@]}")
-  save_session || fail "cannot write $state"
-}
-
-# What is allowed, but worth a look.
-warn_about() { # <commit> <task>
-  local id
-  id=$(git rev-parse --short "$1")
-  [[ " $2 test $2 build $2 fix " == *" $(trailer_of "$1") "* ]] ||
-    warn "$id has no trailer, so a new run cannot continue there"
-  list_committed "$1" ":(glob)**/.gitignore"
-  ((${#files[@]} == 0)) ||
-    warn "$id changes $(joined "${files[@]}"): look for files that are not committed"
-  ((${#tests[@]})) || return 0
-  # A test that only moved is not deleted.
-  list diff-tree -r --name-only -M --diff-filter=D -z "$1^" "$1" -- "${tests[@]}"
-  ((${#files[@]} == 0)) || warn "$id deletes tests: $(joined "${files[@]}")"
 }
 
 # False if the checks fail. Checks that take too long say nothing, so they are an error.
@@ -419,44 +303,6 @@ judge_earlier_red() { # <task>
 }
 
 # --- What a session may commit
-
-# The same rules after a session and at the start of the loop, one commit at a time.
-check_commit() { # <commit> <task> <stage>
-  ! git rev-parse -q --verify "$1^2" >/dev/null || fail "a merge was committed"
-  check_protected_files "$1" "$2"
-  check_box "$1" "$2" "$3"
-  [[ $3 != 3-build ]] || check_tests_unchanged "$1"
-}
-
-check_protected_files() { # <commit> <task>
-  local may_change changed
-  list_committed "$1" "${artifacts[@]}"
-  ((${#files[@]} == 0)) || fail "changed protected files: $(joined "${files[@]}")"
-
-  # As it was before the commit, so that a session cannot give itself the permission.
-  mapfile -t may_change < <(items "$(git show "$1^:$tasks" | task_field "$2" "May change")")
-  list_committed "$1" "${may_change[@]}"
-  changed=("${files[@]}")
-  list_committed "$1" "${gates[@]}"
-  except "${changed[@]}"
-  ((${#files[@]} == 0)) || fail "changed protected files: $(joined "${files[@]}")"
-}
-
-check_box() { # <commit> <task> <stage>
-  local before after open=$'\n'"- [ ] $2 " done=$'\n'"- [x] $2 "
-  # The dot keeps the empty lines at the end, and the first line gets a line break too.
-  before=$'\n'$(git show "$1^:$tasks"; echo .)
-  after=$'\n'$(git show "$1:$tasks" || true; echo .)
-  [[ $after != "$before" ]] || return 0
-  [[ $after == "${before/"$open"/"$done"}" ]] ||
-    fail "changed more than its box in TASKS.md"
-  [[ $3 != 2-test ]] || fail "marked as completed before the implementation"
-}
-
-check_tests_unchanged() { # <commit>
-  list_committed "$1" "${tests[@]}"
-  ((${#files[@]} == 0)) || fail "changed tests: $(joined "${files[@]}")"
-}
 
 # Checks can also fail because of other changes.
 require_a_test() {
@@ -738,47 +584,6 @@ reverted_by() { # <commit>
   local id
   git show -s --format=%B "$1" | sed -nE 's/.*This reverts commit ([0-9a-f]{7,64}).*/\1/p' |
     while read -r id; do git rev-parse -q --verify "$id^{commit}" || true; done
-}
-
-# One file for each feature and branch, in the Git directory of the worktree.
-state_file() {
-  local id
-  id=$(git hash-object --stdin <<<"$branch $feature")
-  echo "$(git rev-parse --absolute-git-dir)/production-line.$id"
-}
-
-# In one step, so that a killed loop leaves the old file or the new one.
-save_session() { printf '%s\0' "${session[@]}" >"$state.new" && mv -f "$state.new" "$state"; }
-
-accept_session() {
-  session=()
-  rm -f "$state"
-  state=$(state_file)
-}
-
-replace_recorded() { # <key> <value>
-  local entry rest=()
-  for entry in "${session[@]}"; do [[ $entry == "$1="* ]] || rest+=("$entry"); done
-  session=("${rest[@]}" "$1=$2")
-}
-
-# The last commit of the session.
-ended() {
-  local commit
-  commit=$(recorded ended)
-  if [[ -n $commit ]]; then echo "$commit"; else git rev-parse HEAD; fi
-}
-
-list_recorded() { # <key>: puts its values in files
-  local entry
-  files=()
-  for entry in "${session[@]}"; do [[ $entry != "$1="* ]] || files+=("${entry#*=}"); done
-}
-
-recorded() { # <key>: prints its values, which have no line breaks
-  local files
-  list_recorded "$1"
-  ((${#files[@]} == 0)) || printf '%s\n' "${files[@]}"
 }
 
 # --- What the loop needs to start

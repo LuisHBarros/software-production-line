@@ -59,7 +59,7 @@ it needs exist, so that it is `failed` and not `error` before the build.
   - `next_task` and `is_ticked` with open and completed tasks.
   - `with_links` with a link to a skill and one to another file.
 
-- [ ] T03 — Move the rules for commits and the session
+- [x] T03 — Move the rules for commits and the session
 
   Requirements: AC-02, AC-09
   Depends on: T02
