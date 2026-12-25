@@ -21,6 +21,7 @@ child=      # the command that has a time limit
 marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
 lock=       # the file descriptor of the lock
 detached=   # set while the loop looks at an older commit
+left=       # the last commit of the branch, while it is set
 session=()  # what is known about a session that is not accepted yet, like "task=T01"
 state=      # the file with the same, for the next run
 ending=     # set at the end of the loop
@@ -491,6 +492,8 @@ read_test_paths() { # <value of the setting Test paths>
 
 go_to() { # <commit>
   [[ $(git rev-parse HEAD) != "$1" ]] || return 0
+  # Where the branch was, for the case that the loop cannot go back.
+  [[ -n $detached ]] || left=$(git rev-parse HEAD)
   detached=1
   git switch -q --detach "$1" || fail "git switch failed"
 }
@@ -499,6 +502,20 @@ back_to_branch() {
   [[ -n $detached ]] || return 0
   git switch -q "$branch" || return 1
   detached=
+}
+
+# The loop leaves the branch only without changes, so changes to tracked files on an older commit
+# come from the check or the test report. A stash takes no file that Git does not track.
+stash_changes() {
+  local changed id
+  [[ -n $detached ]] || return 0
+  changed=$(git status --porcelain --untracked-files=no) || return 1
+  [[ -n $changed ]] || return 0
+  id=$(git rev-parse --short HEAD)
+  git stash push -q -m "production line: changes on $id" || return 1
+  id=$(git rev-parse --short refs/stash) || return 1
+  warn "the check or the test report changed tracked files. They are in the stash $id:" \
+    "git stash apply $id"
 }
 
 # --- What an earlier run left
@@ -1057,6 +1074,7 @@ end() { # <exit code> <result>
   local task
   stop_processes
   [[ -z $scratch ]] || rm -rf "$scratch"
+  stash_changes || warn "cannot stash the changes to tracked files"
   back_to_branch || warn "HEAD is still on an older commit. To go back: git switch $branch"
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
@@ -1072,12 +1090,18 @@ end() { # <exit code> <result>
 # For the next run, with the last commit of the session. What the session left is looked at now,
 # because later nobody can tell it from the work of a person.
 keep_failure() {
-  local problem
+  local problem commit on
   [[ -z $ending ]] || return 0
   ending=1
   if [[ -z $(recorded ended) ]]; then
-    replace_recorded ended "$(git rev-parse HEAD)"
-    replace_recorded ended_on "$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')"
+    if [[ -n $detached ]]; then # HEAD is an older commit, not where the session ended
+      commit=$left on=$branch
+    else
+      commit=$(git rev-parse HEAD)
+      on=$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')
+    fi
+    replace_recorded ended "$commit"
+    replace_recorded ended_on "$on"
   fi
   save_session && look_around
 }

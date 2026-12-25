@@ -257,7 +257,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   both, the last line is the same as before and T02 has no session. After a revert of the commits of
   the fix, the task starts again.
 
-- [ ] FIX-003 — Remember the end of a session before the loop leaves the branch
+- [x] FIX-003 — Remember the end of a session before the loop leaves the branch
 
   Finding: R-004
   Severity: P1
