@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -664,6 +665,70 @@ func TestTheDiffShowsAnError(t *testing.T) {
 	p.expectRow(fileRow, "1/4 discount.go")
 }
 
+// The diff is still there behind an error of the points, but its keys must not change what nobody sees.
+func TestAnErrorHasItsOwnKeys(t *testing.T) {
+	project := discounts(t)
+	p := compare(t, project, sizes[0])
+	hidden := project + "-hidden"
+	if err := os.Rename(project, hidden); err != nil {
+		t.Fatal(err)
+	}
+	p.press(letter('p'))
+	contains(t, p.screen(), "Error", "p points", "esc back")
+	lacks(t, p.screen(), "hunk", "search")
+	p.press(right, letter('s'), letter('/'))
+	contains(t, p.screen(), "p points")
+	p.press(letter('w'))
+	if err := os.Rename(hidden, project); err != nil {
+		t.Fatal(err)
+	}
+	p.press(letter('p'), escape)
+	p.expectRow(viewRow, "── unified ─")
+	p.expectRow(fileRow, "1/4 discount.go")
+}
+
+// waiting presses a key whose answer has not come yet, and then starts a search.
+func (p *person) waiting(key tea.KeyPressMsg) (answer tea.Cmd) {
+	p.Helper()
+	app, answer := p.app.Update(key)
+	p.app = app
+	if answer == nil {
+		p.Fatal("the key asks for nothing")
+	}
+	p.press(letter('/'))
+	contains(p.T, p.screen(), "enter search")
+	return answer
+}
+
+// The list of points takes the keys when it opens, and not the search that it hides.
+func TestThePointsEndASearch(t *testing.T) {
+	p := compare(t, discounts(t), sizes[0])
+	p.run(p.waiting(letter('p')))
+	contains(t, p.screen(), "> Merge base", "↑/↓ choose")
+	p.press(down)
+	contains(t, p.screen(), "> Reviewed commit")
+}
+
+func TestAnErrorEndsASearch(t *testing.T) {
+	for _, key := range []rune{'p', 'w'} {
+		t.Run(string(key), func(t *testing.T) {
+			project := discounts(t)
+			p := compare(t, project, sizes[0])
+			answer := p.waiting(letter(key))
+			if err := os.Rename(project, project+"-hidden"); err != nil {
+				t.Fatal(err)
+			}
+			p.run(answer)
+			if !strings.Contains(p.screen(), "p points") {
+				t.Fatalf("the error does not have its own keys:\n%s", p.screen())
+			}
+			p.write("x")
+			p.press(enter)
+			contains(t, p.screen(), "Error", "p points")
+		})
+	}
+}
+
 // An answer that comes after the one to a later key is an old one.
 func TestAnOldAnswerDoesNotCount(t *testing.T) {
 	p := compare(t, discounts(t), sizes[0])
@@ -745,6 +810,28 @@ func TestALargeDiff(t *testing.T) {
 	contains(t, p.screen(), "50001 + var x")
 	// The colors of such a hunk would take too long.
 	lacks(t, p.colored(), "\x1b[35mvar")
+}
+
+// A minified file can be one line with more than a thousand rows. A key must not go through all of it for
+// each of them.
+func TestAVeryLongLine(t *testing.T) {
+	project := testrepo.New(t, "go")
+	git(t, project, "switch", "-q", "-c", "feature/tips")
+	write(t, project, "a.min.js", strings.Repeat("function f(b,c){return b+c*2};", 3_000)+"\n")
+	commit(t, project, "feat: minified")
+	p := compare(t, project, sizes[1])
+	contains(t, p.colored(), "\x1b[35mfunction") // the colors are there before it starts to count
+	const keys = 10
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range keys {
+		p.press(down)
+		p.colored()
+	}
+	runtime.ReadMemStats(&after)
+	if each := (after.TotalAlloc - before.TotalAlloc) / keys; each > 5_000_000 {
+		t.Errorf("a key needs %d bytes, as if the colors of the whole line were copied for each row", each)
+	}
 }
 
 func TestTheDiffOfTheDirectoryBelowTheRoot(t *testing.T) {
