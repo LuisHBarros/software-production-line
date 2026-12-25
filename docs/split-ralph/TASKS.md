@@ -143,7 +143,7 @@ until `PROJECT.md` is refreshed and approved again.
 
 ## Review fixes
 
-- [ ] FIX-001 — Check where the loop declares shared variables
+- [x] FIX-001 — Check where the loop declares shared variables
 
   Finding: R-002
   Severity: P3

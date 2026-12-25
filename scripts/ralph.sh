@@ -12,8 +12,9 @@ shopt -s inherit_errexit
 # file loads the one below it. From top to bottom: start, recovery, checks, verdict, session, commits,
 # prompt, tasks, git, process and end, which loads lib.sh. The first lines of each say what it is for.
 # A shared variable is declared in the lowest file that reads it, and a file uses only those that it
-# or a file below declares. shellcheck enforces this. Functions have no such rule, because all files
-# are loaded before main starts.
+# or a file below declares. shellcheck notices a variable that is used too low, and
+# .production-line/check-loop-variables.sh one that is declared too high. Functions have no such
+# rule, because all files are loaded before main starts.
 # The files in loop/ name each other without a directory.
 # shellcheck source-path=SCRIPTDIR/loop source=loop/start.sh
 . "$(dirname "${BASH_SOURCE[0]}")/loop/start.sh"
