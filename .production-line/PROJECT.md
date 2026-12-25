@@ -1,7 +1,7 @@
 # Project — software-production-line
 
-- Status: APPROVED
-- Discovered at: 8a0ad5ccc26ca489096a7bf429a8d0b090be8a78
+- Status: PROPOSED
+- Discovered at: 308788cf45f3be43fd6be81fbad12bcd9dad9595
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
@@ -13,10 +13,10 @@ What has no source goes only under Assumptions.
 
 - Check: .production-line/check.sh
 - Base branch: main
-- Test paths: tests/
-- Gate paths: .production-line/check.sh, .shellcheckrc, tests/run.sh, tests/report.sh, tests/helpers.sh
-- Allowed commands: .production-line/check.sh, tests/run.sh, shellcheck, bash -n
-- Sources: CLAUDE.md, .production-line/check.sh, .shellcheckrc, tests/run.sh
+- Test paths: tests/, spl/*_test.go, spl/*testdata/*
+- Gate paths: .production-line/check.sh, .shellcheckrc, tests/run.sh, tests/report.sh, tests/helpers.sh, .github/workflows/, spl/go.mod, spl/go.sum
+- Allowed commands: .production-line/check.sh, tests/run.sh, shellcheck, bash -n, go test, go vet, gofmt
+- Sources: CLAUDE.md, .production-line/check.sh, .shellcheckrc, tests/run.sh, tests/report.sh, spl/go.mod, .github/workflows/
 - Features: docs
 - Learnings: docs/LEARNINGS.md
 - Test report: tests/report.sh
@@ -27,6 +27,7 @@ What has no source goes only under Assumptions.
 - Bash, for the scripts, the adapters and the tests, with no test framework (`git ls-files`,
   tests/run.sh)
 - Go, Python and TypeScript only as small projects that the tests use (tests/stacks_test.sh)
+- Go 1.27 for `spl/`, the terminal app, a module of its own (spl/go.mod)
 
 ## Architecture and boundaries
 
@@ -36,11 +37,19 @@ What has no source goes only under Assumptions.
 - The loop sends the rules, the prompt and its skills as one text (scripts/loop/prompt.sh,
   `session_text`)
 - Files and commits carry the state between sessions (CLAUDE.md, How the parts fit together)
-- Only a person sets `APPROVED`, `REJECTED` or `DEFERRED` (CLAUDE.md, How the parts fit together)
+- Only a person sets `APPROVED`, `REJECTED` or `DEFERRED`; `spl` only on a key press in an
+  interactive terminal (CLAUDE.md, How the parts fit together)
+- What depends on one agent in `spl/` is only in `spl/internal/agents/` (CLAUDE.md, Where something
+  goes)
 
 ## Dependencies
 
-- No package manager or lock file (`git ls-files`)
+- No package manager or lock file for the framework (`git ls-files`)
+- Go modules for `spl/`: `spl/go.mod` and `spl/go.sum` hold every library of v1, added by a person
+  before phase 1. Bubble Tea, Bubbles and Lip Gloss v2 (charm.land), Chroma v2, modernc.org/sqlite
+  and golang.org/x/term. A session may not change them (spl/go.mod, CLAUDE.md, Where something goes)
+- They are marked `// indirect` until code imports them, so `go mod tidy` would remove them before
+  that (spl/go.mod)
 - The gates need Git, Bash, shellcheck, Go, Python 3 and Node.js (CLAUDE.md, Commands)
 
 ## Commands
@@ -52,6 +61,8 @@ What has no source goes only under Assumptions.
 | Syntax of one script | `bash -n <file>` | .production-line/check.sh |
 | Lint of one script | `shellcheck <file>` | .production-line/check.sh |
 | Every test | `tests/run.sh` | tests/run.sh |
+| Go tests of spl | `go test ./...` in `spl/` | .production-line/check.sh |
+| Vet and format of spl | `go vet ./...` and `gofmt -l .` in `spl/` | .production-line/check.sh |
 | One test file | `tests/run.sh <name>_test.sh` | CLAUDE.md, Commands |
 
 ## Quality gates
@@ -59,6 +70,8 @@ What has no source goes only under Assumptions.
 - `bash -n` and shellcheck on every `*.sh` file, also those that are not committed yet, and
   then the tests (.production-line/check.sh)
 - It fails if shellcheck is not installed (.production-line/check.sh)
+- Once `spl/` has a Go file: `gofmt -l`, `go vet ./...` and `go test ./...` there, and it fails if
+  Go is not installed (.production-line/check.sh)
 - Last run: exit code 0, 20 s, every gate (`.production-line/check.sh`)
 
 ## Tests
@@ -74,11 +87,14 @@ What has no source goes only under Assumptions.
 | An adapter | `tests/adapters_test.sh` | nothing more (tests/adapters_test.sh) |
 | The settings, check or artifact checks | `settings`, `check` or `artifacts_test.sh` | nothing more (`ls tests`) |
 | A prompt, skill or template | `tests/text_test.sh` | nothing more (tests/text_test.sh) |
+| The terminal app | `spl/*_test.go`, in the test report as `<package> <test>` | Go (tests/report.sh) |
 | The loop on a real project | `tests/stacks_test.sh` | Go, Python 3, Node.js (tests/stacks_test.sh) |
 
 ## CI
 
-- None: there is no `.github/` or other CI configuration (`git ls-files`)
+- `.github/workflows/check.yml` runs `.production-line/check.sh` on a push to main and on pull
+  requests, with gawk and shellcheck 0.12 installed, the stub agents only and no secrets
+  (.github/workflows/check.yml)
 
 ## External services
 
@@ -102,7 +118,8 @@ What has no source goes only under Assumptions.
 
 - Tests: a new `tests/*_test.sh` runs without being registered (tests/run.sh)
 - Rules about texts: `tests/text_test.sh` (CLAUDE.md, Where something goes)
-- Lint: the rules of shellcheck, configured in `.shellcheckrc` (.production-line/check.sh)
+- Lint: the rules of shellcheck, configured in `.shellcheckrc`, and `go vet` and `gofmt` for
+  `spl/` (.production-line/check.sh)
 - Instructions: `CLAUDE.md` (CLAUDE.md)
 
 ## Assumptions
@@ -110,3 +127,5 @@ What has no source goes only under Assumptions.
 - The scripts should work with Bash 4.4. Only 5.3 was tried here. To confirm: run
   `.production-line/check.sh` with 4.4.
 - Real sessions of both agents work with their adapters. Only stubs were tried.
+- The check passes on the 4-core runner of GitHub. It was only run on one machine. To confirm:
+  the first run of the workflow.
