@@ -1,0 +1,26 @@
+docs/unique-slugs/PLAN.md:3 Status: APPROVED
+docs/unique-slugs/PLAN.md:15 AC-01: `unique` returns the slug if it is free, otherwise the slug with the first free number, starting with 2.
+docs/unique-slugs/PLAN.md:17 AC-02: A slug has no dash at its start or end.
+docs/unique-slugs/TASKS.md:10 T01 open: Find a free slug
+docs/unique-slugs/TASKS.md:12 T01 Requirements: AC-01
+docs/unique-slugs/TASKS.md:13 T01 Depends on: none
+docs/unique-slugs/TASKS.md:14 T01 Risk: Low
+docs/unique-slugs/TASKS.md:17 T01 Expected behavior: news stays news if it is free, and becomes news-3 if news and news-2 are taken.
+docs/unique-slugs/TASKS.md:20 T01 Verification: A unit test for each of the two cases.
+docs/unique-slugs/TASKS.md:24 FIX-001 open: Remove dashes at the start and end
+docs/unique-slugs/TASKS.md:26 FIX-001 Finding: R-001
+docs/unique-slugs/TASKS.md:27 FIX-001 Severity: P2
+docs/unique-slugs/TASKS.md:28 FIX-001 Risk: Low
+docs/unique-slugs/TASKS.md:29 FIX-001 Complexity: Low
+docs/unique-slugs/TASKS.md:30 FIX-001 Affected files: slugs/__init__.py, tests/test_slugs.py
+docs/unique-slugs/TASKS.md:33 FIX-001 Root cause: Signs before the first word and after the last one are replaced like those between words.
+docs/unique-slugs/TASKS.md:36 FIX-001 Expected behavior: A slug starts and ends with a letter or a digit.
+docs/unique-slugs/TASKS.md:39 FIX-001 Proposed correction: Strip the dashes from the result.
+docs/unique-slugs/TASKS.md:42 FIX-001 Acceptance criteria: AC-02
+docs/unique-slugs/TASKS.md:45 FIX-001 Regression test: The slug of "What now?", with the quotes, is what-now.
+docs/unique-slugs/REVIEW.md:3 Base: main, @COMMIT@
+docs/unique-slugs/REVIEW.md:4 Merge base: @COMMIT@
+docs/unique-slugs/REVIEW.md:5 Reviewed commit: @COMMIT@
+docs/unique-slugs/REVIEW.md:23 R-001: A title that ends with a sign gives a slug that ends with a dash
+docs/unique-slugs/REVIEW.md:27 R-001 File: slugs/__init__.py:8
+docs/unique-slugs/REVIEW.md:29 R-001 Decision: APPROVED

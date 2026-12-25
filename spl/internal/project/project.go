@@ -52,17 +52,27 @@ func (p *Project) Setting(key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	value := ""
-	for line := range strings.Lines(string(text)) {
-		if rest, ok := strings.CutPrefix(line, "- "+key+":"); ok {
-			value = strings.Trim(strings.ReplaceAll(rest, "`", ""), spaces)
-			break
-		}
-	}
-	if value == "" || isPlaceholder(value) {
+	value, _ := SettingIn(string(text), key)
+	if value == "" {
 		return "", fmt.Errorf("%s: the setting %s is missing", p.file(), key)
 	}
 	return value, nil
+}
+
+// SettingIn has the value of the first line "- key: value" of a text, and the number of this line.
+// The value is empty if it is a <placeholder>, and the number is 0 if there is no such line.
+func SettingIn(text, key string) (value string, line int) {
+	for current := range strings.Lines(text) {
+		line++
+		if rest, ok := strings.CutPrefix(current, "- "+key+":"); ok {
+			value = strings.Trim(strings.ReplaceAll(rest, "`", ""), spaces)
+			if isPlaceholder(value) {
+				value = ""
+			}
+			return value, line
+		}
+	}
+	return "", 0
 }
 
 // List has the items of a setting that is a list separated by commas.

@@ -43,7 +43,7 @@ and the quality gates pass.
   - Table tests on the three fixtures, and one that runs `lib.sh setting` for every key and
     compares.
 
-- [ ] T03 — Read the artifacts of a feature
+- [x] T03 — Read the artifacts of a feature
 
   Requirements: AC-01, AC-04
   Depends on: T02
