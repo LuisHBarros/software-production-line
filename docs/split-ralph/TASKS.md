@@ -221,3 +221,45 @@ until `PROJECT.md` is refreshed and approved again.
   Regression test:
   none — the correction documents existing behavior. Inspection can verify whether the
   comment accurately explains the caller's local binding and where its value comes from.
+
+- [ ] FIX-003 — Read the other forms of declarations, reads and locals
+
+  Finding: R-002
+  Severity: P3
+  Risk: Low
+  Complexity: Medium
+  Affected files: `.production-line/check-loop-variables.sh`, `tests/loop_files_test.sh`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `.production-line/check-loop-variables.sh` knows only some textual forms. A top-level declaration
+  counts only at the start of a line, with `=`, and only the first name. A bare name counts as a
+  read only in `((`, in a subscript or a slice after it, and after `-eq` and the like, not before it.
+  Only `local` makes a name local, and only up to the end of its line.
+
+  Expected behavior:
+  With the variable declared above the file that reads it, the checker reports:
+  - a bare name on the left of an arithmetic comparison in `[[`, as in `[[ v -gt 0 ]]`
+  - a bare name as the offset or length of a scalar, as in `${s:v}`
+  - a bare name in `let`, as in `let v+1`
+  - each declaration on a line, as in `w= v=`
+  - a declaration without `=`, as in `declare -a v`
+
+  It reports nothing for a name that `declare` makes local in a function, or a `local` statement
+  that goes on to the next line.
+
+  Proposed correction:
+  Extend `find_reads`, `add_locals` and the reading of top-level declarations in the checker for
+  these forms. A default such as `${v:-x}` or `${v:=x}` is not an offset. New dependencies: none.
+
+  Acceptance criteria:
+  - Each form above gives the result under Expected behavior.
+  - The checker accepts the live tree, the two moves of the existing test are still reported, and
+    `.production-line/check.sh` passes.
+
+  Regression test:
+  In one new test in `tests/loop_files_test.sh`, make a chain of two files for each form above, with
+  the declaration in `scripts/ralph.sh` and the reader in `scripts/loop/`. Assert exit code 1 with
+  the variable and both files for the five reads and declarations, and exit code 0 for the two
+  locals. Before the fix, the first of these assertions fails.
