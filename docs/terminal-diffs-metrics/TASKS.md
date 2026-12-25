@@ -128,7 +128,7 @@ and the quality gates pass.
   - teatest golden files at 60x20 and 120x40.
   - A test that fails if `internal/tui` imports anything under `internal/` but `app`.
 
-- [ ] T08 — Build the revision points and the diff between two of them
+- [x] T08 — Build the revision points and the diff between two of them
 
   Requirements: AC-03
   Depends on: T03, T04
