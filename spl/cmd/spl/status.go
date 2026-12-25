@@ -103,17 +103,17 @@ func blockers(found []app.Blocker) []string {
 // wrap breaks a text into the lines of the second column.
 func wrap(text string) []string { return wrapTo(columns-names, text) }
 
-// wrapTo breaks a text between its words, so that a path can be copied. Only a word that is longer
-// than a line is broken too.
+// wrapTo breaks a text at the spaces between its words, and keeps all others, so that a path can be
+// copied. Only a word that is longer than a line is broken too.
 func wrapTo(width int, text string) []string {
 	var lines []string
 	line := ""
-	for _, word := range strings.Fields(visible(text)) {
-		if line != "" && lipgloss.Width(line+" "+word) <= width {
-			line += " " + word
+	for i, word := range strings.Split(visible(text), " ") {
+		if longer := line + " " + word; i > 0 && lipgloss.Width(longer) <= width {
+			line = longer
 			continue
 		}
-		if line != "" {
+		if i > 0 {
 			lines = append(lines, line)
 		}
 		parts := strings.Split(lipgloss.Wrap(word, width, "/"), "\n")
@@ -126,7 +126,7 @@ func wrapTo(width int, text string) []string {
 // visible replaces what could control the terminal, because names of files can have any character.
 func visible(text string) string {
 	return strings.Map(func(char rune) rune {
-		if unicode.IsControl(char) && !unicode.IsSpace(char) {
+		if unicode.IsControl(char) {
 			return '?'
 		}
 		return char

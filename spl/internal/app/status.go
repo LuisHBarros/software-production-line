@@ -150,8 +150,8 @@ func choose(root string, found *project.Project, branch string) (feature string,
 	}
 	for _, entry := range entries {
 		directory := path.Join(setting, entry.Name())
-		if !entry.IsDir() {
-			continue
+		if _, err := inside(root, directory); err != nil {
+			continue // a file, or a link that leads out of the project
 		}
 		if branch != "" && entry.Name() == path.Base(branch) {
 			return directory, []string{}, nil
