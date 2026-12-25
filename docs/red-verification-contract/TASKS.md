@@ -223,7 +223,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   without one, and the loop is killed. The build would exit with 3. Run the loop twice. Both runs
   name the second commit, and there is no build session.
 
-- [ ] FIX-002 — Judge a rejected fix by the task and the test paths that it started with
+- [x] FIX-002 — Judge a rejected fix by the task and the test paths that it started with
 
   Finding: R-003
   Severity: P1

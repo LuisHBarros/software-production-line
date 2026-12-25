@@ -432,8 +432,12 @@ require_a_test() {
 
 # The regression test must be committed before the fix, and its red must be valid.
 check_fix() { # <task>
-  local all=("${commits[@]}") commit last_test='' after='' changed_tests
   needs_red "$1" || return 0
+  check_red_of_fix "$1"
+}
+
+check_red_of_fix() { # <task>
+  local all=("${commits[@]}") commit last_test='' after='' changed_tests
 
   for commit in "${commits[@]}"; do
     list_committed "$commit" "${tests[@]}"
@@ -459,10 +463,31 @@ check_fix() { # <task>
 
 # Without test paths nothing tells the test of a fix from the fix.
 needs_red() { # <task>
-  [[ $1 == T* ]] || { ((${#tests[@]})) && ! needs_no_test "$1"; }
+  [[ $1 == T* ]] || { ((${#tests[@]})) && ! needs_no_test "$1" <"$tasks"; }
 }
 
-needs_no_test() { [[ $(task_field "$1" "Regression test" <"$tasks") == "none — "* ]]; } # <task>
+needs_no_test() { [[ $(task_field "$1" "Regression test") == "none — "* ]]; } # <task>, reads TASKS.md
+
+# A later edit of TASKS.md or PROJECT.md does not lift a rejection: whether the fix needs a red,
+# and which paths are tests, is read as it was before its first commit.
+check_rejected_fix() { # <task>
+  local old_tasks old_project paths
+  local tests=() # also for a failure, because the end of the loop reads it
+  old_tasks=$(git show "${commits[0]}^:$tasks") &&
+    old_project=$(git show "${commits[0]}^:$project") &&
+    paths=$(setting_in /dev/stdin "Test paths" <<<"$old_project") && [[ -n $paths ]] ||
+    fail "red is not valid: cannot read $tasks and $project as they were before the task"
+  read_test_paths "$paths"
+  ((${#tests[@]})) || return 0
+  ! needs_no_test "$1" <<<"$old_tasks" || return 0
+  check_red_of_fix "$1"
+}
+
+# none means that nothing tells the tests from the code.
+read_test_paths() { # <value of the setting Test paths>
+  mapfile -t tests < <(items "$1")
+  [[ ${tests[*]} != none ]] || tests=()
+}
 
 go_to() { # <commit>
   [[ $(git rev-parse HEAD) != "$1" ]] || return 0
@@ -543,7 +568,7 @@ judge_red_below() { # <task> <stage>
   [[ -n $left ]] || return 0
 
   if [[ $1 == FIX-* ]]; then
-    [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_fix "$1"
+    [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_rejected_fix "$1"
   elif [[ $2 == 2-test && -n $stray ]]; then
     judge_red "$1"
   fi
@@ -630,7 +655,7 @@ find_interrupted_work() { # <task, or nothing>
   [[ -n $1 ]] || return 0
   find_attempt "$1"
   ((${#commits[@]})) || return 0
-  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || needs_no_test "$1" || commits=()
+  [[ $(trailer_of "${commits[0]}") == "$1 test" ]] || needs_no_test "$1" <"$tasks" || commits=()
 }
 
 # Puts the commits of the last attempt at a task in commits, from its first test on. An older
@@ -767,9 +792,7 @@ read_settings() {
   ! git config --get-regexp '^(url\..*\.pushinsteadof|remote\..*\.pushurl)$' ||
     warn "with these settings a session can push"
 
-  # none means that nothing tells the tests from the code.
-  mapfile -t tests < <(items "$(setting "Test paths")")
-  [[ ${tests[*]} != none ]] || tests=()
+  read_test_paths "$(setting "Test paths")"
   mapfile -t gates < <(items "$(setting "Gate paths")")
   # What these commands run is always a gate, for example ./check.sh or bash check.sh.
   read -ra words <<<"$(setting Check) $(setting "Test report")"
