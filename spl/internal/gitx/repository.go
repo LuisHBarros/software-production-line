@@ -77,13 +77,16 @@ func (r Repository) Changed(since string, places []string) ([]string, error) {
 	return files, git.err
 }
 
-// Since has the commits that HEAD has and this commit does not, the newest first.
-func (r Repository) Since(commit string) ([]Entry, error) {
+// Since has the commits that HEAD has and this commit does not, the newest first. With places, which
+// are pathspecs, it has only those that change something there.
+func (r Repository) Since(commit string, places ...string) ([]Entry, error) {
 	git, err := r.reader()
 	if err != nil {
 		return nil, err
 	}
-	return git.entries("HEAD", "--not", commit), git.err
+	// Otherwise Git leaves out a branch whose changes are gone after its merge.
+	args := append([]string{"--full-history", "HEAD", "--not", commit, "--"}, places...)
+	return git.entries(args...), git.err
 }
 
 // Line has the commits of the branch itself since the base branch, the newest first. The loop looks
