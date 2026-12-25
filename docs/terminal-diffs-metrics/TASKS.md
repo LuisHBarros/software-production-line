@@ -95,7 +95,7 @@ and the quality gates pass.
   Verification:
   - A table test with one case for each rule, built from fixture files and commits.
 
-- [ ] T06 — Print the status from the command line
+- [x] T06 — Print the status from the command line
 
   Requirements: AC-01
   Depends on: T05
