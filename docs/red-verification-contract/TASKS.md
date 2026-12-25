@@ -505,7 +505,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
 For the findings that `VERIFICATION.md` of 27f86e0 did not find resolved. FIX-017 follows the change of
 rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
 
-- [ ] FIX-010 — Judge with the test paths from before the task
+- [x] FIX-010 — Judge with the test paths from before the task
 
   Finding: R-002, R-011
   Severity: P1

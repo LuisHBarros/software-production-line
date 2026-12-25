@@ -201,7 +201,8 @@ After an interruption, start it again: it goes on with the stage that is missing
 what the last session did. A failure stays until you remove the problem or commit on top, which
 means that you have seen it. The exception is a rejected red, for `T` and `FIX` tasks: a commit on
 top does not accept it. For this, the loop keeps a small state file in the Git directory until it
-accepts a session. If the loop was killed, start it once before you commit: it cannot tell your
+accepts a session. A red is judged with the `Test paths` as they were before the first commit of
+the task, so a later edit of them does not change a verdict. If the loop was killed, start it once before you commit: it cannot tell your
 commits from those of the session yet. After a kill in stage 2, a commit on top that has no trailer
 and changes a test makes red not valid; with `Test paths: none`, every such commit does. It never
 throws away uncommitted work. If tracked files have changes, it lists them and stops.

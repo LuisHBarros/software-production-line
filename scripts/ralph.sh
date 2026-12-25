@@ -271,9 +271,11 @@ require_passing_tests() {
 # the same results. The verdict comes from the commits alone, so that a new run comes to the same
 # one.
 judge_red() { # <task>
+  local tests=()
   local before after first second reasons evidence verdict="red is valid"
   local passed="the checks pass without the implementation"
   [[ $1 == T* ]] || passed="the checks pass on the test commit"
+  read_earlier_test_paths "${commits[0]}"
   leave_out_commits_on_top "$1"
   require_a_test
   before=$(git rev-parse "${commits[0]}^")
@@ -431,9 +433,17 @@ require_a_test() {
   fail "no commit changes a test"
 }
 
-# The regression test must be committed before the fix, and its red must be valid.
+# The regression test must be committed before the fix, and its red must be valid. A later edit
+# of TASKS.md or PROJECT.md does not change that: whether the fix needs a red, and which paths are
+# tests, is read as it was before its first commit.
 check_fix() { # <task>
-  needs_red "$1" || return 0
+  local old_tasks
+  local tests=() # also for a failure, because the end of the loop reads it
+  read_earlier_test_paths "${commits[0]}"
+  ((${#tests[@]})) || return 0
+  old_tasks=$(git show "${commits[0]}^:$tasks") ||
+    fail "red is not valid: cannot read $tasks as it was before the task"
+  ! needs_no_test "$1" <<<"$old_tasks" || return 0
   check_red_of_fix "$1"
 }
 
@@ -469,19 +479,14 @@ needs_red() { # <task>
 
 needs_no_test() { [[ $(task_field "$1" "Regression test") == "none — "* ]]; } # <task>, reads TASKS.md
 
-# A later edit of TASKS.md or PROJECT.md does not lift a rejection: whether the fix needs a red,
-# and which paths are tests, is read as it was before its first commit.
-check_rejected_fix() { # <task>
-  local old_tasks old_project paths
-  local tests=() # also for a failure, because the end of the loop reads it
-  old_tasks=$(git show "${commits[0]}^:$tasks") &&
-    old_project=$(git show "${commits[0]}^:$project") &&
-    paths=$(setting_in /dev/stdin "Test paths" <<<"$old_project") && [[ -n $paths ]] ||
-    fail "red is not valid: cannot read $tasks and $project as they were before the task"
+# As they were before the first commit of a task, so that a later edit of PROJECT.md does not
+# change which commits are judged, or how.
+read_earlier_test_paths() { # <first commit of the task>
+  local old paths
+  old=$(git show "$1^:$project") &&
+    paths=$(setting_in /dev/stdin "Test paths" <<<"$old") && [[ -n $paths ]] ||
+    fail "red is not valid: cannot read $project as it was before the task"
   read_test_paths "$paths"
-  ((${#tests[@]})) || return 0
-  ! needs_no_test "$1" <<<"$old_tasks" || return 0
-  check_red_of_fix "$1"
 }
 
 # none means that nothing tells the tests from the code.
@@ -587,6 +592,7 @@ check_last_session() {
 # commits are judged, so that the verdict is the same as before.
 judge_red_below() { # <task> <stage>
   local on_top commit other trailer left='' stray=''
+  local tests=()
   local -A reverted=()
   on_top=$(git rev-list "$(ended)..HEAD")
   for commit in $on_top; do # the newest first, so also a revert can be reverted
@@ -595,6 +601,8 @@ judge_red_below() { # <task> <stage>
   done
 
   mapfile -t commits < <(recorded earlier; git rev-list --reverse "$(recorded before)..$(ended)")
+  ((${#commits[@]})) || return 0
+  read_earlier_test_paths "${commits[0]}"
   # Before a commit of a person can count as one without a trailer of the session.
   leave_out_commits_on_top "$1"
   for commit in "${commits[@]}"; do
@@ -607,7 +615,7 @@ judge_red_below() { # <task> <stage>
   [[ -n $left ]] || return 0
 
   if [[ $1 == FIX-* ]]; then
-    [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_rejected_fix "$1"
+    [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_fix "$1"
   elif [[ $2 == 2-test && -n $stray ]]; then
     judge_red "$1"
   fi
