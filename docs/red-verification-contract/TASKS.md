@@ -181,3 +181,283 @@ the test commits yourself.
   Verification:
   - `tests/text_test.sh`: the links and the names of the setting, the script and the field.
   - `tests/text_test.sh`: the artifact check and the report of `tests/fixtures/architecture`.
+
+## Review fixes
+
+R-001 and R-006 have no task here. R-001 needs a change of rule 2 of the verdict in `PLAN.md` first.
+R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a person approves.
+
+- [ ] FIX-001 — Judge the same commits of stage 2 in every run after a kill
+
+  Finding: R-002
+  Severity: P1
+  Risk: High
+  Complexity: Medium
+  Affected files: scripts/ralph.sh, tests/loop_red_test.sh, README.md
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  After a kill, `red_reasons` in `scripts/ralph.sh` skips the check of the trailers because of
+  `unsure`, but all commits up to `HEAD` are judged. After an accepted red the state is gone, and
+  `find_attempt` finds only the commits with a trailer. So the two runs judge different commits.
+
+  Expected behavior:
+  Every run judges the same commits. If a commit without the trailer of stage 2 can have an effect on
+  the verdict, the loop stops, names it and starts no build.
+
+  Proposed correction:
+  Check the trailers also after a kill. Before that, only after a kill, leave out the commits on top
+  that have no trailer and change nothing under `Test paths`, if a commit with the trailer is below
+  them. They count as commits of a person. With `Test paths: none` leave out none. `README.md` says
+  that after a kill a commit on top that changes a test makes red not valid.
+
+  Acceptance criteria:
+  - Both runs after the kill have the same last line.
+  - A note of a person on top of a killed stage 2 is still accepted: `test_after_a_commit_of_a_person`
+    in `tests/loop_resume_test.sh` passes without changes.
+  - A commit of a person on top of an accepted red is still accepted.
+
+  Regression test:
+  In `tests/loop_red_test.sh`: stage 2 commits `useless_test` with the trailer, then `write_test`
+  without one, and the loop is killed. The build would exit with 3. Run the loop twice. Both runs
+  name the second commit, and there is no build session.
+
+- [ ] FIX-002 — Judge a rejected fix by the task and the test paths that it started with
+
+  Finding: R-003
+  Severity: P1
+  Risk: High
+  Complexity: Medium
+  Affected files: scripts/ralph.sh, tests/loop_red_test.sh
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `judge_red_below` calls `check_fix`, where `needs_red` reads `Regression test` from the `TASKS.md`
+  of today and `Test paths` from the `PROJECT.md` of today. If one of them now exempts the task,
+  `check_fix` returns early, and `accept_session` deletes the only record of the rejection.
+
+  Expected behavior:
+  A rejected red stays until the commits of the task are reverted or removed, whatever a later commit
+  changes in `TASKS.md` or `PROJECT.md`.
+
+  Proposed correction:
+  In `judge_red_below`, read `Regression test` and `Test paths` as they were in the parent of the
+  first commit of the task, as `Red exceptions` is read today. Use these test paths for the whole
+  verdict, also for `require_a_test`, and only there. If they cannot be read, the red stays rejected.
+
+  Acceptance criteria:
+  - After a revert of the commits of the task, the settings of today count and the task starts again.
+  - A fix that was exempt when it started is not judged because of a later edit.
+
+  Regression test:
+  In `tests/loop_red_test.sh`: `fix_project FIX-001 T02` with `extra_fix` is rejected. Then commit only
+  `Test paths: none`, and in a second project only `Regression test: none — covered elsewhere`. In
+  both, the last line is the same as before and T02 has no session. After a revert of the commits of
+  the fix, the task starts again.
+
+- [ ] FIX-003 — Remember the end of a session before the loop leaves the branch
+
+  Finding: R-004
+  Severity: P1
+  Risk: High
+  Complexity: Medium
+  Affected files: scripts/ralph.sh, tests/loop_red_test.sh, README.md
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `keep_failure` takes `HEAD` as the last commit of the session. If `back_to_branch` failed before,
+  because the report changed a file that differs on the branch, `HEAD` is still the test commit. The
+  box is open there, so `judge_red_below` does not judge the fix.
+
+  Expected behavior:
+  The state has the last commit of the session and its branch, also if the loop cannot go back. If the
+  report or the check changed tracked files, the loop keeps these changes, goes back to the branch and
+  says where they are.
+
+  Proposed correction:
+  Write down the commit and the branch before `go_to` leaves the branch, and use them in
+  `keep_failure`. If tracked files have changes when the loop goes back, put only these in a Git stash
+  and name it in a warning. They come from the command, because the loop leaves the branch only
+  without changes. Never remove a file that Git does not track: if one blocks the way back, the
+  warning of today stays. `README.md` names the stash.
+
+  Acceptance criteria:
+  - The stash has the exact change, and no file that Git does not track.
+  - If a new file blocks the way back, the state still has the commit of the fix.
+  - The report of the session has the exact text of the new warning for `How to use it/README.md`,
+    which it does not change.
+
+  Regression test:
+  In `tests/loop_red_test.sh`: `fix_project FIX-001 T02` with `extra_fix`, and a report that adds a line
+  to `TASKS.md` on the test commit. The loop is back on its branch without changes, the state has the
+  commit of the fix, and the stash has the line. After a note on top and with a working report, the fix
+  is rejected because of `tests/extra`, and T02 has no session. The same with a report that creates
+  `src/FIX-001`, after the person removed that file and went back to the branch.
+
+- [ ] FIX-004 — Protect the file behind a link in Check and Test report
+
+  Finding: R-005
+  Severity: P1
+  Risk: Medium
+  Complexity: Low
+  Affected files: scripts/ralph.sh, tests/loop_protected_test.sh
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `read_settings` makes only the path in the command a gate. If it is a symbolic link, Git sees a
+  change of its target as a change of another file. `Check` has the same defect.
+
+  Expected behavior:
+  No session can change the link or a file of the project that it leads to, unless `May change` names
+  that file.
+
+  Proposed correction:
+  Follow the link in `read_settings`, also over several links. Every path on the way that is in the
+  project must be committed and becomes a gate. A target outside the project stays as it is today.
+
+  Acceptance criteria:
+  - A target in the project that is not committed stops the loop before the first session.
+  - `May change` still allows a change of the target.
+
+  Regression test:
+  In `tests/loop_protected_test.sh`: `Test report: ./report-link`, a committed link to a committed
+  script. Stage 2 changes only the script and a test. The loop fails with `changed protected files`
+  and the path of the script, before a verdict. The same for `Check`, with a change in the build, and
+  for a link to a link.
+
+- [ ] FIX-005 — Report a Bash test without its command as an error
+
+  Finding: R-007
+  Severity: P1
+  Risk: Medium
+  Complexity: Low
+  Affected files: tests/helpers.sh, tests/test_report_test.sh
+  May change: tests/helpers.sh
+  Red exceptions: none
+
+  Root cause:
+  `run_tests` in `tests/helpers.sh` writes `failed` for every exit code except 0. The shell uses 127 for
+  a command that it does not find, and 126 for one that it cannot execute.
+
+  Expected behavior:
+  A test that ends with 126 or 127 is `error` in the report. It still counts as failed in the output and
+  in the exit code of `run_tests`.
+
+  Proposed correction:
+  Write `error` for these two codes. A test that calls a script or function that does not exist yet is
+  then an error too: its session has to add a declaration first, or catch the exit code with `run`.
+  `May change` names the file in case it is a gate by then because of R-006.
+
+  Acceptance criteria:
+  - A new test in `tests/test_report_test.sh` runs copies of the scripts, as
+    `test_reports_the_tests_of_this_repository` does. A missing command and a file that is not
+    executable are `error`, and a false assertion is `failed`.
+  - `scripts/red.sh` rejects that report and names both errors.
+  - The report of the session shows that the new test fails with the old `tests/helpers.sh`, and passes
+    with the new one.
+
+  Regression test:
+  none — the correction is under `Test paths` too, so the loop cannot tell the test commit from the fix.
+  The acceptance criteria name the test and how to see it fail.
+
+- [ ] FIX-006 — Keep the spaces of an ID in Red exceptions
+
+  Finding: R-010
+  Severity: P2
+  Risk: Low
+  Complexity: Low
+  Affected files: scripts/lib.sh, tests/loop_red_test.sh
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `red_exceptions` in `scripts/lib.sh` removes all spaces after the list marker and at the end of the
+  line. In a report they are a part of the ID.
+
+  Expected behavior:
+  An exception allows only the test with exactly the same ID.
+
+  Proposed correction:
+  Remove only the indentation, the list marker and one space after it. For an ID on the line of the
+  field, remove only one space after the colon. `none` counts also with spaces around it.
+
+  Acceptance criteria:
+  - `none`, an empty field and the exceptions in the existing tests work as before.
+
+  Regression test:
+  In `tests/loop_red_test.sh`: with an exception for `tests/extra` and two spaces after it, the loop
+  rejects `tests/extra` and accepts the ID with the two spaces. The same with two more spaces before
+  the ID.
+
+- [ ] FIX-007 — Report a failed setup of a Python test as an error
+
+  Finding: R-008
+  Severity: P2
+  Risk: Low
+  Complexity: Low
+  Affected files: tests/fixtures/python/project/scripts/report_tests.py, tests/stacks_test.sh
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  The runner calls `startTest` before `setUp`. So an ID in `results` does not prove that the test itself
+  started, but `addError` in `report_tests.py` takes it for that. `addFailure` does not ask at all.
+
+  Expected behavior:
+  A test whose `setUp` raises anything, also an `AssertionError`, is `error`. An exception in the test
+  itself or in `tearDown` stays `failed`.
+
+  Proposed correction:
+  In `addError` and `addFailure`, write `error` if the traceback goes through the `setUp` of the test.
+
+  Acceptance criteria:
+  - A new test in `tests/stacks_test.sh` adds a case whose `setUp` raises `FileNotFoundError`. The loop
+    rejects red, names the case as an error and starts no build.
+  - The report of the session shows that the new test fails with the old `report_tests.py`, and passes
+    with the new one.
+  - The Python project still completes.
+
+  Regression test:
+  none — the correction is under `Test paths` too, so the loop cannot tell the test commit from the fix.
+  The acceptance criteria name the test and how to see it fail.
+
+- [ ] FIX-008 — Report every TypeScript test inside a suite
+
+  Finding: R-009
+  Severity: P2
+  Risk: Medium
+  Complexity: Medium
+  Affected files: tests/fixtures/typescript/project/.production-line/test-report.mjs,
+  tests/stacks_test.sh
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `test-report.mjs` ignores every result with `nesting` above 0, and gives the suite the result of all
+  its tests. One failure hides the tests that passed or were skipped.
+
+  Expected behavior:
+  Each test has its own line, and its ID has the names of the suites around it. The IDs of tests outside
+  a suite do not change.
+
+  Proposed correction:
+  Keep the names of the open suites and tests by `nesting`, from `test:start`, and report every result
+  except those of suites. A test that was cancelled because of its suite did not run, so it is `error`.
+  A suite that failed without a failed test in it is `error` too.
+
+  Acceptance criteria:
+  - A new test in `tests/stacks_test.sh` adds a suite with one test that passes, one that is skipped and
+    one that fails. The loop rejects red and names the first two.
+  - Two suites that have a test with the same name give two IDs and a valid report.
+  - A suite whose `before` fails gives an `error`.
+  - The report of the session shows that the new tests fail with the old `test-report.mjs`, and pass
+    with the new one.
+  - The TypeScript project still completes.
+
+  Regression test:
+  none — the correction is under `Test paths` too, so the loop cannot tell the test commit from the fix.
+  The acceptance criteria name the test and how to see it fail.
