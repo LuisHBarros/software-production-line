@@ -22,5 +22,6 @@
 .production-line/features/tips/REVIEW.md:4 Merge base: @COMMIT@
 .production-line/features/tips/REVIEW.md:5 Reviewed commit: @COMMIT@
 .production-line/features/tips/REVIEW.md:23 R-001: Split loses cents if the total is not a multiple
+.production-line/features/tips/REVIEW.md:25 R-001 Severity: P1
 .production-line/features/tips/REVIEW.md:27 R-001 File: bill.go:8
 .production-line/features/tips/REVIEW.md:29 R-001 Decision: APPROVED

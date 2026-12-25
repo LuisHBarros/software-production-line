@@ -22,5 +22,6 @@ docs/unique-slugs/REVIEW.md:3 Base: main, @COMMIT@
 docs/unique-slugs/REVIEW.md:4 Merge base: @COMMIT@
 docs/unique-slugs/REVIEW.md:5 Reviewed commit: @COMMIT@
 docs/unique-slugs/REVIEW.md:23 R-001: A title that ends with a sign gives a slug that ends with a dash
+docs/unique-slugs/REVIEW.md:25 R-001 Severity: P2
 docs/unique-slugs/REVIEW.md:27 R-001 File: slugs/__init__.py:8
 docs/unique-slugs/REVIEW.md:29 R-001 Decision: APPROVED

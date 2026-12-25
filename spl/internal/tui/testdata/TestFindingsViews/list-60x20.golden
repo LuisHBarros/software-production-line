@@ -1,0 +1,20 @@
+╭─ Findings ───────────────────────────────────────────────╮
+│ Reviewed commit 0000000 → HEAD 0000000                   │
+│                                                          │
+│ > R-001 — Names has the same name twice if two rules     │
+│   share it                                               │
+│     P1 · PENDING · discount.go:22                        │
+│     stale: discount.go changed, and line 22 is now line  │
+│     23                                                   │
+│   R-002 — Split loses cents                              │
+│     P2 · APPROVED · bill.go:8                            │
+│   R-003 — Percent can be negative                        │
+│     P3 · REJECTED · discount.go:7                        │
+│     stale: discount.go changed, and line 7 is gone or    │
+│     different                                            │
+│   R-004 — Nothing uses the file                          │
+│     P3 · DEFERRED · old.go:1                             │
+│     stale: old.go is gone                                │
+│   R-005 — The plan says nothing about currencies         │
+│     no severity · no decision · no file                  │
+↑/↓ choose • enter diff • esc back • ? help • q quit

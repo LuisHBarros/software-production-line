@@ -114,6 +114,7 @@ func dumped(feature *artifacts.Feature) string {
 		d.value("Reviewed commit", review.ReviewedCommit)
 		for _, finding := range review.Findings {
 			d.add(finding.Source, finding.ID, finding.Title)
+			d.value(finding.ID+" Severity", finding.Severity)
 			d.value(finding.ID+" File", finding.File)
 			d.value(finding.ID+" Decision", finding.Decision)
 			d.value(finding.ID+" Leads to", finding.LeadsTo)
@@ -374,6 +375,7 @@ const sections = `# Review
 ### R-001 — One
 - Decision:   APPROVED  
 - File: a.go:8, b.go
+- Severity:  P1 
 #### A detail
 - Leads to: learning
 ## R-002: two
@@ -396,18 +398,19 @@ func TestAFindingHasTheLinesOfItsSection(t *testing.T) {
 	found := readText(t, "REVIEW.md", sections)
 	same(t, dumped(found), `docs/x/REVIEW.md:2 Merge base: abc
 docs/x/REVIEW.md:4 R-001: One
+docs/x/REVIEW.md:7 R-001 Severity: P1
 docs/x/REVIEW.md:6 R-001 File: a.go:8, b.go
 docs/x/REVIEW.md:5 R-001 Decision: APPROVED
-docs/x/REVIEW.md:8 R-001 Leads to: learning
-docs/x/REVIEW.md:9 R-002: two
-docs/x/REVIEW.md:11 R-002 Decision: REJECTED
-docs/x/REVIEW.md:15 R-003: 
-docs/x/REVIEW.md:16 R-003 Decision: `+"`APPROVED`"+`
-docs/x/REVIEW.md:17 R-004: Twice
-docs/x/REVIEW.md:18 R-004 Decision: APPROVED
+docs/x/REVIEW.md:9 R-001 Leads to: learning
+docs/x/REVIEW.md:10 R-002: two
+docs/x/REVIEW.md:12 R-002 Decision: REJECTED
+docs/x/REVIEW.md:16 R-003: 
+docs/x/REVIEW.md:17 R-003 Decision: `+"`APPROVED`"+`
+docs/x/REVIEW.md:18 R-004: Twice
+docs/x/REVIEW.md:19 R-004 Decision: APPROVED
 PENDING
-docs/x/REVIEW.md:21 R-004 Leads to: learning
-docs/x/REVIEW.md:22 R-006: Nothing
+docs/x/REVIEW.md:22 R-004 Leads to: learning
+docs/x/REVIEW.md:23 R-006: Nothing
 `)
 }
 
