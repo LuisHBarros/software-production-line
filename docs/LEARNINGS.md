@@ -207,14 +207,14 @@ and check the result and verdict for each failure.
 ## L-005 — Match report rows to the tests that ran under each suite
 
 - Category: Test discovery and reporting
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 2
 - Severity: High
 - Prevention: test
 - Mechanism: TypeScript fixture cases in `tests/stacks_test.sh`
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
-- Enforcement commit: none
+- Enforcement commit: 37dad97779faecbe1265eddf5e6c7fa7405a6041
 
 ### Evidence
 
@@ -231,28 +231,25 @@ with a missing child can pass the format check and both runs can omit the same r
 
 ### Action
 
-Register the same helper under suites in two executing files. Give a passing child
-the name of its running file and include a failing sibling. Compare the complete
-set of expected leaf rows, ancestry and outcomes with each report. Require rejection
-for the new pass by ID. Run a failing child alone as a valid control. Use body
-markers to distinguish failures in `beforeEach` and `afterEach` for helper children.
-Keep the skipped-suite fallback when the runner emits no child events.
+The fixture distinguishes file events using nesting and source metadata. The
+tests compare both complete reports with the expected leaves for two files
+sharing a helper. Body markers distinguish beforeEach from afterEach failures.
 
 ### Verification
 
-- The first verification showed that moving the child into a helper broke ancestry
-  and produced no report after FIX-008. A throwing `beforeEach` with no body marker
-  already qualified before that fix. The skipped-suite test passed both ways.
-- FIX-014 covers a helper in one running file and the hook distinction. Stage 7
-  saw two executing files yield distinct rows, but a child named like its file
-  disappeared on all three revisions. Its body ran and the sibling made red pass.
+- On `c62ecc1`, the two file-named passes disappeared and stage 3 ran. A lone
+  failing child lost its row and a file-named top-level test disappeared. The
+  helper hook control already passed.
+- The full gate passed 623 tests after the change. Both passes now stop the
+  build, the isolated failure qualifies, and an empty file contributes no row.
+  The skipped-suite controls passed.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
-- Remaining limitations: The expected rows must come from the fixture definitions.
-  Counting runner events alone would include suite and file events.
+- Remaining limitations: Verified on Node v26.15.1. File event metadata can
+  vary between runner versions.
 
 ## L-006 — Keep file and test name boundaries distinct across revisions
 
