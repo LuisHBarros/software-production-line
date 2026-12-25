@@ -29,7 +29,7 @@
 - Confidence: High
 - File: spl/internal/testrepo/testrepo.go:107
 - Requirement: Quality gate of SonarCloud
-- Decision: PENDING
+- Decision: APPROVED
 - Leads to: learning
 
 **Problem** — `exec.Command("git", …)` takes the first `git` in `PATH`, also from a directory that a

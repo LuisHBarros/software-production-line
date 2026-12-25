@@ -349,14 +349,14 @@ learning, the function and the file.
 ## L-008 — Start programs of spl by a path that others cannot replace
 
 - Category: Security
-- Status: PROPOSED
+- Status: ENFORCED
 - Occurrences: 1
 - Severity: Medium
 - Prevention: test
-- Mechanism: a new test in `spl/internal/gitx/`, `TestNoProgramIsLookedUpInPATH`
+- Mechanism: `TestNoProgramIsLookedUpInPATH` in `spl/internal/gitx/path_test.go`
 - First observed: 2026-12-25
 - Last observed: 2026-12-25
-- Enforcement commit: none
+- Enforcement commit: f67fa80fc742bb8e2e6759f6548e8ee696752013
 
 ### Evidence
 
@@ -374,21 +374,24 @@ No check of this repository looks at it: `go vet` has no rule for it, and the te
 
 The test reads every Go file of `spl/` that is not a test. It fails if one calls `exec.Command` or
 `exec.CommandContext` with the bare name of a program, or `exec.LookPath`, and names the file and the
-line. `spl/internal/gitx` is how Git is started. `.production-line/check.sh` already runs the Go
+line. A second test runs the rule on the original mistake, its variants and code that is right.
+`spl/internal/gitx` is how Git is started. `.production-line/check.sh` already runs the Go
 tests, so no gate path, dependency or Source changes.
 
 ### Verification
 
-- Not implemented. A trial of the test, outside the repository, reported `testrepo.go:107` in `8dad237`,
-  and nothing after the correction in `bc1e1d1`.
+- Put `testrepo.go` of `8dad237` back. The test failed and named `testrepo.go:107` with
+  `exec.Command("git")`, also through the Go part of `.production-line/check.sh`.
+- With the current code all Go tests and `tests/text_test.sh` passed. The whole gate runs in the
+  check of the pull request.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
 - Remaining limitations: The test sees a name that is written in the call, not one in a variable or a
-  constant, or behind another import name. It covers `spl/` only, not the scripts, and no other rule of
-  SonarCloud.
+  constant, behind another import name, or in an `exec.Cmd` that is filled in by hand. It covers `spl/`
+  only, not its tests or the scripts, and no other rule of SonarCloud.
 
 ## Without a learning
 
