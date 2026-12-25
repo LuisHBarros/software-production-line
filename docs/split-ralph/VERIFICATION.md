@@ -1,46 +1,45 @@
 # Verification — split-ralph
 
 - Reviewed commit: 7c5010ea08b87df07b1dd09421166922de66ebb1
-- Verified commit: 85a195cf7f2056df67963e636e52571bbe1ee8e9
-- Executed: every part of `.production-line/check.sh` on the verified commit, side by side instead of
-  through the script: `bash -n` and ShellCheck on all 54 scripts, and `tests/run.sh`. Each exit code 0.
-  `tests/run.sh loop_files_test.sh` in temporary worktrees at `6e8695c` (16 of 17 passed) and `341a269`
-  (17 of 18 passed). The move of R-002 in one at `7c5010e`. In copies, each declaration of the live loop
-  moved one file up. Probes of the checker on small made-up chains.
+- Verified commit: 98e7e296575584647b854f35962904425ba8acdc
+- Executed on the verified commit: every part of `.production-line/check.sh`, side by side instead of
+  through the script: `bash -n` and ShellCheck on all scripts, and `tests/run.sh`. Each exit code 0.
+  Probes of the checker on small made-up chains. `scripts/artifacts.sh docs/split-ralph`, exit code 0
+  before this file was rewritten.
+- Executed at `85a195c`, which differs only in `PLAN.md` and this file: `tests/run.sh loop_files_test.sh`
+  in temporary worktrees at `6e8695c` (16 of 17 passed) and `341a269` (17 of 18 passed), the move of R-002
+  in one at `7c5010e`, and each declaration of the live loop moved one file up in a copy.
 - Inspection only: `end` and its callers for R-003, and the search of the live loop for forms that the
   checker misses.
 
-R-002 is measured against `PLAN.md` as `85a195c` changed it, after the last verification. The plan now
-lists the forms that the checker covers. The finding itself still asks for every declaration.
+R-002 is measured against What checks the rule in `PLAN.md`, as `85a195c` and `98e7e29` narrowed it. The
+finding itself still asks for every declaration. This session did not write the fixes, but it proposed
+the text of `98e7e29`, which the person approved.
 
 ## R-002 — The gate accepts a shared variable that is declared too high in the chain
 
-Status: PARTIALLY_RESOLVED
+Status: RESOLVED
 
 Evidence:
 - Original failure, run at `7c5010e`: with `commits` declared in `verdict.sh`, ShellCheck ends with 0,
   and `session.sh` loaded alone ends with `commits: unbound variable`.
-- The reported case is fixed. All 37 declarations below `ralph.sh`, each moved one file up in a copy,
-  are reported with the variable and both files. The live loop is accepted.
+- All 37 declarations below `ralph.sh`, each moved one file up in a copy, are reported with the variable
+  and both files. The live loop is accepted.
 - The comment in `scripts/ralph.sh` names both checks.
-- What stays open: the checker says nothing for these reads of `v`, though the list under "What checks
-  the rule" in `PLAN.md` includes them as written:
-  - the offset and length of a slice: `${1:v}`, `${@:v}`, `${s:${n}:v}`, `${a[@]:${n}:v}`
-  - bare names in `(( ))`: one on a later line than the `((`
-  - beside `-gt` and the like, on the line of the `[[`: `[[ ( v -gt 0 ) ]]`
-- The live loop has none of these reads. Its slices of `$@` and with inner braces use no bare name.
-- The other forms of the list were reported in the probes. Forms that the plan leaves out behave as it
-  says: `if let v`, `export v`, `readonly v=1` and a comparison on a later line are missed, and
-  `"x; let v"` and `${a[0]:-v}` are reported wrongly.
+- The probes of the declarations, reads and locals that the plan lists gave the right result, except for
+  the cases that it names as not covered. Each of those is missed, as the plan says: `${1:v}`, `${@:v}`,
+  `${s:${n}:v}`, `${a[b[0] + v]}`, a name on a later line than its `((`, and `[[ ( v -gt 0 ) ]]`.
+- The live loop has none of these reads.
 
 Regression test:
 - Yes, for both fixes. At `6e8695c` it fails with `expected: the check check-loop-variables.sh`, and at
   `341a269` with `expected: exit code 1, not 0`. Both pass now.
 - The second test stops at its first case. Run one by one against the checker before FIX-003, eight of
   its nine cases give the wrong result. The ninth, a default such as `${s:-v}`, was right before too.
-- No case covers the open forms above.
 
 Remaining risks:
+- The checker reads text, so a new read in a form that it does not know passes the gate. The plan leaves
+  that to the review of a change to the loop.
 - The comments in `scripts/ralph.sh` and at the top of the checker do not say that it knows only some
   forms. Only the plan does.
 - The checker is not under `Gate paths` in `PROJECT.md`.
@@ -70,8 +69,6 @@ lines.
 
 ## Recommendation
 
-REQUEST_CHANGES — R-002 is only partially resolved: the checker does not cover all that `PLAN.md` says
-it covers. Either the list in `PLAN.md` leaves out the open forms, which a person decides, or a fix task
-adds them. R-003 is resolved.
+APPROVE — R-002 and R-003 are resolved, and the fixes introduced no defect that has to be corrected.
 
 R-001 leads to a learning and has no section. `0a86c62` corrects the line that it names.
