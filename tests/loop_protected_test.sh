@@ -92,6 +92,71 @@ test_the_test_report_is_always_a_gate() {
   expect_failed "T01 3-build" "changed protected files: results.sh"
 }
 
+# Git sees a change behind a link as a change of the target only.
+test_the_file_behind_a_linked_test_report_is_a_gate() {
+  project
+  cp "$home/test-report.sh" results.sh
+  ln -s results.sh report-link
+  set_to "Test report: ./report-link"
+  save
+  on test 'write_test; echo "#" >>results.sh; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: results.sh"
+  expect_sessions "T01 test"
+  expect_no_out "red is"
+}
+
+test_the_file_behind_a_linked_check_is_a_gate() {
+  project
+  cp "$home/check.sh" verify.sh
+  ln -s verify.sh check-link
+  set_to "Check: ./check-link"
+  save
+  start=$(git rev-parse HEAD)
+  on build 'implement; tick; echo "#" >>verify.sh; commit build'
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: verify.sh"
+
+  restart
+  tasks T01 "May change: verify.sh"
+  save
+  ralph "$feature"
+  expect_done
+}
+
+# Each target is relative to the directory of its link, and every link on the way counts.
+test_every_link_on_the_way_is_a_gate() {
+  local change
+  project
+  cp "$home/test-report.sh" results.sh
+  cp "$home/test-report.sh" other.sh
+  mkdir tools
+  ln -s ../results.sh tools/middle
+  ln -s tools report-dir
+  ln -s report-dir/middle report-link
+  set_to "Test report: ./report-link"
+  save
+  start=$(git rev-parse HEAD)
+  for change in 'echo "#" >>results.sh:results.sh' \
+    'ln -sfn ../other.sh tools/middle:tools/middle' 'ln -sfn . report-dir:report-dir'; do
+    on test "write_test; ${change%:*}; commit test"
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: ${change##*:}"
+    restart
+  done
+}
+
+test_the_target_of_a_link_must_be_committed() {
+  project
+  cp "$home/test-report.sh" results.sh
+  echo results.sh >.gitignore
+  ln -s results.sh report-link
+  set_to "Test report: ./report-link"
+  save
+  ralph "$feature"
+  expect_refused "results.sh is not committed"
+}
+
 test_no_session_can_change_an_artifact() {
   local file
   project
