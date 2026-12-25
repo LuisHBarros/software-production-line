@@ -56,12 +56,6 @@ func (s search) in(doc *document) []match {
 	return matches
 }
 
-// firstIn is the first match in an item or, without one, in what comes after it.
-func (s search) firstIn(item int) int {
-	first, _ := slices.BinarySearchFunc(s.matches, item, func(m match, item int) int { return m.item - item })
-	return first
-}
-
 func newInput() textinput.Model {
 	input := textinput.New()
 	input.Prompt = "/"

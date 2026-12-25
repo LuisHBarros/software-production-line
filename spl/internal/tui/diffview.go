@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -142,38 +144,49 @@ func signStyle(sign string) lipgloss.Style {
 func (d diff) text(i, partOfItem int, style lipgloss.Style) string {
 	item := d.doc.items[i]
 	start, end := d.layout.span(d.doc, i, partOfItem)
-	parts := []part{{len(item.text), style}}
-	if item.kind == lineItem {
-		code := len(d.doc.lineOf(item).Text)
-		parts = append(append([]part{}, d.doc.colorsOf(hunkID{item.file, item.hunk})[item.line]...),
-			part{code, style}, part{len(item.text), faint})
-	}
 	var out strings.Builder
 	for at := start; at < end; {
-		for parts[0].end <= at {
-			parts = parts[1:]
-		}
-		until, style := min(parts[0].end, end), parts[0].style
-		until, style = d.search.mark(i, at, until, style)
+		until, style := d.doc.styleAt(item, at, style)
+		until, style = d.search.mark(i, at, min(until, end), style)
 		out.WriteString(style.Render(item.text[at:until]))
 		at = until
 	}
 	return out.String()
 }
 
+// styleAt is the style at a place in an item, and where it ends. What comes after the code is faint, and
+// what has no color gets the other style. A line can have thousands of parts, so it does not go through
+// them.
+func (d *document) styleAt(i item, at int, other lipgloss.Style) (until int, style lipgloss.Style) {
+	if i.kind != lineItem {
+		return len(i.text), other
+	}
+	code := len(d.lineOf(i).Text)
+	if at >= code {
+		return len(i.text), faint
+	}
+	parts := d.colorsOf(hunkID{i.file, i.hunk})[i.line]
+	next, _ := slices.BinarySearchFunc(parts, at+1, func(p part, place int) int { return p.end - place })
+	if next < len(parts) {
+		return parts[next].end, parts[next].style
+	}
+	return code, other
+}
+
 // mark changes the style at a place if a match is there. The piece ends where the match starts or ends.
 func (s search) mark(item, at, until int, style lipgloss.Style) (int, lipgloss.Style) {
-	for i := s.firstIn(item); i < len(s.matches) && s.matches[i].item == item; i++ {
-		m := s.matches[i]
-		if at < m.start {
-			return min(until, m.start), style
-		}
-		if at < m.end {
-			if i == s.match {
-				return min(until, m.end), markedHere
-			}
-			return min(until, m.end), marked
-		}
+	i, _ := slices.BinarySearchFunc(s.matches, match{item: item, end: at + 1}, func(a, b match) int {
+		return cmp.Or(a.item-b.item, a.end-b.end)
+	})
+	if i == len(s.matches) || s.matches[i].item != item {
+		return until, style
 	}
-	return until, style
+	m := s.matches[i]
+	switch {
+	case at < m.start:
+		return min(until, m.start), style
+	case i == s.match:
+		return min(until, m.end), markedHere
+	}
+	return min(until, m.end), marked
 }

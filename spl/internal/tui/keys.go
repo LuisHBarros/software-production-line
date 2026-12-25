@@ -123,7 +123,7 @@ func (d diff) hints(overflows bool) []key.Binding {
 	switch {
 	case d.picker != nil:
 		return []key.Binding{hint("↑/↓", "choose"), hint("enter", "take"), back}
-	case d.doc == nil:
+	case !d.ready():
 		return append(scrollHint(overflows), hint("p", "points"), back)
 	case d.search.text != "":
 		return []key.Binding{hint("n/N", d.search.count()), hint("/", "search"), back}

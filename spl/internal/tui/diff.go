@@ -99,6 +99,7 @@ func (d diff) update(msg tea.Msg) (diff, tea.Cmd) {
 }
 
 func (d diff) setPoints(msg pointsMsg) (diff, tea.Cmd) {
+	d.search.typing = false // the points or the error hide it
 	if d.err = msg.err; d.err != nil {
 		return d, nil
 	}
@@ -120,6 +121,7 @@ func (d diff) setFiles(msg filesMsg) diff {
 	d.doc, d.err = msg.doc, msg.err
 	d.layout, d.offset, d.search.match = nil, 0, none
 	if d.doc == nil {
+		d.search.typing = false
 		return d
 	}
 	d.search.matches = d.search.in(d.doc)
@@ -227,7 +229,7 @@ func (d diff) press(msg tea.KeyPressMsg) (next diff, cmd tea.Cmd, stays bool) {
 	case key.Matches(msg, pointsKey):
 		next, cmd = d.readPoints()
 		return next, cmd, true
-	case d.doc == nil:
+	case !d.ready():
 		return d, nil, true
 	case key.Matches(msg, spaceKey):
 		d.ignoreSpace = !d.ignoreSpace
