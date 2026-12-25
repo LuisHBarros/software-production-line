@@ -5,11 +5,12 @@ import (
 	"bytes"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 )
 
 // New copies the fixture of a stack into a Git repository that ends with the test, and returns
@@ -104,8 +105,10 @@ func nameCommit(t testing.TB, directory, commit string) {
 
 func git(t testing.TB, directory string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = directory
+	cmd, err := gitx.Command(directory, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
