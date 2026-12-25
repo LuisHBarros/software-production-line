@@ -140,3 +140,84 @@ it needs exist, so that it is `failed` and not `error` before the build.
 
 This task is the last one because `CLAUDE.md` is one of the `Sources`: after it, the loop does not start
 until `PROJECT.md` is refreshed and approved again.
+
+## Review fixes
+
+- [ ] FIX-001 — Check where the loop declares shared variables
+
+  Finding: R-002
+  Severity: P3
+  Risk: Low
+  Complexity: Medium
+  Affected files: `.production-line/check-loop-variables.sh`, `tests/loop_files_test.sh`, `scripts/ralph.sh`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  The check runs ShellCheck on each file, but a function's assignment can satisfy its assignment
+  analysis without a top-level declaration in that file's source chain. For example, in
+  `scripts/loop/session.sh`, `check_session` assigns `commits` and `run_session` reads it. Moving the
+  declaration from `session.sh` to `verdict.sh` passes ShellCheck, but loading `session.sh` alone
+  leaves the array unbound. ShellCheck also misses reads in some empty-string tests.
+
+  Expected behavior:
+  The quality gate reports a shared variable declared above the lowest file that reads it, even
+  if a function in that file also assigns it or the read is an empty-string test.
+
+  Proposed correction:
+  Add a project check in `.production-line/check-loop-variables.sh` that inspects the loop sources
+  without running them. Follow the source chain and compare top-level declarations with reads of
+  those shared variables, accounting for function-local variables that reuse a name. Exercise the
+  checker from `tests/loop_files_test.sh` so the existing gate runs it on the live tree. Update
+  the chain comment in `scripts/ralph.sh` to explain the roles of ShellCheck and the new check.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - The checker accepts the current declarations and identifies the variable, the declaration
+    file, and the lower reader when a declaration is moved too high.
+  - The checker covers scalar and array reads, including arithmetic and empty-string tests.
+    Comments and independent locals with the same name produce no diagnostics.
+  - The chain comment names both checks, and `.production-line/check.sh` passes.
+
+  Regression test:
+  In one test in `tests/loop_files_test.sh`, assert that the checker exists and accepts the live
+  tree. In separate temporary copies, move `commits` from `session.sh` to `verdict.sh` and
+  `ending` from `end.sh` to `process.sh`. Assert that the checker rejects each copy and reports
+  its variable and both files. Before the fix, the test fails with an assertion that the checker
+  is absent. The isolated ShellCheck probes at `fbe5060` accepted both moves, and Bash
+  with `set -u` reported `commits: unbound variable` when loading `session.sh` alone.
+
+- [ ] FIX-002 — Document the caller's test paths in end
+
+  Finding: R-003
+  Severity: P3
+  Risk: Low
+  Complexity: Low
+  Affected files: `scripts/loop/end.sh`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  The comment above `end` omits Bash's dynamic scoping at the warning that reads `tests`.
+  `judge_red`, `check_fix` and `judge_red_below` declare `tests` locally and can reach
+  `end` through `fail`. `read_earlier_test_paths` fills that local with the test paths
+  from before the task. In an isolated probe at `fbe5060`, the warning followed the local
+  array when it disagreed with the global array.
+
+  Expected behavior:
+  The comment on `end` explains that its warning may read the caller's local `tests` array
+  and that the array holds historical test paths.
+
+  Proposed correction:
+  Add that explanation to the comment above `end`. New dependencies: none.
+
+  Acceptance criteria:
+  - Read the updated comment against `end`, `fail` and the callers of
+    `read_earlier_test_paths`. Confirm it explains the local binding and that the paths come
+    from before the task, including the possibility of an empty array.
+  - Inspect the diff to confirm the change is limited to the comment and run
+    `.production-line/check.sh`.
+
+  Regression test:
+  none — the correction documents existing behavior. Inspection can verify whether the
+  comment accurately explains the caller's local binding and where its value comes from.
