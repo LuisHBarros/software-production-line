@@ -139,6 +139,10 @@ file only), `README.md`.
 - Adapter: if `PL_USAGE_FILE` is set, the adapter appends one line of JSON per session:
   `{"task","stage","tool","model","tokens_in","tokens_out","cost_usd"}`, with null for unknown.
   Without it, nothing changes.
+- Stage 2 may add empty functions and types in any package listed under Proposed Design, for every
+  task of this phase.
+- `spl` uses the framework in `SPL_FRAMEWORK_DIR` if it is set, else the clone that it was built
+  from. A directory without `scripts/ralph.sh` is an error.
 
 ## Failure Scenarios
 
