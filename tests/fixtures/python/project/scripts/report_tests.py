@@ -1,6 +1,7 @@
 """The test report of this project: writes the result of each test to $PL_TEST_REPORT."""
 
 import os
+import traceback
 import unittest
 
 
@@ -13,16 +14,27 @@ class Result(unittest.TextTestResult):
         super().startTest(test)
         self.results[test.id()] = "passed"
 
+    def _record_exception(self, test, err):
+        # startTest runs before setUp, so it does not prove that the test itself started.
+        # _callSetUp is how unittest calls setUp. Its frame is in the traceback even if setUp
+        # is inherited or decorated. The cleanups of a failed setUp still run, so error stays.
+        set_up = getattr(getattr(type(test), "_callSetUp", None), "__code__", None)
+        in_set_up = any(frame.f_code is set_up for frame, _ in traceback.walk_tb(err[2]))
+        broken = in_set_up or self.results.get(test.id()) == "error"
+        self.results[test.id()] = "error" if broken else "failed"
+
     def addError(self, test, err):
         super().addError(test, err)
         # A file that cannot be imported is a test of the loader. If the setup of a class or a
         # module fails, its tests never start.
-        started = test.id() in self.results and type(test).__module__ != "unittest.loader"
-        self.results[test.id()] = "failed" if started else "error"
+        if test.id() in self.results and type(test).__module__ != "unittest.loader":
+            self._record_exception(test, err)
+        else:
+            self.results[test.id()] = "error"
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
-        self.results[test.id()] = "failed"
+        self._record_exception(test, err)
 
     def addSubTest(self, test, subtest, err):
         super().addSubTest(test, subtest, err)

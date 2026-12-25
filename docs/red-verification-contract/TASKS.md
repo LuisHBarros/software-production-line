@@ -431,7 +431,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   rejects `tests/extra` and accepts the ID with the two spaces. The same with two more spaces before
   the ID.
 
-- [ ] FIX-007 — Report a failed setup of a Python test as an error
+- [x] FIX-007 — Report a failed setup of a Python test as an error
 
   Finding: R-008
   Severity: P2

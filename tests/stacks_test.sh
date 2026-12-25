@@ -99,6 +99,15 @@ test_go_stops_without_the_build() { stops_without_the_build go; }
 test_python_stops_without_the_build() { stops_without_the_build python; }
 test_typescript_stops_without_the_build() { stops_without_the_build typescript; }
 
+# Adds a file to what the session of the tests of T01 commits.
+add_to_the_tests() { # <file> <text>
+  git apply --index "$T/patches/T01-test.patch"
+  printf '%s\n' "$2" >"$1"
+  git add "$1"
+  git diff --cached >"$T/patches/T01-test.patch"
+  git reset -q --hard
+}
+
 # The tests of T01 fail as they should, but the session adds one more that does not. The check
 # fails all the same, so only the report can tell.
 rejects_another_test() { # <stack> <does not load / skipped / passes> <text in the last line>
@@ -122,11 +131,7 @@ rejects_another_test() { # <stack> <does not load / skipped / passes> <text in t
   [[ $1 != python ]] || text+=$'\nclass MoreTest(unittest.TestCase):
     def test_more(self):
         self.assertEqual(slugs.slugify("a"), "a")'
-  git apply --index "$T/patches/T01-test.patch"
-  printf '%s\n' "$text" >"$file"
-  git add "$file"
-  git diff --cached >"$T/patches/T01-test.patch"
-  git reset -q --hard
+  add_to_the_tests "$file" "$text"
 
   run_loop
   expect_code 1
@@ -151,6 +156,57 @@ test_typescript_rejects_a_skipped_test() {
 }
 test_typescript_rejects_a_test_that_passes() {
   rejects_another_test typescript passes "test/more.test.ts more"
+}
+
+# The runner starts a test before its setUp, but the test itself does not run if that raises.
+# Exceptions in the test or in tearDown are failures.
+test_python_reports_a_failed_setup_as_an_error() {
+  local case evidence
+  stack python
+  add_to_the_tests tests/test_more.py 'import unittest
+
+
+class MissingFileTest(unittest.TestCase):
+    def setUp(self):
+        open("no such file")
+
+    def test_more(self):
+        pass
+
+
+class AssertingSetupTest(MissingFileTest):
+    def setUp(self):
+        self.fail("in setUp")
+
+
+class FailingCleanupTest(MissingFileTest):
+    def setUp(self):
+        self.addCleanup(self.fail, "in a cleanup")
+        super().setUp()
+
+
+class FailingTest(unittest.TestCase):
+    def test_more(self):
+        open("no such file")
+
+
+class FailingTearDownTest(unittest.TestCase):
+    def tearDown(self):
+        open("no such file")
+
+    def test_more(self):
+        pass'
+  run_loop
+  expect_code 1
+  [[ ${out##*$'\n'} == "ralph: FAILED T01 2-test: red is not valid: "* ]] || fail "red is not valid"
+  for case in MissingFileTest AssertingSetupTest FailingCleanupTest; do
+    expect_out "error, the test could not run: tests.test_more.$case.test_more"
+  done
+  evidence=".git/production-line-red/${feature##*/}-T01"
+  for case in FailingTest FailingTearDownTest; do
+    grep -qx $'failed\t'"tests.test_more.$case.test_more" "$evidence" || fail "$case is failed"
+  done
+  expect_stages "T01 test"
 }
 
 test_stops_without_the_tests() {
