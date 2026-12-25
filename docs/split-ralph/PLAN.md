@@ -89,6 +89,10 @@ forms, because it reads the sources as text:
   `&&` or `||` before them.
 - Locals: `local` and `declare` in a function.
 
+Not covered, even though they look like the forms above: slices of `$1` or `$@`, a slice with `${…}` inside
+it, a bare name after an inner `]` in a subscript, a bare name on a later line than its `((`, and a
+comparison inside parentheses in `[[ ]]`. These are the known cases, and there can be others.
+
 Other forms are outside the rule's check: it may miss them or report them wrongly. The review of a change
 to the loop has to look at those.
 
