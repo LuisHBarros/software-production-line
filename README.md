@@ -209,8 +209,9 @@ throws away uncommitted work. If tracked files have changes, it lists them and s
 
 To judge a red, the loop looks at older commits. If the check or the test report changes tracked
 files there, it puts these changes in a Git stash, goes back to your branch and names the stash. If
-a new file of theirs blocks the way back, it stays on the older commit and says so: remove the file
-and switch back. It also stays there, and makes no stash, if they put a directory where a tracked
+a new file of theirs blocks the way back, also an ignored one, it stays on the older commit and says
+so: remove the file and switch back. It never replaces an ignored file to switch, in either
+direction. It also stays there, and makes no stash, if they put a directory where a tracked
 file was, or a file or a link where a tracked directory was, because a stash could remove files that
 Git does not track. Save what you need from there, restore the tracked files and switch back.
 

@@ -495,17 +495,20 @@ read_test_paths() { # <value of the setting Test paths>
   [[ ${tests[*]} != none ]] || tests=()
 }
 
+# By default Git replaces and removes ignored files to switch, and nothing has their content.
+switch_keeping_files() { git switch -q --no-overwrite-ignore "$@"; }
+
 go_to() { # <commit>
   [[ $(git rev-parse HEAD) != "$1" ]] || return 0
   # Where the branch was, for the case that the loop cannot go back.
   [[ -n $detached ]] || left=$(git rev-parse HEAD)
   detached=1
-  git switch -q --detach "$1" || fail "git switch failed"
+  switch_keeping_files --detach "$1" || fail "git switch failed"
 }
 
 back_to_branch() {
   [[ -n $detached ]] || return 0
-  git switch -q "$branch" || return 1
+  switch_keeping_files "$branch" || return 1
   detached=
 }
 

@@ -538,7 +538,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   stage 2 changes only `src/old one` and is rejected with `no commit changes a test`, then
   `Test paths: none` is committed. Both keep their rejection and have no build session.
 
-- [ ] FIX-011 — Never replace an ignored file when the loop switches commits
+- [x] FIX-011 — Never replace an ignored file when the loop switches commits
 
   Finding: R-004, R-012
   Severity: P1
