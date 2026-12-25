@@ -297,6 +297,44 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   is rejected because of `tests/extra`, and T02 has no session. The same with a report that creates
   `src/FIX-001`, after the person removed that file and went back to the branch.
 
+- [ ] FIX-009 — Make no stash that removes a file that Git does not track
+
+  Finding: R-004
+  Severity: P1
+  Risk: High
+  Complexity: Low
+  Affected files: scripts/ralph.sh, tests/loop_red_test.sh, README.md
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `stash_changes` in `scripts/ralph.sh`, added by FIX-003, stashes every change to a tracked file. If
+  a directory now stands where the file was, or a file where its directory was, `git stash push`
+  removes what stands there. An untracked or ignored file there is then in no stash and nowhere else.
+
+  Expected behavior:
+  The loop never removes a file that Git does not track. In these cases it makes no stash, stays on
+  the older commit, keeps the files as they are and says so. The state still has the last commit of
+  the session.
+
+  Proposed correction:
+  Before the stash, check every tracked path. If it is now a directory, or a directory on its way is
+  now a file or a symbolic link, make no stash and do not go back to the branch. Use the two warnings
+  that exist: `cannot stash the changes to tracked files` and `HEAD is still on an older commit`.
+  `README.md` names this case.
+
+  Acceptance criteria:
+  - A directory in place of a tracked file keeps its untracked file, also if that file is ignored.
+  - A file in place of a tracked directory stays.
+  - In these cases the loop prints both warnings, makes no stash and stays on the older commit.
+  - The tests of FIX-003 pass without changes.
+
+  Regression test:
+  In `tests/loop_red_test.sh`, with `fix_project`: the check or the report does each of these on the
+  test commit: replace `gates.conf` with a directory that has a new file, the same with an ignored
+  file, and replace a tracked directory with a file. Afterwards the new file has its content, there is
+  no stash, and the state has the commit of the fix.
+
 - [ ] FIX-004 — Protect the file behind a link in Check and Test report
 
   Finding: R-005
