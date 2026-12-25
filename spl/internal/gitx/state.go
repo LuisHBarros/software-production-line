@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -77,15 +78,26 @@ func (r *reader) fail(err error) {
 	}
 }
 
+// everyCommand comes before each command. It has the settings that git diff has no option for, or that
+// let a command change something in the repository.
+var everyCommand = []string{
+	// Otherwise git status locks the index to write to it, and a session could not commit.
+	"--no-optional-locks",
+	// A copy of the index would leave a part of it in the Git directory, and start a hook.
+	"-c", "core.splitIndex=false", "-c", "core.hooksPath=" + os.DevNull,
+	// Git would not look at the files on the disk that a copy of the index adds.
+	"-c", "core.ignoreStat=false",
+	// git diff has no lines for a file above this size.
+	"-c", "core.bigFileThreshold=512m",
+}
+
 // run returns what Git prints. Some commands say with the exit code 1 that there is nothing. For
 // the others it is an error.
 func (r *reader) run(input string, canSayNo bool, args ...string) string {
 	if r.err != nil {
 		return ""
 	}
-	// Otherwise git status locks the index to write to it, and a session could not commit. A copy of
-	// the index would leave a part of it in the Git directory.
-	cmd, err := Command(r.root, append([]string{"--no-optional-locks", "-c", "core.splitIndex=false"}, args...)...)
+	cmd, err := Command(r.root, append(slices.Clone(everyCommand), args...)...)
 	if err != nil {
 		r.fail(err)
 		return ""

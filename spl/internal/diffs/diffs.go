@@ -13,7 +13,7 @@ type File struct {
 	Old    string // its path from the root, and empty if it was added
 	New    string // and empty if it was deleted
 	// The modes of Git, such as 100755 for a program, 120000 for a link and 160000 for a submodule. Both
-	// are empty if the file was only renamed.
+	// are empty if the file was only renamed, or if only files in a submodule changed.
 	OldMode, NewMode string
 	Binary           bool   // Git does not show its lines
 	Hunks            []Hunk // none if only the name or the mode changed, or if the file is empty or binary

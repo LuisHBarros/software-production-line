@@ -41,7 +41,7 @@ func (r Repository) Tagged() ([]Entry, error) {
 // or run another program.
 var diffCommand = []string{"diff", "--patch", "--no-color", "--no-ext-diff", "--no-textconv",
 	"--src-prefix=a/", "--dst-prefix=b/", "--unified=3", "--inter-hunk-context=0",
-	"--find-renames", "-l1000", "--diff-algorithm=default", "-O/dev/null",
+	"--find-renames", "-l1000", "--diff-algorithm=default", "--indent-heuristic", "-O/dev/null",
 	"--submodule=short", "--ignore-submodules=untracked"}
 
 // Diff is what git diff prints for two commits. The flags are more options for it.
