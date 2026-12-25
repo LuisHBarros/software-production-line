@@ -87,40 +87,45 @@ func expectOpposite(t *testing.T, what string, files []diffs.File, want string) 
 
 // opposite is the same difference in the other direction.
 func opposite(files []diffs.File) []diffs.File {
-	changes := map[diffs.Change]diffs.Change{diffs.Added: diffs.Deleted, diffs.Deleted: diffs.Added}
-	kinds := map[diffs.LineKind]diffs.LineKind{diffs.Removed: diffs.Inserted, diffs.Inserted: diffs.Removed}
+	changes := map[diffs.Change]diffs.Change{
+		diffs.Added: diffs.Deleted, diffs.Deleted: diffs.Added,
+		diffs.Modified: diffs.Modified, diffs.Renamed: diffs.Renamed,
+	}
 	var found []diffs.File
 	for _, file := range files {
-		if change, ok := changes[file.Change]; ok {
-			file.Change = change
+		turned := diffs.File{
+			Change: changes[file.Change], Binary: file.Binary,
+			Old: file.New, New: file.Old, OldMode: file.NewMode, NewMode: file.OldMode,
 		}
-		file.Old, file.New, file.OldMode, file.NewMode = file.New, file.Old, file.NewMode, file.OldMode
-		file.Hunks = slices.Clone(file.Hunks)
-		for i, hunk := range file.Hunks {
-			hunk.OldStart, hunk.OldLines, hunk.NewStart, hunk.NewLines =
-				hunk.NewStart, hunk.NewLines, hunk.OldStart, hunk.OldLines
-			hunk.Lines = slices.Clone(hunk.Lines)
-			for j, line := range hunk.Lines {
-				if kind, ok := kinds[line.Kind]; ok {
-					line.Kind = kind
-				}
-				line.Old, line.New = line.New, line.Old
-				hunk.Lines[j] = line
-			}
-			// Git has the removed lines first in both directions.
-			for start, end := 0, 0; start < len(hunk.Lines); start = end + 1 {
-				for end = start; end < len(hunk.Lines) && hunk.Lines[end].Kind != diffs.Both; {
-					end++
-				}
-				slices.SortStableFunc(hunk.Lines[start:end], func(a, b diffs.Line) int {
-					return -strings.Compare(string(a.Kind), string(b.Kind)) // removed, inserted
-				})
-			}
-			file.Hunks[i] = hunk
+		for _, hunk := range file.Hunks {
+			turned.Hunks = append(turned.Hunks, diffs.Hunk{
+				OldStart: hunk.NewStart, OldLines: hunk.NewLines, NewStart: hunk.OldStart, NewLines: hunk.OldLines,
+				Section: hunk.Section, Lines: oppositeLines(hunk.Lines),
+			})
 		}
-		found = append(found, file)
+		found = append(found, turned)
 	}
 	return found
+}
+
+// oppositeLines has the removed lines before the inserted ones, as Git has them in both directions.
+func oppositeLines(lines []diffs.Line) []diffs.Line {
+	var found, inserted []diffs.Line
+	for _, line := range lines {
+		line.Old, line.New = line.New, line.Old
+		switch line.Kind {
+		case diffs.Removed:
+			line.Kind = diffs.Inserted
+			inserted = append(inserted, line)
+		case diffs.Inserted:
+			line.Kind = diffs.Removed
+			found = append(found, line)
+		default:
+			found = append(append(found, inserted...), line)
+			inserted = nil
+		}
+	}
+	return append(found, inserted...)
 }
 
 // numbered has the lines from 1 to last, with others in place of some.
