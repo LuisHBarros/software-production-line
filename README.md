@@ -282,6 +282,10 @@ a run that ends too early is noticed.
 | `error` | A test, or a file or package with tests, could not load or start |
 | `skipped` | The test was skipped |
 
+Two different tests never share an ID. A runner may say nothing
+about the tests of a skipped group. The report then has one `skipped` line with the ID of the
+group.
+
 An ID is the same in every run, is there only once and has no control characters. The exit code of
 the command does not matter.
 

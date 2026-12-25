@@ -227,9 +227,9 @@ test_typescript_reports_each_test_of_a_suite() {
   it.skip('is skipped', () => {});
   it('fails', () => { throw new Error('no'); });
 });"
-  expect_out "a new test did not fail, it is passed: test/more.test.ts suite passes"
-  expect_out "a new test did not fail, it is skipped: test/more.test.ts suite is skipped"
-  grep -qx $'failed\ttest/more.test.ts suite fails' \
+  expect_out "a new test did not fail, it is passed: test/more.test.ts::[\"suite\",\"passes\"]"
+  expect_out "a new test did not fail, it is skipped: test/more.test.ts::[\"suite\",\"is skipped\"]"
+  grep -qxF $'failed\ttest/more.test.ts::["suite","fails"]' \
     ".git/production-line-red/${feature##*/}-T01" || fail "the failed test"
 }
 
@@ -243,9 +243,9 @@ describe('second', () => {
   });
   it('same', () => {});
 });"
-  expect_out "it is passed: test/more.test.ts first same"
-  expect_out "it is passed: test/more.test.ts second inner same"
-  expect_out "it is passed: test/more.test.ts second same"
+  expect_out "it is passed: test/more.test.ts::[\"first\",\"same\"]"
+  expect_out "it is passed: test/more.test.ts::[\"second\",\"inner\",\"same\"]"
+  expect_out "it is passed: test/more.test.ts::[\"second\",\"same\"]"
 }
 
 test_typescript_reports_a_failed_suite_hook_as_an_error() {
@@ -257,7 +257,7 @@ describe('cleanup', () => {
   after(() => { throw new Error('no'); });
   it('passes', () => {});
 });"
-  expect_out "error, the test could not run: test/more.test.ts setup never runs"
+  expect_out "error, the test could not run: test/more.test.ts::[\"setup\",\"never runs\"]"
   expect_out "error, the test could not run: test/more.test.ts cleanup"
 }
 
@@ -266,6 +266,69 @@ test_typescript_reports_a_skipped_suite() {
   it('waits', () => {});
 });"
   expect_out "a new test did not fail, it is skipped: test/more.test.ts later"
+}
+
+test_typescript_gives_each_combination_of_names_its_own_id() {
+  rejects_typescript_tests "describe('a b', () => { it('c', () => {}); });
+describe('a', () => { it('b c', () => {}); });
+it('a b c', () => {});"
+  expect_out 'it is passed: test/more.test.ts::["a b","c"]'
+  expect_out 'it is passed: test/more.test.ts::["a","b c"]'
+  expect_out 'it is passed: test/more.test.ts a b c'
+  expect_no_out "an ID that is there twice"
+}
+
+# A test outside a suite is replaced by one in a suite with the same words.
+test_typescript_misses_a_test_that_moved_into_a_suite() {
+  local import="import { describe, it } from 'node:test';"
+  stack typescript
+  printf '%s\n' "$import" "it('a b c', () => {});" >test/old.test.ts
+  git add test/old.test.ts
+  git commit -qm "test: an earlier test"
+  add_to_the_tests test/old.test.ts "$import
+describe('a', () => { it('b c', () => {}); });"
+  run_loop
+  expect_code 1
+  expect_out "an earlier test is gone: test/old.test.ts a b c"
+  [[ $(stages) == ",${feature##*/}/T01 test" ]] || fail "no build after the test commit"
+}
+
+test_typescript_reports_tests_of_a_helper_file_in_the_test_file() {
+  stack typescript
+  add_to_the_tests test/util.ts "import { it } from 'node:test';
+export function inSuite() { it('inner', () => {}); }
+export function outside() { it('from a helper', () => {}); }"
+  add_to_the_tests test/more.test.ts "import { describe } from 'node:test';
+import { inSuite, outside } from './util.ts';
+describe('outer', inSuite);
+outside();"
+  run_loop
+  expect_code 1
+  expect_out 'it is passed: test/more.test.ts::["outer","inner"]'
+  expect_out 'it is passed: test/more.test.ts from a helper'
+  expect_stages "T01 test"
+}
+
+test_typescript_reports_a_failed_before_each_as_an_error() {
+  stack typescript
+  add_to_the_tests test/more.test.ts "import { afterEach, beforeEach, describe, it } from 'node:test';
+const broken = () => { throw new Error('no'); };
+describe('before', () => { beforeEach(broken); it('never runs', () => {}); });
+describe('after', () => { afterEach(broken); it('runs', () => {}); });"
+  run_loop
+  expect_code 1
+  expect_out 'error, the test could not run: test/more.test.ts::["before","never runs"]'
+  grep -qxF $'failed\ttest/more.test.ts::["after","runs"]' \
+    ".git/production-line-red/${feature##*/}-T01" || fail "a test that ran is failed"
+  expect_stages "T01 test"
+}
+
+test_typescript_reports_a_skipped_suite_in_a_suite() {
+  rejects_typescript_tests "describe('outer', () => {
+  describe.skip('later', () => { it('waits', () => {}); });
+  it('passes', () => {});
+});"
+  expect_out 'it is skipped: test/more.test.ts::["outer","later"]'
 }
 
 test_stops_without_the_tests() {

@@ -631,7 +631,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   none — the correction is the change of `PROJECT.md` by a person, and the test is under
   `Test paths`. The acceptance criteria say how to see it fail.
 
-- [ ] FIX-014 — Give every TypeScript test one ID and the right result
+- [x] FIX-014 — Give every TypeScript test one ID and the right result
 
   Finding: R-009, R-014, R-015
   Severity: P1
