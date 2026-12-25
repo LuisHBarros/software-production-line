@@ -122,7 +122,7 @@ the saved branch and tip, and the original rejection after manual recovery.
 - Occurrences: 1
 - Severity: High
 - Prevention: script
-- Mechanism: `command_files` and `require_same_command` in `scripts/ralph.sh`, `command_path` in `scripts/lib.sh`
+- Mechanism: `command_files` and `require_same_command` in `scripts/loop/checks.sh`, `command_path` in `scripts/lib.sh`
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
 - Enforcement commit: bb4c8351daa6a5a0e55218e6be154e0a1ae8b9d2
