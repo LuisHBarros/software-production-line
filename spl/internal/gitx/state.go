@@ -12,6 +12,9 @@ import (
 	"syscall"
 )
 
+// revParse is the command of Git that finds commits and directories.
+const revParse = "rev-parse"
+
 // State is what Git, and the files of the loop in the Git directory, say about a worktree.
 type State struct {
 	Branch    string   // without refs/heads/, and empty if HEAD is detached
@@ -45,13 +48,13 @@ func Read(root, base, feature string) (*State, error) {
 	r := reader{root: root}
 	state := &State{Branch: strings.TrimPrefix(r.answer("symbolic-ref", "-q", "HEAD"), "refs/heads/")}
 	bases := r.bases(base)
-	state.Head = r.line("rev-parse", "--verify", "HEAD")
+	state.Head = r.line(revParse, "--verify", "HEAD")
 	state.Changed = r.changed()
 	state.Untracked = r.paths("ls-files", "-z", "--others", "--exclude-standard")
 	state.MergeBase = r.answer(append([]string{"merge-base", state.Head}, bases...)...)
 	state.Commits = r.commits(state.Head, bases)
 
-	directory := r.line("rev-parse", "--absolute-git-dir")
+	directory := r.line(revParse, "--absolute-git-dir")
 	state.Locked = r.locked(filepath.Join(directory, "production-line.lock"))
 	feature = strings.TrimPrefix(filepath.Clean(feature), root+"/")
 	state.Session = r.session(directory, state.Branch, feature)
@@ -133,7 +136,7 @@ func (r *reader) changed() []string {
 func (r *reader) bases(base string) []string {
 	var found []string
 	for _, ref := range []string{"refs/heads/" + base, "refs/remotes/origin/" + base} {
-		if r.answer("rev-parse", "-q", "--verify", ref+"^{commit}") != "" {
+		if r.answer(revParse, "-q", "--verify", ref+"^{commit}") != "" {
 			found = append(found, ref)
 		}
 	}
