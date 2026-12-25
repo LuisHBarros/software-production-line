@@ -202,8 +202,9 @@ what the last session did. A failure stays until you remove the problem or commi
 means that you have seen it. The exception is a rejected red, for `T` and `FIX` tasks: a commit on
 top does not accept it. For this, the loop keeps a small state file in the Git directory until it
 accepts a session. If the loop was killed, start it once before you commit: it cannot tell your
-commits from those of the session yet. It never throws away uncommitted work. If tracked files
-have changes, it lists them and stops.
+commits from those of the session yet. After a kill in stage 2, a commit on top that has no trailer
+and changes a test makes red not valid; with `Test paths: none`, every such commit does. It never
+throws away uncommitted work. If tracked files have changes, it lists them and stops.
 
 **After a rejected red,** revert or remove the commits of the task. Then it starts again. If the
 only reason is a commit without its trailer, take away just that one.

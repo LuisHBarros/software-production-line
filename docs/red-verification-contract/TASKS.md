@@ -187,7 +187,7 @@ the test commits yourself.
 R-001 and R-006 have no task here. R-001 needs a change of rule 2 of the verdict in `PLAN.md` first.
 R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a person approves.
 
-- [ ] FIX-001 — Judge the same commits of stage 2 in every run after a kill
+- [x] FIX-001 — Judge the same commits of stage 2 in every run after a kill
 
   Finding: R-002
   Severity: P1

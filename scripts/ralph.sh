@@ -273,6 +273,7 @@ judge_red() { # <task>
   local before after first second reasons evidence verdict="red is valid"
   local passed="the checks pass without the implementation"
   [[ $1 == T* ]] || passed="the checks pass on the test commit"
+  leave_out_commits_on_top "$1"
   require_a_test
   before=$(git rev-parse "${commits[0]}^")
   after=${commits[-1]}
@@ -312,8 +313,8 @@ judge_red() { # <task>
 # judge_red.
 red_reasons() { # <task>
   local found run commit
-  # Later nobody could tell such a commit from one of a person. After a kill that is so already.
-  if [[ $1 == T* && -z $(recorded unsure) ]]; then
+  # Later nobody could tell such a commit from one of a person.
+  if [[ $1 == T* ]]; then
     for commit in "${commits[@]}"; do
       [[ $(trailer_of "$commit") == "$1 test" ]] ||
         echo "$(git rev-parse --short "$commit") does not have the trailer of stage 2"
@@ -325,6 +326,25 @@ red_reasons() { # <task>
   # comm puts a tab before the lines that only the second run has.
   LC_ALL=C comm -3 "$scratch/first.sorted" "$scratch/second.sorted" |
     LC_ALL=C sed -E $'s/^\t?[^\t]*\t/two runs had different results: /' | LC_ALL=C sort -u
+}
+
+# After a kill, the commits on top that have no trailer and change no test count as those of a
+# person: they have no effect on the red of stage 2 below them. So every run judges the same
+# commits.
+leave_out_commits_on_top() { # <task>
+  local count=${#commits[@]} commit
+  [[ $1 == T* && -n $(recorded unsure) ]] || return 0
+  ((${#tests[@]})) || return 0 # nothing shows that a commit changes no test
+  while ((count)); do
+    commit=${commits[count - 1]}
+    [[ -z $(git show -s --format='%(trailers:key=Production-Line)' "$commit") ]] || break
+    list_committed "$commit" "${tests[@]}"
+    ((${#files[@]} == 0)) || break
+    count=$((count - 1))
+  done
+  for commit in "${commits[@]:0:count}"; do
+    [[ $(trailer_of "$commit") != "$1 test" ]] || { commits=("${commits[@]:0:count}"); return; }
+  done
 }
 
 # For a person, with the variables and files of judge_red. It does not have the output of the
@@ -511,6 +531,8 @@ judge_red_below() { # <task> <stage>
   done
 
   mapfile -t commits < <(recorded earlier; git rev-list --reverse "$(recorded before)..$(ended)")
+  # Before a commit of a person can count as one without a trailer of the session.
+  leave_out_commits_on_top "$1"
   for commit in "${commits[@]}"; do
     [[ -z ${reverted[$commit]-} ]] || continue
     git merge-base --is-ancestor "$commit" HEAD || continue
