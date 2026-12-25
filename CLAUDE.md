@@ -4,18 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is a framework of prompts, skills and scripts for coding agents: ten stages that take a
 feature from requirements to verified code. The work itself happens in another project, in any
-language. Here you change the framework; there is nothing to build. `README.md` says how it is
-used, and `production-line.md` has the rules for the agent that runs a stage.
+language. Here you change the framework. The shell framework has nothing to build. The one
+exception is `spl/`, the terminal app: a Go module with its own `go.mod`, which no script of the
+framework needs. `README.md` says how the framework is used, and `production-line.md` has the
+rules for the agent that runs a stage.
 
 ## Commands
 
 ```sh
-.production-line/check.sh          # every gate: bash -n, shellcheck and all tests
+.production-line/check.sh          # every gate: bash -n, shellcheck, Go in spl/ and all tests
 tests/run.sh loop_test.sh          # one test file, or several
+(cd spl && go test ./...)          # the Go tests of spl only
 ```
 
 The gate needs shellcheck, Go, Python 3 and Node.js with support for TypeScript. A missing one is
-a failure.
+a failure. The gate runs `gofmt -l`, `go vet ./...` and `go test ./...` in `spl/` once it has a
+Go file, and `tests/report.sh` adds the result of each Go test from `go test -json`.
 
 **Never start a real agent in a test:** its sessions count towards the user's limits, and it makes
 commits. The tests use a throwaway repository and a stub (`tests/helpers.sh`), and
@@ -34,7 +38,10 @@ called `test_*` and ends with `run_tests`.
 | The structure of an artifact | `templates/` |
 | The arguments of the loop, and the order of its steps | `scripts/ralph.sh` |
 | Anything else in the loop | the file in `scripts/loop/` whose first lines name it |
-| What depends on one agent | `adapters/` only |
+| What depends on one agent | `adapters/`, and in `spl/` only `spl/internal/agents/` |
+| The terminal app `spl` | `spl/`, which reads the files of the framework and changes none of them |
+| A Go library of `spl` | `spl/go.mod` and `spl/go.sum`, which only a person changes, also for a new library |
+| Test helpers and simulated agents of `spl` | `spl/internal/testrepo/` and `spl/cmd/`, outside `Test paths` |
 | What depends on one project or technology | not here: in the `PROJECT.md` of that project |
 
 A test fails if `production-line.md`, `prompts/`, `skills/`, `templates/` or `scripts/` name a
@@ -62,7 +69,10 @@ language, a tool or an agent.
   `fail` does. A function that uses a local variable of its caller says so.
 - **The loop verifies with Git and exit codes**, never by what a session says.
 - **Only a person decides.** No prompt or script may set `APPROVED`, `REJECTED` or `DEFERRED`, or
-  go past a point where a stage stops for approval.
+  go past a point where a stage stops for approval. The one exception is `spl`: it writes such a
+  value only when a person presses a key in an interactive terminal. It refuses when `PL_TASK` or
+  `PL_STAGE` is set or when stdin is not a terminal, commits only the file with the decision, and
+  never pushes. No flag, setting or environment variable turns this check off.
 - **The prompts use the templates, never the examples.** Where they differ, the template is
   right.
 - `How to use it/` is a guide for people. `.claude/settings.json` stops Claude Code from reading or
@@ -84,4 +94,6 @@ language, a tool or an agent.
   `scripts/artifacts.sh`, and the example.
 - **A message of the loop:** its test, and the table in `How to use it/README.md`.
 - **What an adapter gets:** `scripts/loop/session.sh`, `scripts/loop/prompt.sh`, every file in
-  `adapters/`, and the table in `README.md`.
+  `adapters/`, `spl/internal/agents/`, and the table in `README.md`.
+- **A line that `ralph.sh` prints at the end (DONE, LIMIT or FAILED):** its test, and the code in
+  `spl/` that reads it.
