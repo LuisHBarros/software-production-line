@@ -227,9 +227,18 @@ func (r *reader) session(directory, branch, feature string) string {
 	return ""
 }
 
-// recorded has the values in a state file, which ends each one with a NUL. It has none if there is
-// no such file, also if the loop has just removed it.
+// recorded has the last value of each key in a state file.
 func (r *reader) recorded(path string) map[string]string {
+	found := map[string]string{}
+	for _, entry := range r.entriesOf(path) {
+		found[entry[0]] = entry[1]
+	}
+	return found
+}
+
+// entriesOf has the keys and values in a state file, which ends each one with a NUL. It has none if
+// there is no such file, also if the loop has just removed it.
+func (r *reader) entriesOf(path string) [][2]string {
 	text, err := os.ReadFile(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -237,10 +246,10 @@ func (r *reader) recorded(path string) map[string]string {
 		}
 		return nil
 	}
-	found := map[string]string{}
+	var found [][2]string
 	for entry := range strings.SplitSeq(string(text), "\x00") {
 		if key, value, ok := strings.Cut(entry, "="); ok {
-			found[key] = value
+			found = append(found, [2]string{key, value})
 		}
 	}
 	return found
