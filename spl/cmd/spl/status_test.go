@@ -108,6 +108,22 @@ func TestStatusFitsIn80Columns(t *testing.T) {
 	}
 }
 
+// Otherwise the path that is printed is not the one of the file.
+func TestStatusKeepsTheSpacesInAPath(t *testing.T) {
+	program := build(t)
+	project := testrepo.New(t, "go")
+	for _, name := range []string{"two  spaces.go", "line\nbreak.go"} {
+		write(t, project, name, "")
+		gitIn(t, project, "add", "--", name)
+	}
+	out := succeeds(t, project, program, "status", tips)
+	for _, want := range []string{"two  spaces.go", "line?break.go"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output does not have %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestStatusWithNothingToChooseOrToDo(t *testing.T) {
 	program := build(t)
 	project := testrepo.New(t, "go")

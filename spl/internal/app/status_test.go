@@ -240,6 +240,29 @@ func TestStatusPicksAFeatureBehindALink(t *testing.T) {
 	same(t, status.Next, open())
 }
 
+// A feature can itself be a link, as for ralph.sh. A link that leads to no directory of the project is
+// none. The branch feature/more-tips also has no feature, although it ends like one.
+func TestStatusFindsAFeatureThatIsALink(t *testing.T) {
+	r := newRepo(t)
+	r.write("real/PLAN.md", "# Plan\n\n- Status: PROPOSED\n")
+	for name, to := range map[string]string{
+		"linked":  filepath.Join(r.root, "real"),
+		"file":    filepath.Join(r.root, "real/PLAN.md"),
+		"broken":  filepath.Join(r.root, "gone"),
+		"outside": t.TempDir(),
+	} {
+		r.link(to, filepath.Join(r.root, features, name))
+	}
+	r.git("switch", "-q", "-c", "feature/more-tips")
+	same(t, read(t, r.root, ""), &app.Status{Project: "bill", Branch: "feature/more-tips",
+		Features: []string{features + "/linked", tips}})
+
+	r.git("switch", "-q", "-c", "feature/linked")
+	same(t, read(t, r.root, ""), &app.Status{Project: "bill", Branch: "feature/linked", Feature: "real",
+		Features: []string{}, Next: &app.Next{Stage: "1-plan", Blockers: []app.Blocker{},
+			Reason: "real/TASKS.md: there are no tasks"}})
+}
+
 func TestStatusTakesTheNameFromTheTitle(t *testing.T) {
 	for title, want := range map[string]string{
 		"# Project — my shop":  "my shop",
