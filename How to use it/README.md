@@ -188,3 +188,6 @@ Not everything needs ten stages. The skills also work alone, for example:
 A task takes two sessions. The loop runs your checks twice for it, and the sessions run them about
 three times more. Sessions count towards the limits of
 your plan. Use `1` as the number of tasks until you trust it in a project.
+
+- What the loop does not protect you from: without the state file, a rejected fix is accepted if there is a commit on top.
+- Migration: a task that already has its test commit from before Test report existed must start again, so revert or remove its commits.
