@@ -174,4 +174,37 @@ test_replaces_links() {
     fail "a skill below, an absolute path, and the link to the web"
 }
 
+test_a_commit_may_tick_only_the_box_of_its_task() {
+  need commits.sh
+  own_repository
+  printf '%s\n' "- [ ] T01 — One" "- [ ] T02 — Two" >TASKS.md
+  git add -A
+  git commit -qm before
+  sed -i 's/^- \[ \] T01/- [x] T01/' TASKS.md
+  git commit -qam tick
+  with commits.sh 'tasks=TASKS.md; check_box HEAD T01 3-build; echo accepted'
+  expect_code 0
+  expect_out accepted
+  with commits.sh 'tasks=TASKS.md; check_box HEAD T02 3-build; echo accepted'
+  expect_code 1
+  expect_out "changed more than its box in TASKS.md"
+  expect_no_out accepted
+}
+
+# The next run, also one of an older version, reads this file.
+test_the_state_keeps_its_values_and_its_format() {
+  with session.sh 'state=$1
+    session=("task=T01" "before=old" "untracked=two  words" "untracked= a=b ")
+    replace_recorded before "new value "
+    save_session
+    session=()
+    mapfile -d "" -t session <"$state"
+    printf "<%s>" "$(recorded before)" "$(recorded untracked)" "$(recorded missing)"' "$T/my state"
+  expect_code 0
+  [[ $out == "<new value ><two  words"$'\n'" a=b ><>" ]] || fail "the values as they were"
+  printf '%s\0' "task=T01" "untracked=two  words" "untracked= a=b " "before=new value " |
+    cmp - "$T/my state" || fail "every entry ends with a null byte"
+  [[ ! -e "$T/my state.new" ]] || fail "no temporary file"
+}
+
 run_tests
