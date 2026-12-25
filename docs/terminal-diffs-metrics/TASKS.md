@@ -145,7 +145,7 @@ and the quality gates pass.
   Verification:
   - Tests on a repository with a rename, a binary file and a whitespace-only change.
 
-- [ ] T09 — Show diffs in the TUI
+- [x] T09 — Show diffs in the TUI
 
   Requirements: AC-02, AC-03
   Depends on: T07, T08

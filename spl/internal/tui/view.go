@@ -17,9 +17,13 @@ func (m model) View() tea.View {
 	if m.width == 0 { // the size comes with the first message
 		return view
 	}
+	if m.comparing && !m.help && m.diff.ready() {
+		view.SetContent(m.diff.view() + "\n" + m.footer(false))
+		return view
+	}
 	lines, chosen := m.body()
 	rows, top := m.rows(), m.offset
-	if m.choosing() {
+	if m.choosing() || m.comparing && !m.help && m.diff.picker != nil {
 		// The line below shows that the list goes on, or its end.
 		top = max(chosen+2-rows, 0)
 	}
@@ -33,12 +37,18 @@ func (m model) View() tea.View {
 func (m model) rows() int { return max(m.height-1, 1) }
 
 // body has all lines above the footer, also those that do not fit, and which of them has the chosen
-// feature.
+// feature or point.
 func (m model) body() (lines []string, chosen int) {
 	width := max(m.width, narrowest)
 	switch {
 	case m.help:
-		return keysPanel(inner(width)).draw(width), 0
+		help := homeHelp
+		if m.comparing {
+			help = diffHelp
+		}
+		return keysPanel(help, inner(width)).draw(width), 0
+	case m.comparing:
+		return m.diff.body(width)
 	case m.err != nil:
 		return errorPanel(m.err, inner(width)).draw(width), 0
 	case m.status == nil:

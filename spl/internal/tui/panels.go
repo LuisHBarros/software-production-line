@@ -125,10 +125,14 @@ func featuresPanel(features []string, cursor int) func(width int) (panel, int) {
 	}
 }
 
-func keysPanel(width int) panel {
+func keysPanel(help [][2]string, width int) panel {
+	names := 0
+	for _, line := range help {
+		names = max(names, lipgloss.Width(line[0])+2)
+	}
 	var lines []string
-	for _, line := range helpLines {
-		name := line[0] + strings.Repeat(" ", 13-lipgloss.Width(line[0]))
+	for _, line := range help {
+		name := line[0] + strings.Repeat(" ", names-lipgloss.Width(line[0]))
 		lines = append(lines, entry(bold, name, line[1], width)...)
 	}
 	return panel{"Keys", lines}

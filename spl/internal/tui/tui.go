@@ -11,7 +11,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen.
+// model is the home screen, and the diff that can be over it.
 type model struct {
 	directory     string
 	width, height int
@@ -24,6 +24,9 @@ type model struct {
 
 	help   bool
 	offset int // the first line on the screen, if not all of them fit
+
+	comparing bool // the screen is the diff
+	diff      diff
 }
 
 // New is the app for the project that has this directory.
@@ -48,6 +51,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.diff, _ = m.diff.update(msg)
 		m = m.scroll(0)
 	case statusMsg:
 		m.status, m.err = msg.status, msg.err
@@ -56,16 +60,26 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		return m.press(msg)
+	default:
+		var cmd tea.Cmd
+		m.diff, cmd = m.diff.update(msg)
+		return m, cmd
 	}
 	return m, nil
 }
 
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	typing := m.comparing && m.diff.search.typing
 	switch {
-	case key.Matches(msg, quitKey):
+	case key.Matches(msg, stopKey), key.Matches(msg, quitKey) && !typing:
 		return m, tea.Quit
-	case key.Matches(msg, helpKey), m.help && key.Matches(msg, backKey):
+	case key.Matches(msg, helpKey) && !typing, m.help && key.Matches(msg, backKey):
 		m.help, m.offset = !m.help, 0
+	case m.comparing && !m.help && !m.scrollsLines(msg):
+		var cmd tea.Cmd
+		m.diff, cmd, m.comparing = m.diff.press(msg)
+		m.offset = 0
+		return m, cmd
 	case key.Matches(msg, upKey):
 		return m.move(-1), nil
 	case key.Matches(msg, downKey):
@@ -74,6 +88,11 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		feature := m.status.Features[m.cursor]
 		m.status, m.offset = nil, 0
 		return m, m.read(feature)
+	case key.Matches(msg, diffKey) && m.canCompare():
+		var cmd tea.Cmd
+		m.comparing, m.offset = true, 0
+		m.diff, cmd = m.diff.open(m.directory, m.status.Feature)
+		return m, cmd
 	case key.Matches(msg, backKey) && m.canGoBack():
 		m.status, m.err = m.features, nil
 	}
@@ -89,6 +108,11 @@ func (m model) move(by int) model {
 	return m
 }
 
+// scrollsLines says if the arrows scroll an error of the diff, as they do on the home screen.
+func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
+	return m.diff.err != nil && m.diff.picker == nil && (key.Matches(msg, upKey) || key.Matches(msg, downKey))
+}
+
 func (m model) scroll(by int) model {
 	lines, _ := m.body()
 	m.offset = min(max(m.offset+by, 0), max(len(lines)-m.rows(), 0))
@@ -97,10 +121,15 @@ func (m model) scroll(by int) model {
 
 // choosing says if the arrows choose a feature.
 func (m model) choosing() bool {
-	return !m.help && m.status != nil && m.status.Next == nil && len(m.status.Features) > 0
+	return !m.help && !m.comparing && m.status != nil && m.status.Next == nil && len(m.status.Features) > 0
 }
 
 // canGoBack says if there are features to go back to, from one of them or from an error.
 func (m model) canGoBack() bool {
 	return !m.help && m.features != nil && (m.err != nil || m.status != nil && m.status != m.features)
+}
+
+// canCompare says if there is a feature with points to compare.
+func (m model) canCompare() bool {
+	return !m.help && m.status != nil && m.status.Next != nil && m.status.Feature != ""
 }

@@ -1,0 +1,179 @@
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+)
+
+// between separates the two versions that are beside each other.
+const between = " │ "
+
+// ready says if there is a diff to show, and nothing over it.
+func (d diff) ready() bool { return d.picker == nil && d.err == nil && d.doc != nil }
+
+// body is the screen while there is no diff: all lines, and the one with the chosen point.
+func (d diff) body(width int) (lines []string, chosen int) {
+	switch {
+	case d.picker != nil:
+		panel, chosen := d.picker.panel(inner(width))
+		return panel.draw(width), chosen
+	case d.err != nil:
+		return errorPanel(d.err, inner(width)).draw(width), 0
+	}
+	return []string{faint.Render("Reading the diff…")}, 0
+}
+
+// view is the screen without the footer: what is compared, the file, a line, and the rows that fit.
+func (d diff) view() string {
+	width := d.columns()
+	file := "Nothing differs"
+	var rows []string
+	if len(d.layout.rows) > 0 {
+		at := d.doc.items[d.top()].file
+		count := fmt.Sprintf("%d/%d ", at+1, len(d.doc.files))
+		path := shorten(app.Visible(d.doc.files[at].Path()), width-len(count))
+		file = faint.Render(count) + accent.Render(path)
+		for _, row := range d.layout.rows[d.offset:min(d.offset+d.rows(), len(d.layout.rows))] {
+			rows = append(rows, d.draw(row))
+		}
+	}
+	points := ansi.Truncate(nameOf(*d.from)+" → "+nameOf(*d.to), width, "…")
+	lines := append([]string{bold.Render(points), file, d.rule(width)}, rows...)
+	return strings.Join(lines, "\n") + strings.Repeat("\n", d.rows()-len(rows))
+}
+
+// rule is the line above the diff, which says how it is shown.
+func (d diff) rule(width int) string {
+	view := "unified"
+	if d.beside() {
+		view = "side by side"
+	} else if d.split {
+		view = fmt.Sprintf("unified: side by side needs %d columns", widest)
+	}
+	if d.ignoreSpace {
+		view += " · spaces ignored"
+	}
+	if d.search.text != "" {
+		view += " · " + strconv.Quote(d.search.text)
+	}
+	rule := ansi.Truncate("── "+view+" ", width, "…")
+	return faint.Render(rule + strings.Repeat("─", max(width-lipgloss.Width(rule), 0)))
+}
+
+// shorten leaves out the start of a path that is too long, because its end says more.
+func shorten(path string, width int) string {
+	if longer := lipgloss.Width(path) - width; longer > 0 {
+		return ansi.TruncateLeft(path, longer+1, "…")
+	}
+	return path
+}
+
+func (d diff) draw(r row) string {
+	if r.left == none || d.doc.items[r.left].kind == lineItem {
+		if d.beside() {
+			return d.side(r.left, r.part, d.layout.oldWidth, false) + faint.Render(between) +
+				d.side(r.right, r.part, d.layout.newWidth, true)
+		}
+		return d.unified(r)
+	}
+	switch d.doc.items[r.left].kind {
+	case fileItem:
+		return d.text(r.left, r.part, accent)
+	case hunkItem:
+		return d.text(r.left, r.part, faint)
+	}
+	return ""
+}
+
+func (d diff) unified(r row) string {
+	line := d.doc.lineOf(d.doc.items[r.left])
+	style := signStyle(line.Sign)
+	gutter := strings.Repeat(" ", 2*(d.doc.digits+1)+len("+ "))
+	if r.part == 0 {
+		gutter = fmt.Sprintf("%*s %*s %s ", d.doc.digits, number(line.Old), d.doc.digits, number(line.New), line.Sign)
+	}
+	return style.Render(gutter) + d.text(r.left, r.part, plain)
+}
+
+// side is a line of one version, as wide as its half of the screen.
+func (d diff) side(i, part, width int, isNew bool) string {
+	blank := strings.Repeat(" ", d.doc.digits+len(" + "))
+	if i == none {
+		return blank + strings.Repeat(" ", width)
+	}
+	line := d.doc.lineOf(d.doc.items[i])
+	gutter := blank
+	if part == 0 {
+		at := line.Old
+		if isNew {
+			at = line.New
+		}
+		gutter = fmt.Sprintf("%*s %s ", d.doc.digits, number(at), line.Sign)
+	}
+	start, end := d.layout.span(d.doc, i, part)
+	space := strings.Repeat(" ", max(width-ansi.StringWidth(d.doc.items[i].text[start:end]), 0))
+	return signStyle(line.Sign).Render(gutter) + d.text(i, part, plain) + space
+}
+
+func number(line int) string {
+	if line == 0 {
+		return ""
+	}
+	return fmt.Sprint(line)
+}
+
+func signStyle(sign string) lipgloss.Style {
+	switch sign {
+	case "-":
+		return removed
+	case "+":
+		return inserted
+	}
+	return faint
+}
+
+// text is a part of an item with its colors and the matches of the search.
+func (d diff) text(i, partOfItem int, style lipgloss.Style) string {
+	item := d.doc.items[i]
+	start, end := d.layout.span(d.doc, i, partOfItem)
+	parts := []part{{len(item.text), style}}
+	if item.kind == lineItem {
+		code := len(d.doc.lineOf(item).Text)
+		parts = append(append([]part{}, d.doc.colorsOf(hunkID{item.file, item.hunk})[item.line]...),
+			part{code, style}, part{len(item.text), faint})
+	}
+	var out strings.Builder
+	for at := start; at < end; {
+		for parts[0].end <= at {
+			parts = parts[1:]
+		}
+		until, style := min(parts[0].end, end), parts[0].style
+		until, style = d.search.mark(i, at, until, style)
+		out.WriteString(style.Render(item.text[at:until]))
+		at = until
+	}
+	return out.String()
+}
+
+// mark changes the style at a place if a match is there. The piece ends where the match starts or ends.
+func (s search) mark(item, at, until int, style lipgloss.Style) (int, lipgloss.Style) {
+	for i := s.firstIn(item); i < len(s.matches) && s.matches[i].item == item; i++ {
+		m := s.matches[i]
+		if at < m.start {
+			return min(until, m.start), style
+		}
+		if at < m.end {
+			if i == s.match {
+				return min(until, m.end), markedHere
+			}
+			return min(until, m.end), marked
+		}
+	}
+	return until, style
+}

@@ -37,7 +37,8 @@ const (
 
 // Points has the points of a feature, in the order of the constants above, and of the fix commits the
 // oldest first. The root is the one of the worktree, and the feature is its directory, relative to the
-// root. Without a review or a verification there is no point for it.
+// root. Without a review or a verification there is no point for it, and without a feature, which is
+// then empty, neither for the fixes.
 func Points(root, feature string) ([]Point, error) {
 	found, err := project.Find(root)
 	if err != nil {
@@ -51,9 +52,11 @@ func Points(root, feature string) ([]Point, error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := artifacts.Read(root, feature, learnings)
-	if err != nil {
-		return nil, err
+	files := &artifacts.Feature{}
+	if feature != "" {
+		if files, err = artifacts.Read(root, feature, learnings); err != nil {
+			return nil, err
+		}
 	}
 	state, err := gitx.Read(root, base, feature)
 	if err != nil {
