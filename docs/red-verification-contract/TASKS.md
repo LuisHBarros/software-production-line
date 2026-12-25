@@ -402,7 +402,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   none — the correction is under `Test paths` too, so the loop cannot tell the test commit from the fix.
   The acceptance criteria name the test and how to see it fail.
 
-- [ ] FIX-006 — Keep the spaces of an ID in Red exceptions
+- [x] FIX-006 — Keep the spaces of an ID in Red exceptions
 
   Finding: R-010
   Severity: P2

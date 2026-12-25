@@ -149,16 +149,20 @@ task_field() {
 }
 
 # red_exceptions <task>: the test IDs in its field Red exceptions, one per line. Backticks and
-# repeated spaces stay, because they can be a part of an ID.
+# spaces stay, also at the start and at the end, because they can be a part of an ID.
 red_exceptions() {
   task_fields | id=$1 LC_ALL=C awk -F '\t' '
     $1 == ENVIRON["id"] && $2 == "Red exceptions" {
       first = $3 == $4
       sub(/^[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*\t/, "")
-      sub(/^[[:space:]]+/, "")
-      sub(/^[-*+][[:space:]]+/, "")
-      sub(/[[:space:]]+$/, "")
-      if ($0 != "" && !(first && $0 == "none")) print
+      sub(/\r$/, "")
+      if (/^[[:space:]]*$/ || (first && /^[[:space:]]*none[[:space:]]*$/)) next
+      if (first) sub(/^[[:space:]]/, "")
+      else {
+        sub(/^[[:space:]]+/, "")
+        sub(/^[-*+][[:space:]]/, "")
+      }
+      print
     }'
 }
 
