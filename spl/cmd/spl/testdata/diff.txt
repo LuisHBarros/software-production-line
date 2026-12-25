@@ -1,0 +1,15 @@
+added dos.txt
+@@ -0,0 +1,2 @@
++one^M
++    two ^[[31m^M
+
+modified go.mod
+@@ -1,3 +1,3 @@
+ module example.com/bill
+ 
+-go 1.22
++go 1.23 (no newline at the end)
+
+added logo.png (binary)
+
+renamed bill.go → split.go

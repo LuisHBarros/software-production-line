@@ -28,6 +28,7 @@ func TestWrap(t *testing.T) {
 		"wide at an odd limit":        {"a料金料金料金", []string{"a料金料金", "料金"}},
 		"what controls the terminal":  {"a\x1b[31m\nb", []string{"a?[31m?b"}},
 		"what controls it in Unicode": {"a\u009b31m", []string{"a?31m"}},
+		"what turns the text around":  {"a\u202eb\u2066c", []string{"a?b?c"}},
 	} {
 		t.Run(name, func(t *testing.T) { same(t, app.Wrap(test.text, 10), test.want) })
 	}

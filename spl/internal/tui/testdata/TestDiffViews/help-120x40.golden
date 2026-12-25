@@ -1,0 +1,40 @@
+╭─ Keys ───────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ↑ or k         scroll up, or choose the point above                                                                  │
+│ ↓ or j         scroll down, or choose the point below                                                                │
+│ pgup or b      one page up                                                                                           │
+│ pgdn or space  one page down                                                                                         │
+│ home or g      go to the start                                                                                       │
+│ end or G       go to the end                                                                                         │
+│ → or l         next file                                                                                             │
+│ ← or h         start of the file, or the file before                                                                 │
+│ tab            next hunk                                                                                             │
+│ shift+tab      hunk before                                                                                           │
+│ /              search. Capitals count if you type one                                                                │
+│ n              next match                                                                                            │
+│ N              match before                                                                                          │
+│ s              both versions side by side, or unified                                                                │
+│ w              ignore changes of spaces, or show them                                                                │
+│ p              choose the two points to compare                                                                      │
+│ enter          take the chosen point                                                                                 │
+│ esc            go back                                                                                               │
+│ ?              open or close the help                                                                                │
+│ q or ctrl+c    quit                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+? close • q quit

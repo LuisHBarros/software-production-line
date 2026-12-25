@@ -15,7 +15,7 @@ import (
 func Wrap(text string, width int) []string {
 	var lines []string
 	line := ""
-	for i, word := range strings.Split(visible(text), " ") {
+	for i, word := range strings.Split(Visible(text), " ") {
 		if longer := line + " " + word; i > 0 && lipgloss.Width(longer) <= width {
 			line = longer
 			continue
@@ -47,11 +47,18 @@ func split(word string, width int) []string {
 	return append(parts, word)
 }
 
-func visible(text string) string {
+// Visible has question marks for what a terminal would obey, so that it can be printed.
+func Visible(text string) string {
 	return strings.Map(func(char rune) rune {
-		if unicode.IsControl(char) {
+		if obeyed(char) {
 			return '?'
 		}
 		return char
 	}, text)
+}
+
+// obeyed says if a terminal can do something with a character instead of showing it. That is a control
+// character, or one that turns the order of the text around it, so that code looks like other code.
+func obeyed(char rune) bool {
+	return unicode.IsControl(char) || unicode.Is(unicode.Bidi_Control, char)
 }

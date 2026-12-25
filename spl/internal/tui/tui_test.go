@@ -286,7 +286,6 @@ func TestScrollEndsWhenTheTerminalGrows(t *testing.T) {
 
 func TestChooseAFeature(t *testing.T) {
 	project := several("archive", "search")(t) // and unique-slugs of the fixture
-	letter := func(char rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: char, Text: string(char)} }
 	for name, test := range map[string]struct {
 		keys []tea.KeyPressMsg
 		want string

@@ -17,4 +17,4 @@
 │   internal/discounts/rule_5.go                           │
 │ ✗ sources: .production-line/PROJECT.md:13: changed since │
 │   PROJECT.md was written: README.md, go.mod. Refresh it  │
-↑/↓ scroll • ? help • q quit
+↑/↓ scroll • d diff • ? help • q quit

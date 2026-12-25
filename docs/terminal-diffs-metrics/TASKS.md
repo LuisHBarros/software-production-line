@@ -145,7 +145,7 @@ and the quality gates pass.
   Verification:
   - Tests on a repository with a rename, a binary file and a whitespace-only change.
 
-- [ ] T09 — Show diffs in the TUI
+- [x] T09 — Show diffs in the TUI
 
   Requirements: AC-02, AC-03
   Depends on: T07, T08
@@ -158,9 +158,12 @@ and the quality gates pass.
     100 columns and says so.
   - Syntax highlighting by file type, next and previous file and hunk, `/` to search with `n`
     and `N`, `w` to toggle whitespace, a picker for the two points.
+  - `spl diff <from> <to>` prints the same files, hunks and lines as text. A point is `merge-base`,
+    `reviewed`, `verified`, a fix such as `FIX-001`, `head`, `worktree`, or a commit that Git knows.
 
   Verification:
   - teatest golden files for both views and for a search.
+  - A golden test of `spl diff`, and tests of its points and its errors.
 
 - [ ] T10 — Jump from a finding to its line and flag stale findings
 

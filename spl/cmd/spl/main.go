@@ -26,6 +26,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return version(stdout, stderr)
 	case len(args) > 0 && args[0] == "status":
 		return status(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "diff":
+		return diff(args[1:], stdout, stderr)
 	}
 	return usage(stderr)
 }
@@ -54,6 +56,7 @@ func version(stdout, stderr io.Writer) int {
 
 func usage(stderr io.Writer) int {
 	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]\n"+
+		"       spl diff <from> <to>\n"+
 		"       spl (in a terminal, to open the app)")
 	return 2
 }
