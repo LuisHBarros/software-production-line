@@ -67,14 +67,14 @@ test commit or a rejected FIX, with and without a full revert.
 ## L-002 — Check what survives the whole checkout and cleanup sequence
 
 - Category: Working tree preservation
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 3
 - Severity: High
 - Prevention: test
 - Mechanism: `tests/loop_red_test.sh` in disposable Git projects
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
-- Enforcement commit: none
+- Enforcement commit: aee0bf2b13264af75f231d68edb7abf2bb5bf9a5
 
 ### Evidence
 
@@ -93,31 +93,24 @@ without changing type, and the destination can track a path the source ignores.
 
 ### Action
 
-Extend the preservation assertions across the original test commit and the tests-only
-checkout. Have the fixture record private file contents and index entries immediately
-after the reporter writes them. Exercise a staged rename with a replacement at the old
-path, and a tracked edit alongside an ignored file tracked only at the destination.
-Compare bytes and index entries after cleanup, inspect the actual stash contents and
-check the recorded branch and tip. An unsafe stash must leave the index and replacement
-intact. A blocked switch must preserve the private file and warn. After manual recovery
-the original rejection must still hold. Retain the safe tracked-only stash as a control.
+Four cases capture private bytes and index entries during a historical report,
+on both a FIX test commit and the tests-only commit. They check a staged rename
+with a replacement, an ignored collision with a tracked edit, stash contents,
+the saved branch and tip, and the original rejection after manual recovery.
 
 ### Verification
 
-- The first verification caught FIX-003 by combining the ignored collision with a
-  tracked edit and, separately, recreating `gates.conf` after `git rm`. The former
-  lost the private bytes. The latter put them in the stash. An ignored collision
-  without a tracked edit already lost data before FIX-003.
-- FIX-011 and FIX-015 cover those examples. The second verification also saw the
-  rename and replacement survive and an ignored collision block entry to the
-  tests-only commit. Use those probes to check the broader assertions.
+- Replayed the two FIX cases against the scripts at `27f86e0`. Both detected a
+  byte mismatch after cleanup. The rename also produced an unsafe stash.
+- All four cases passed with the current scripts. The full gate passed 611 tests,
+  including the existing safe tracked-only stash control.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
-- Remaining limitations: Preservation can require the person to move a blocker and
-  restore the branch.
+- Remaining limitations: A blocked return can still require moving a file and
+  switching back manually.
 
 ## L-003 — Compare the command selected at execution with the protected command
 
