@@ -1212,6 +1212,64 @@ test_keeps_a_file_that_is_taken_out_of_the_index() {
   keeps_an_untracked_replacement 'git rm -q --cached'
 }
 
+# Capture the index and private bytes inside the historical checkout, before cleanup.
+preserves_checkout() { # <fix / alone> <rename / ignored>
+  local action tip path
+  echo 'private content' >"$T/private"
+  if [[ $1 == fix ]]; then
+    fix_project FIX-001 T02
+    on fix 'write_test; cp src/extra tests/extra; commit test; implement; tick
+      echo branch >src/kept; git add -f src/kept; commit fix'
+  else
+    red_project
+    on test 'echo broken >"src/old one"; useless_test
+      echo branch >src/kept; git add -f src/kept; commit test'
+  fi
+  echo /src/kept >>.git/info/exclude
+  if [[ $2 == rename ]]; then
+    action='git mv gates.conf moved.conf'
+    path=gates.conf
+  else
+    action='echo tracked >>gates.conf'
+    path=src/kept
+  fi
+  action+="; cp '$T/private' $path; cp $path '$T/saved'; git ls-files -s -z >'$T/index'"
+  if [[ $1 == fix ]]; then in_red "$action"
+  else on report '[[ $(git show -s --format=%s) != "tests only" ]] || { '"$action"'; }'; fi
+  ralph "$feature"
+  expect_code 1
+  cmp "$T/saved" "$path" || fail "the private file stayed in place"
+  git ls-files -s -z >"$T/after"
+  cmp "$T/index" "$T/after" || fail "the same index"
+  expect_out "HEAD is still on an older commit"
+  tip=$(git rev-parse feature/x)
+  expect_state "ended=$tip"
+  expect_state "ended_on=feature/x"
+  [[ $(git rev-parse HEAD) != "$tip" ]] || fail "still on the historical commit"
+  if [[ $2 == rename ]]; then
+    expect_out "cannot stash the changes"
+    [[ -z $(git stash list) ]] || fail "no stash"
+    mv gates.conf "$T/replacement"
+    git mv moved.conf gates.conf
+  else
+    expect_stash gates.conf tracked
+    git show 'stash@{0}:gates.conf' >"$T/stashed"
+    printf 'one\ntracked\n' | cmp - "$T/stashed" || fail "only the tracked edit"
+    mv src/kept "$T/replacement"
+  fi
+  git switch -q feature/x
+  on report ''
+  commit_a_note
+  ralph "$feature"
+  if [[ $1 == fix ]]; then expect_fix_rejected tests/extra
+  else expect_rejected "do not make it fail: tests/old one"; fi
+}
+
+test_preserves_a_rename_on_the_test_commit() { preserves_checkout fix rename; }
+test_preserves_a_rename_with_only_test_changes() { preserves_checkout alone rename; }
+test_preserves_an_ignored_collision_on_the_test_commit() { preserves_checkout fix ignored; }
+test_preserves_an_ignored_collision_with_only_test_changes() { preserves_checkout alone ignored; }
+
 # --- An earlier test counts only if the changes of the tests make it fail
 
 breaks_old='echo broken >"src/old one"'
