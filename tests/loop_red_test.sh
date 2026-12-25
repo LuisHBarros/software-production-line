@@ -829,4 +829,64 @@ test_a_commit_on_top_does_not_accept_a_fix_without_a_valid_report() {
   fix_stays_rejected "the test report is not valid: "
 }
 
+# A later edit of the settings or of the task does not lift a rejection. After a revert of the
+# fix it counts, and the task starts again.
+stays_rejected_after() { # <what the person changes>
+  local first
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  first=$(last_line)
+
+  eval "$1"
+  git commit -qam "docs: an exemption"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+  expect_same_last_line "$first"
+
+  git revert --no-edit HEAD~1 HEAD~2
+  on fix 'write_test; commit test; implement; tick; commit fix'
+  ralph "$feature"
+  expect_done
+  expect_sessions "FIX-001 fix,FIX-001 fix,T02 test,T02 build"
+}
+
+test_a_rejected_fix_stays_without_test_paths() {
+  stays_rejected_after 'set_to "Test paths: none"'
+}
+
+test_a_rejected_fix_stays_if_the_task_needs_no_test_later() {
+  stays_rejected_after \
+    'sed -i "s/Regression test: .*/Regression test: none — covered elsewhere/" "$feature/TASKS.md"'
+}
+
+test_a_rejected_fix_stays_if_the_earlier_settings_cannot_be_read() {
+  fix_project FIX-001 T02
+  on fix "$extra_fix"
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+
+  set_to "Test paths: none"
+  mkdir -p docs
+  git mv "$home/PROJECT.md" docs/PROJECT.md
+  git commit -qam "docs: move the project file"
+  ralph "$feature"
+  expect_fix_failed "red is not valid: cannot read "
+}
+
+# The session failed after its fix, so a later run looks at its commits.
+test_a_later_edit_does_not_judge_a_fix_that_was_exempt() {
+  fix_project FIX-001 "Regression test: none — only the text of a message changes" T02
+  on fix 'echo fixed >src/fixed; tick; commit fix; exit 3'
+  ralph "$feature"
+  expect_code 1
+
+  sed -i "s/Regression test: .*/Regression test: it fails before the fix/" "$feature/TASKS.md"
+  git commit -qam "docs: ask for a regression test"
+  ralph "$feature"
+  expect_done
+  expect_sessions "FIX-001 fix,T02 test,T02 build"
+}
+
 run_tests
