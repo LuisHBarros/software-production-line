@@ -1,0 +1,196 @@
+package gitx_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
+)
+
+// noCommit has the form of a SHA.
+const noCommit = "0123456789abcdef0123456789abcdef01234567"
+
+func TestExistsAndContains(t *testing.T) {
+	root := testrepo.New(t, "go")
+	first := git(t, root, "rev-parse", "main~1")
+	git(t, root, "switch", "-qc", "other")
+	other := commit(t, root, "other")
+	git(t, root, "switch", "-q", branch)
+	head := commit(t, root, "own")
+	git(t, root, "switch", "-q", "--orphan", "alone")
+	alone := commit(t, root, "alone")
+	git(t, root, "switch", "-q", branch)
+	blob := git(t, root, "rev-parse", "HEAD:bill.go")
+
+	repository := gitx.Repository{Root: root}
+	for name, test := range map[string]struct {
+		commit           string
+		exists, contains bool
+	}{
+		"HEAD":                   {head, true, true},
+		"an older commit":        {first, true, true},
+		"a short name":           {first[:8], true, true},
+		"another branch":         {other, true, false},
+		"no history in common":   {alone, true, false},
+		"a file":                 {blob, false, false},
+		"no commit":              {noCommit, false, false},
+		"no name":                {"", false, false},
+		"what is not a name":     {"<full SHA>", false, false},
+		"what looks like a flag": {"--all", false, false},
+	} {
+		exists, err := repository.Exists(test.commit)
+		if err != nil || exists != test.exists {
+			t.Errorf("%s: exists is %t and %v, want %t", name, exists, err, test.exists)
+		}
+		contains, err := repository.Contains(test.commit)
+		if err != nil || contains != test.contains {
+			t.Errorf("%s: contains is %t and %v, want %t", name, contains, err, test.contains)
+		}
+	}
+}
+
+func TestFileOfACommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	const odd = "ünusual (1)*.txt"
+	write(t, root, odd, "one\n\n")
+	git(t, root, "add", "-A")
+	first := commit(t, root, "one")
+	write(t, root, odd, "two")
+	git(t, root, "commit", "-qam", "two")
+	write(t, root, odd, "three")
+
+	for name, test := range map[string]struct {
+		commit, path, text string
+		found              bool
+	}{
+		"an older commit":     {first, odd, "one\n\n", true},
+		"HEAD":                {"HEAD", odd, "two", true},
+		"before the file":     {"main", odd, "", false},
+		"another file":        {"HEAD", "none.txt", "", false},
+		"a directory":         {"HEAD", ".production-line", "", false},
+		"no commit":           {noCommit, odd, "", false},
+		"outside the project": {"HEAD", filepath.Join(t.TempDir(), "x"), "", false},
+	} {
+		text, found, err := gitx.Repository{Root: root}.File(test.commit, test.path)
+		if err != nil || text != test.text || found != test.found {
+			t.Errorf("%s: %q, %t and %v, want %q and %t", name, text, found, err, test.text, test.found)
+		}
+	}
+}
+
+func TestChangedSinceACommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	start := git(t, root, "rev-parse", "HEAD")
+	git(t, root, "mv", "README.md", "ünusual.md")
+	write(t, root, "tools/a.sh", "")
+	write(t, root, "other.txt", "")
+	git(t, root, "add", "-A")
+	commit(t, root, "changes")
+	write(t, root, "bill.go", "package bill\n") // not committed
+
+	for name, test := range map[string]struct {
+		since          string
+		places, wanted []string
+	}{
+		"some places": {start, []string{"tools/", "*.md", "bill.go"}, []string{"README.md", "ünusual.md", "tools/a.sh"}},
+		"no change":   {start, []string{"go.mod"}, nil},
+		"HEAD":        {"HEAD", []string{"*"}, nil},
+	} {
+		files, err := gitx.Repository{Root: root}.Changed(test.since, test.places)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		expectFiles(t, name, files, test.wanted)
+	}
+	if _, err := (gitx.Repository{Root: root}).Changed(noCommit, []string{"*"}); err == nil || !strings.Contains(err.Error(), "git diff") {
+		t.Errorf("the error for an unknown commit is %v, want the one of git diff", err)
+	}
+}
+
+func shas(entries []gitx.Entry) []string {
+	var found []string
+	for _, entry := range entries {
+		found = append(found, entry.SHA)
+	}
+	return found
+}
+
+func TestTheCommitsOfTheBranchAndThoseSinceACommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	repository := gitx.Repository{Root: root}
+	const message = "test: T01\n\nTwo lines\nof text.\n\n" + trailer + "tips/T01 test"
+	first := commit(t, root, message)
+	git(t, root, "switch", "-qc", "task")
+	merged := commit(t, root, "merged")
+	git(t, root, "switch", "-q", branch)
+	git(t, root, "merge", "-q", "--no-ff", "-m", "merge", "task")
+	head := git(t, root, "rev-parse", "HEAD")
+
+	line, err := repository.Line(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{head, first}; !slices.Equal(shas(line), want) {
+		t.Fatalf("the branch has %q, want %q", shas(line), want)
+	}
+	want := gitx.Entry{Message: message + "\n",
+		Commit: gitx.Commit{SHA: first, Trailer: "tips/T01 test", Feature: "tips", Task: "T01", Step: "test"}}
+	if line[1] != want {
+		t.Errorf("the first commit is %+v, want %+v", line[1], want)
+	}
+
+	since, err := repository.Since(first)
+	if want := []string{head, merged}; err != nil || !slices.Equal(shas(since), want) {
+		t.Errorf("since the first commit: %q and %v, want %q", shas(since), err, want)
+	}
+	since, err = repository.Since("HEAD")
+	if err != nil || len(since) != 0 {
+		t.Errorf("since HEAD: %q and %v, want nothing", shas(since), err)
+	}
+
+	git(t, root, "branch", "-qD", base)
+	if _, err := repository.Line(base); err == nil || !strings.Contains(err.Error(), "there is no base branch") {
+		t.Errorf("the error without a base branch is %v", err)
+	}
+}
+
+func TestDirectoryIsTheOneOfTheWorktree(t *testing.T) {
+	root := testrepo.New(t, "go")
+	other := filepath.Join(t.TempDir(), "worktree")
+	git(t, root, "worktree", "add", "-q", "-b", "other", other)
+	for _, worktree := range []string{root, other} {
+		directory, err := gitx.Repository{Root: worktree}.Directory()
+		if err != nil {
+			t.Error(err)
+		}
+		expect(t, "the Git directory", directory, git(t, worktree, "rev-parse", "--absolute-git-dir"))
+	}
+}
+
+func TestRecordedReadsTheStateFile(t *testing.T) {
+	root := testrepo.New(t, "go")
+	file := saved(t, root, branch, feature, "untracked=a", "untracked=b=c\nd", "ended=")
+	recorded, err := gitx.Recorded(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"feature": feature, "branch": branch, "task": "T01", "stage": "2-test", "untracked": "b=c\nd",
+	} {
+		expect(t, key, recorded[key], want)
+	}
+	if _, ok := recorded["ended"]; !ok {
+		t.Error("an empty value is lost")
+	}
+
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if recorded, err := gitx.Recorded(file); err != nil || len(recorded) != 0 {
+		t.Errorf("without a file: %v and %v, want nothing", recorded, err)
+	}
+}

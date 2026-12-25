@@ -45,6 +45,11 @@ func Find(root string) (*Project, error) {
 		"no PROJECT.md in .production-line/ or docs/: run project-discovery first")
 }
 
+// Text is the whole PROJECT.md, for callers that need the line of a setting, and its name.
+func (p *Project) Text() (file, text string, err error) {
+	return "", "", errors.New("not implemented")
+}
+
 // Setting is the value of the first line "- key: value", without backticks. It is an error if
 // the value is missing, empty or still a <placeholder>.
 func (p *Project) Setting(key string) (string, error) {

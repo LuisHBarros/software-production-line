@@ -40,6 +40,7 @@ type Feature struct {
 	Review       *Review       // nil without a REVIEW.md
 	Verification *Verification // nil without a VERIFICATION.md
 	Learnings    []Learning    // those of every feature
+	Cited        []Citation    // the findings of every feature that LEARNINGS.md names
 }
 
 // Plan is a PLAN.md.
@@ -98,7 +99,9 @@ type Finding struct {
 
 // Verification is a VERIFICATION.md.
 type Verification struct {
-	Findings []Verified
+	VerifiedCommit Value
+	Recommendation Value // the first word of its section, and empty if that is no word in capitals
+	Findings       []Verified
 }
 
 // Verified is a finding in VERIFICATION.md.
@@ -112,9 +115,17 @@ type Verified struct {
 // Learning is a learning in LEARNINGS.md.
 type Learning struct {
 	Source
-	ID     string // L-001
-	Title  string
-	Status Value
+	ID          string // L-001
+	Title       string
+	Status      Value
+	Enforcement Value // the commit that applied it: often none
+}
+
+// Citation is a finding that LEARNINGS.md names, as evidence or in the list of those without a
+// learning.
+type Citation struct {
+	Source
+	Finding string // <feature>/R-001
 }
 
 // Read reads the files of a feature, and the learnings. The directory of the feature and the file
