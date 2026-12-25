@@ -30,8 +30,9 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # The TypeScript fixture runs without a build, which needs 22.18 or newer.
-          node-version: 22
+          # tests/stacks_test.sh looks for [ERR_ASSERTION] in the output of a failing check. Node 24
+          # prints it there, Node 22 does not.
+          node-version: 24
 
       # The shellcheck of Ubuntu (0.9) reports infos that newer versions do not. The awk of
       # Ubuntu is mawk, where tests/artifacts_test.sh
@@ -44,5 +45,9 @@ jobs:
           shellcheck --version
           awk --version | head -n 1
 
+      # Each test file already runs six tests at the same time. With every file at once, this
+      # runner is so slow that the loops in the tests hit their limit of 20 seconds.
       - name: Check
+        env:
+          TEST_FILES_AT_ONCE: 1
         run: .production-line/check.sh </dev/null
