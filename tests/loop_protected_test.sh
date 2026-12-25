@@ -450,4 +450,78 @@ test_no_session_can_change_the_other_project_file() {
   expect_failed "T01 3-build" "changed protected files: docs/PROJECT.md"
 }
 
+# The command of a setting leads to results.sh in one way or another. The session that changes
+# it is stopped: stage 2 for the test report, stage 3 for the check.
+protects_what_runs() { # <setting> <how> [<name of the file, as the shell writes it>]
+  local script=test-report.sh command target=results.sh written=${3:-results.sh}
+  [[ $1 == "Test report" ]] || script=check.sh
+  project
+  printf -v target '%b' "${3:-results.sh}"
+  cp "$home/$script" "$target"
+  case $2 in
+    "out and back") ln -s "$target" link; command=../project/link ;;
+    absolute) ln -s "$target" link; command=$T/project/../project/link ;;
+    "line break")
+      cp "$home/$script" "${target%$'\n'}"
+      ln -s "$target" link; command=./link ;;
+    "found link") mkdir bin; ln -s "../$target" bin/found; command=found ;;
+    "found file") mkdir bin; mv "$target" bin/found; target=bin/found written=bin/found command=found ;;
+  esac
+  export PATH=$PWD/bin:$PATH
+  set_to "$1: $command"
+  save
+  [[ $2 != "line break" ]] || written="\$'$written'"
+  if [[ $1 == "Test report" ]]; then
+    on test "write_test; echo '#' >>$written; git add -u; commit test"
+  else
+    on build "implement; tick; echo '#' >>$written; git add -u; commit build"
+  fi
+  ralph "$feature"
+  expect_code 1
+  expect_out "changed protected files: ${target%$'\n'}"
+}
+
+test_report_out_of_the_project_and_back_is_a_gate() {
+  protects_what_runs "Test report" "out and back"
+}
+test_check_out_of_the_project_and_back_is_a_gate() { protects_what_runs Check "out and back"; }
+test_report_with_an_absolute_path_is_a_gate() { protects_what_runs "Test report" absolute; }
+test_check_with_an_absolute_path_is_a_gate() { protects_what_runs Check absolute; }
+test_report_behind_a_name_with_a_line_break_is_a_gate() {
+  protects_what_runs "Test report" "line break" 'results.sh\n'
+}
+test_check_behind_a_name_with_a_line_break_is_a_gate() {
+  protects_what_runs Check "line break" 'results.sh\n'
+}
+test_report_behind_a_link_in_path_is_a_gate() { protects_what_runs "Test report" "found link"; }
+test_check_behind_a_link_in_path_is_a_gate() { protects_what_runs Check "found link"; }
+test_report_found_in_path_is_a_gate() { protects_what_runs "Test report" "found file"; }
+test_check_found_in_path_is_a_gate() { protects_what_runs Check "found file"; }
+
+# May change still counts for a file that is found that way.
+test_may_change_allows_a_command_found_in_path() {
+  project
+  mkdir bin
+  mv "$home/check.sh" bin/found
+  export PATH=$PWD/bin:$PATH
+  set_to "Check: found" "Sources: bin/found"
+  tasks T01 "May change: bin/found"
+  save
+  on build 'implement; tick; echo "#" >>bin/found; git add -u; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+test_needs_a_command_in_path_of_the_project_to_be_committed() {
+  project
+  mkdir bin
+  echo /bin >>.git/info/exclude
+  cp "$home/check.sh" bin/found
+  export PATH=$PWD/bin:$PATH
+  set_to "Check: found"
+  save
+  ralph "$feature"
+  expect_refused "bin/found is not committed"
+}
+
 run_tests
