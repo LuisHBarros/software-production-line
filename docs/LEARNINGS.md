@@ -7,20 +7,20 @@ They inform the proposals below and the note on rule 4 without adding occurrence
 Both reviewed commits (`fdc2b6a` and `e2b6f62`) have commit date 2026-12-24.
 
 Stage 8 inspected the history, scripts and tests. It did not replay the scenarios or
-run the full gate. Verification below describes earlier observations and how to
-check each proposal. No prevention has been applied or measured.
+run the full gate. Stage 9 verification below records the checks run for each
+enforcement commit. The counts cover observations since enforcement.
 
 ## L-001 — Replay a rejection with the inputs that governed the attempt
 
 - Category: Session recovery
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 4
 - Severity: High
 - Prevention: test
 - Mechanism: `tests/loop_red_test.sh` with the stub adapter
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
-- Enforcement commit: none
+- Enforcement commit: 0ba0001164b97a5f9b2ecd4ad1e72e005b9e5111
 
 ### Evidence
 
@@ -44,30 +44,25 @@ so it could catch a missing file but never a readable, previously inactive one.
 
 ### Action
 
-Extend the existing rejection and revert cases for a killed T, an ordinary T and a FIX.
-Start with an active file and a fallback with narrower paths or `none`. After refusal,
-move the active settings over the fallback without changing their values. Compare the
-offending commit or ID, final reason and session log across resumes. No build or next
-task may start. In a separate run revert the entire attempt and move the settings to a
-previously absent destination. Require a fresh attempt under the current settings.
-Keep the accepted-red and personal-note cases as controls.
+The loop records the active project file, uses the historical selection for test
+paths and reports, and checks whether the attempt survives before reading its
+settings. Six stub cases move the settings after a killed test, a source-only
+test commit or a rejected FIX, with and without a full revert.
 
 ### Verification
 
-- The first verification caught FIX-001 by narrowing `tests/` to `tests/T01` between
-  resumes. The untagged passing extra test disappeared from judgment. FIX-010 now
-  covers that edit in place.
-- The second verification's cases 1 and 2 would fail the APPROVED checks. Relocation
-  let a rejected T build and a rejected FIX advance to T02. After full revert the
-  loop tried to read a historical file before checking whether any commits remained.
+- Ran all six cases on `d466bff`. Two sessions advanced, the source-only rejection
+  changed reason, and all three full reverts failed to restart.
+- Ran the full gate after the change. All 607 tests passed. The three refusals
+  kept the same final line and session log. All three reverted attempts restarted.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
-- Remaining limitations: These replays require the session state file. The earlier
-  feature allowed a personal commit to acknowledge ordinary failures. Red has a
-  stricter release condition.
+- Remaining limitations: Without recorded state, recovery relies on trailers and
+  project discovery. A live attempt still stops if the current project file is
+  absent from the historical tree.
 
 ## L-002 — Check what survives the whole checkout and cleanup sequence
 
