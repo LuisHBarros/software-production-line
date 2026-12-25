@@ -28,6 +28,7 @@ ending=     # set at the end of the loop
 report=     # the last test report
 passing=    # the last commit that had a report without failures
 passing_report=
+tests_alone= # a commit without a branch, with only the changes of the tests of a task
 judged=     # the task of an earlier session, if its red was judged in this run
 scratch=    # a directory for reports, while they are needed as files
 # The places where the scripts look for it. No session can add one.
@@ -272,7 +273,7 @@ require_passing_tests() {
 # one.
 judge_red() { # <task>
   local tests=()
-  local before after first second reasons evidence verdict="red is valid"
+  local before after first second alone='' reasons evidence verdict="red is valid"
   local passed="the checks pass without the implementation"
   [[ $1 == T* ]] || passed="the checks pass on the test commit"
   read_earlier_test_paths "${commits[0]}"
@@ -294,6 +295,12 @@ judge_red() { # <task>
   first=$report
   make_report
   second=$report
+  if ((${#tests[@]})) && only_earlier_tests_failed "$passing_report" "$first"; then
+    commit_tests_alone "$before" "$after"
+    go_to "$tests_alone"
+    make_report
+    alone=$report
+  fi
   back_to_branch || fail "git switch $branch failed"
 
   scratch=$(mktemp -d)
@@ -302,6 +309,7 @@ judge_red() { # <task>
   printf '%s\n' "$second" >"$scratch/second"
   # As they were before the session, so that it cannot give itself an exception.
   git show "$before:$tasks" | red_exceptions "$1" >"$scratch/exceptions"
+  [[ -z $alone ]] || printf '%s\n' "$alone" >"$scratch/alone"
   reasons=$(red_reasons "$1")
   [[ -z $reasons ]] || verdict="red is not valid"
   save_evidence "$1" || fail "cannot write $evidence"
@@ -310,6 +318,35 @@ judge_red() { # <task>
 
   echo "ralph: $1: $verdict: ${evidence#"$PWD"/}"
   [[ -z $reasons ]] || fail "$verdict: ${reasons//$'\n'/; }"
+}
+
+# True if tests failed, and all of them were there before the change. Then only the report of
+# the tests alone can show that the changes of the tests make one of them fail.
+only_earlier_tests_failed() { # <report before> <report with the tests>
+  local failed
+  failed=$(sed -n $'s/^failed\t//p' <<<"$2")
+  [[ -n $failed ]] && ! grep -qvxFf <(sed -n $'s/^[a-z]*\t//p' <<<"$1") <<<"$failed"
+}
+
+# Puts in tests_alone a commit without a branch: the first commit with the changes that the
+# second one has under Test paths.
+commit_tests_alone() { # <before> <with the tests>
+  local meta path mode id tree index
+  scratch=$(mktemp -d)
+  index=$scratch/index
+  GIT_INDEX_FILE=$index git read-tree "$1" || fail "cannot read the commit $1"
+  git diff-tree -r -z --no-renames "$1" "$2" -- "${tests[@]}" |
+    while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+      # ":<mode> <mode> <object> <object> <status>". The mode 0 takes a path out.
+      read -r _ mode _ id _ <<<"$meta"
+      printf '%s %s\t%s\0' "$mode" "$id" "$path"
+    done | GIT_INDEX_FILE=$index git update-index -z --index-info ||
+    fail "cannot apply the changes of the tests to $1"
+  tree=$(GIT_INDEX_FILE=$index git write-tree) || fail "cannot write the changes of the tests"
+  tests_alone=$(git commit-tree "$tree" -p "$1" -m "tests only") ||
+    fail "cannot commit the changes of the tests"
+  rm -rf "$scratch"
+  scratch=
 }
 
 # Why red is not valid, with one reason on each line, or nothing if it is. Reads the files of
@@ -323,7 +360,9 @@ red_reasons() { # <task>
         echo "$(git rev-parse --short "$commit") does not have the trailer of stage 2"
     done
   fi
-  found=$("$here/red.sh" "$scratch"/{before,first,exceptions} 2>&1) ||
+  local files=("$scratch"/{before,first,exceptions})
+  [[ ! -f $scratch/alone ]] || files+=("$scratch/alone")
+  found=$("$here/red.sh" "${files[@]}" 2>&1) ||
     printf '%s\n' "${found:-red.sh failed}"
   for run in first second; do LC_ALL=C sort "$scratch/$run" >"$scratch/$run.sorted"; done
   # comm puts a tab before the lines that only the second run has.
@@ -364,6 +403,10 @@ save_evidence() { # <task>
       cat "$scratch/first"
       printf '\n%s\n\n' "Report with the tests, second run:"
       cat "$scratch/second"
+      [[ ! -f $scratch/alone ]] || {
+        printf '\n%s\n\n' "Report with only the changes of the tests:"
+        cat "$scratch/alone"
+      }
     } >"$evidence.new" &&
     mv -f "$evidence.new" "$evidence"
 }

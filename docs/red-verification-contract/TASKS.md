@@ -729,7 +729,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   none — the correction is under `Test paths`. The acceptance criteria name the test and how to see
   it fail.
 
-- [ ] FIX-017 — Count an earlier test only if the changes of the tests make it fail
+- [x] FIX-017 — Count an earlier test only if the changes of the tests make it fail
 
   Finding: R-001
   Depends on: FIX-010, FIX-011

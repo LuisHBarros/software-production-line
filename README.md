@@ -173,7 +173,11 @@ commit before the tests with two reports of the commit with them. That takes up 
 of all tests for each task.
 
 - Before the tests, nothing failed. With them, the checks fail.
-- At least one test that is new, or that passed before, is `failed`, and none is `error`.
+- At least one test is `failed` that is new, or that passed before and also fails with only the
+  changes that the task made under `Test paths`, and none is `error`. So a test that the code
+  breaks does not count. For this, if no new test failed, the loop makes a commit without a branch
+  with these changes, and reports it once. With `Test paths: none` only a new test counts. A
+  changed test that needs a new declaration cannot run alone, so such a task needs a new test too.
 - Every new test is `failed`, and no earlier test is gone or became `skipped`, unless the task
   names it under `Red exceptions`. You approve those with the task.
 - Both reports with the tests have the same results.
@@ -184,7 +188,7 @@ around it, because they count as a part of the ID.
 
 The loop prints the verdict with the path of its evidence,
 `production-line-red/<feature>-<task>` in the Git directory. This file has the two commits, the
-three reports and the reasons, for accepted and rejected reds. It does not have the output of the
+three reports, the report with only the changes of the tests if there is one, and the reasons, for accepted and rejected reds. It does not have the output of the
 tests, which can contain secrets. It is not committed, and the next verdict on the task replaces
 it. If there is no verdict, for example because a report is not valid, there is no file.
 
