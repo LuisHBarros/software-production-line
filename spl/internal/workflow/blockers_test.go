@@ -376,8 +376,10 @@ func TestNextWaitsForALoopThatRuns(t *testing.T) {
 const (
 	goodTest = `echo test >tests/T01; commit test; `
 	// A test that passes makes the red not valid.
-	badTest = `echo test >"tests/$PL_TASK"; : >tests/passes; commit test; `
-	stage2  = `[[ $PL_STAGE == 3-build ]] || { ` + goodTest + `exit; }; `
+	badTest      = `echo test >"tests/$PL_TASK"; : >tests/passes; commit test; `
+	untaggedTest = `echo test >tests/T01; git add -A; git commit -qm test; `
+	rejectedFix  = badTest + `echo >src/FIX-001; tick; commit fix`
+	stage2       = `[[ $PL_STAGE == 3-build ]] || { ` + goodTest + `exit; }; `
 )
 
 // Each case is what a real loop left. The loop starts again if there is no blocker. With one it can
@@ -386,6 +388,8 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 	const (
 		stopped = `: the loop stopped at T01 %s and did not accept it. Look at what the session did, then ` +
 			`start the loop again or commit on top`
+		untagged = `: the loop does not accept the tests of T01, because a commit of its session does not have ` +
+			`the trailer "T01 test". A commit on top does not change that: revert the commits of the task`
 		rejected = `: the loop rejected the tests of %s. A commit on top does not change that: ` +
 			`revert the commits of the task`
 	)
@@ -450,7 +454,7 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 		"a rejected fix, and only its test was reverted": {
 			func(r repo) {
 				r.tasksDone()
-				r.ralph(badTest + `echo >src/FIX-001; tick; commit fix`)
+				r.ralph(rejectedFix)
 				r.git("revert", "--no-edit", "HEAD^")
 			},
 			evidence("FIX-001") + strings.Replace(rejected, "%s", "FIX-001", 1), true},
@@ -461,10 +465,14 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 		"a rejected fix with a commit on top": {
 			func(r repo) {
 				r.tasksDone()
-				r.ralph(badTest + `echo >src/FIX-001; tick; commit fix`)
+				r.ralph(rejectedFix)
 				r.save("")
 			},
 			evidence("FIX-001") + strings.Replace(rejected, "%s", "FIX-001", 1), true},
+		"a test without a trailer": {
+			func(r repo) { r.ralph(untaggedTest + `exit 3`) }, "STATE" + untagged, true},
+		"a test without a trailer, and a commit on top": {
+			func(r repo) { r.ralph(untaggedTest + `exit 3`); r.save("") }, "STATE" + untagged, true},
 	} {
 		r := newRepo(t)
 		t.Run(name, func(t *testing.T) {
@@ -498,9 +506,35 @@ func TestNextFollowsTheRevertsOfRejectedTests(t *testing.T) {
 		// The first step leaves something to judge, and the second one nothing.
 		"a fix": {func(r repo) {
 			r.tasksDone()
-			r.ralph(badTest + `echo >src/FIX-001; tick; commit fix`)
+			r.ralph(rejectedFix)
 			r.git("revert", "--no-edit", "HEAD^")
 		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		"a fix whose test is of an earlier session": {func(r repo) {
+			r.tasksDone()
+			r.ralph(badTest + `exit 3`)
+			r.ralph(`echo >src/FIX-001; tick; commit fix`)
+			r.expectStopped()
+			r.git("revert", "--no-edit", "HEAD")
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^^") }},
+		"a test without a trailer": {func(r repo) {
+			r.ralph(goodTest + `: >tests/passes; git add -A; git commit -qm test; exit 3`)
+			r.save("")
+			r.expectStopped()
+			r.starts() // now there is a verdict too
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		// The loop cannot tell the commit of the person from those of the session.
+		"a test of a session that was killed": {func(r repo) {
+			r.ralph(goodTest + `: >tests/passes; commit test; kill_loop`)
+			r.write("notes.txt", "")
+			r.save("")
+			r.starts()
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		"a fix of a session that was killed": {func(r repo) {
+			r.tasksDone()
+			r.ralph(rejectedFix + `; kill_loop`)
+			r.save("")
+			r.starts()
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^", "HEAD^^") }},
 		"the second of two commits with tests": {func(r repo) {
 			r.ralph(goodTest + `: >tests/passes; commit test`)
 			r.git("switch", "-qc", "side")
@@ -517,12 +551,69 @@ func TestNextFollowsTheRevertsOfRejectedTests(t *testing.T) {
 			r := repo{t, r.root}
 			r.quick()
 			steps[0](r)
-			if got := r.next(); len(got.Blockers) != 1 || got.Blockers[0].Kind != workflow.Stopped {
-				t.Errorf("the blockers are %+v, want one that is %s", got.Blockers, workflow.Stopped)
-			}
+			r.expectStopped()
 			steps[1](r)
 			r.expectBlockers(r.next().Blockers)
 			if session, lastLine := r.starts(); session == "" {
+				t.Errorf("the loop does not start: %s", lastLine)
+			}
+		})
+	}
+}
+
+// expectStopped wants one blocker, about what the loop left.
+func (r repo) expectStopped() {
+	r.Helper()
+	if got := r.next(); len(got.Blockers) != 1 || got.Blockers[0].Kind != workflow.Stopped {
+		r.Errorf("the blockers are %+v, want one that is %s", got.Blockers, workflow.Stopped)
+	}
+}
+
+// The file with a verdict stays until the loop judges the task again. So it can be about an attempt
+// that a person took back, and says nothing about the session after it.
+func TestNextDoesNotTakeAnOldVerdictForANewSession(t *testing.T) {
+	const again = `echo again >tests/$PL_TASK; commit test; exit 3`
+	revertFix := func(r repo) {
+		r.tasksDone()
+		r.ralph(rejectedFix)
+		r.git("revert", "--no-edit", "HEAD", "HEAD^")
+	}
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		stopped string // the task and the stage of the blocker, or empty without one
+	}{
+		"a fix":                      {func(r repo) { revertFix(r); r.ralph(again) }, "FIX-001 6-fix-execution"},
+		"a fix with a commit on top": {func(r repo) { revertFix(r); r.ralph(again); r.save("") }, ""},
+		"a fix that is done, with a commit on top": {func(r repo) {
+			revertFix(r)
+			r.ralph(`echo test >tests/$PL_TASK; commit test; echo >src/$PL_TASK; tick; commit fix; exit 3`)
+			r.save("")
+		}, ""},
+		// The loop judges a fix only if its box is ticked.
+		"a fix whose rejected test is back": {func(r repo) {
+			revertFix(r)
+			r.ralph(`exit 3`)
+			r.git("revert", "--no-edit", "HEAD")
+			r.ralph(`echo >src/other; commit fix; exit 3`)
+		}, "FIX-001 6-fix-execution"},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			test.prepare(r)
+
+			got := r.next()
+
+			var want []workflow.Blocker
+			if test.stopped != "" {
+				want = []workflow.Blocker{{Kind: workflow.Stopped, Reason: r.stateFile() + ": the loop stopped at " +
+					test.stopped + " and did not accept it. Look at what the session did, then start the loop again " +
+					"or commit on top"}}
+			}
+			r.expectBlockers(got.Blockers, want...)
+			if session, lastLine := r.starts(); session == "" && lastLine != "ralph: DONE: no open tasks" {
 				t.Errorf("the loop does not start: %s", lastLine)
 			}
 		})
