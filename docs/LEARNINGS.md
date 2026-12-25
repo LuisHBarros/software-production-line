@@ -349,7 +349,7 @@ learning, the function and the file.
 ## L-008 — Start programs of spl by a path that others cannot replace
 
 - Category: Security
-- Status: PROPOSED
+- Status: APPROVED
 - Occurrences: 1
 - Severity: Medium
 - Prevention: test
