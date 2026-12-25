@@ -78,7 +78,7 @@ it needs exist, so that it is `failed` and not `error` before the build.
   - `save_session`, `replace_recorded` and `recorded` keep values with spaces. The file has the format
     of today.
 
-- [ ] T04 — Move the verdict and the checks
+- [x] T04 — Move the verdict and the checks
 
   Requirements: AC-02, AC-09
   Depends on: T03
