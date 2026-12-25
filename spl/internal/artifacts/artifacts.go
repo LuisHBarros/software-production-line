@@ -324,6 +324,7 @@ func (d *document) findings() []Finding {
 	for _, e := range d.entries(findingTitle) {
 		found = append(found, Finding{
 			Source: e.Source, ID: e.id, Title: e.title,
+			Severity: e.value("- Severity:"),
 			Decision: e.value("- Decision:"),
 			File:     e.value("- File:"),
 			LeadsTo:  e.value("- Leads to:"),

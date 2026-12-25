@@ -65,7 +65,7 @@ func (d diff) pick(msg tea.KeyPressMsg) (next diff, cmd tea.Cmd, stays bool) {
 		p.from, p.cursor = p.cursor, p.to
 		d.picker = &p
 	case key.Matches(msg, openKey):
-		d.from, d.to, d.picker = &p.points[p.from], &p.points[p.cursor], nil
+		d.from, d.to, d.finding, d.picker = &p.points[p.from], &p.points[p.cursor], nil, nil
 		d.doc, d.layout = nil, nil
 		next, cmd = d.readFiles()
 		return next, cmd, true
