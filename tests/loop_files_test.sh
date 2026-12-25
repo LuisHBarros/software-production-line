@@ -207,4 +207,35 @@ test_the_state_keeps_its_values_and_its_format() {
   [[ ! -e "$T/my state.new" ]] || fail "no temporary file"
 }
 
+test_knows_if_only_earlier_tests_failed() {
+  local before=$'passed\tone\npassed\ttwo words\ncomplete'
+  local question='only_earlier_tests_failed "$1" "$2"'
+  with verdict.sh "$question" "$before" $'passed\tone\nfailed\ttwo words\ncomplete'
+  expect_code 0
+  with verdict.sh "$question" "$before" $'failed\tone\nfailed\ttwo\ncomplete'
+  expect_code 1
+  with verdict.sh "$question" "$before" "$before"
+  expect_code 1
+}
+
+test_lists_every_link_on_the_way() {
+  need checks.sh
+  mkdir "$T/in" "$T/out"
+  cd "$T/in"
+  mkdir "real files"
+  touch "real files/check" "$T/out/tool"
+  ln -s "real files" files
+  ln -s files/check second
+  ln -s ../in/second first
+  ln -s "$T/out/tool" away
+  with checks.sh 'list_way first
+    printf "<%s>" "${files[@]}"
+    echo
+    list_way ./away
+    printf "<%s>" "${files[@]}"'
+  expect_code 0
+  [[ $out == "<first><second><files><real files/check>"$'\n'"<away>" ]] ||
+    fail "every link in the project, and the file at the end"
+}
+
 run_tests
