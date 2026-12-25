@@ -568,7 +568,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   a fix that removes a tracked file and leaves an ignored one at its path, which the switch to the
   test commit must not replace. In all three the file keeps its content and the loop fails.
 
-- [ ] FIX-012 — Protect everything that a linked or found command runs
+- [x] FIX-012 — Protect everything that a linked or found command runs
 
   Finding: R-005
   Severity: P1

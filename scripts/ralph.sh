@@ -830,7 +830,7 @@ require_committed() { # <file>
 
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
-  local base ref words word path
+  local base ref setting words word path
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -844,15 +844,20 @@ read_settings() {
 
   read_test_paths "$(setting "Test paths")"
   mapfile -t gates < <(items "$(setting "Gate paths")")
-  # What these commands run is always a gate, for example ./check.sh or bash check.sh.
-  read -ra words <<<"$(setting Check) $(setting "Test report")"
-  for word in "${words[@]}"; do
-    word=${word#"$PWD"/}
-    [[ -f $word && $word != /* && $word != ../* ]] || continue
-    list_way "$word"
-    for path in "${files[@]}"; do
-      require_committed "$path"
-      gates+=(":(literal)$path")
+  # What these commands run is always a gate, for example ./check.sh or bash check.sh. The
+  # command itself is also the one that PATH finds, as project_command looks it up.
+  for setting in Check "Test report"; do
+    read -ra words <<<"$(setting "$setting")"
+    ((${#words[@]})) || continue
+    ! path=$(type -P -- "${words[0]}") || words+=("$path")
+    for word in "${words[@]}"; do
+      [[ -f $word ]] || continue
+      list_way "$word"
+      ((${#files[@]})) || continue # outside the project
+      for path in "${files[@]}"; do
+        require_committed "$path"
+        gates+=(":(literal)$path")
+      done
     done
   done
   # So are hooks that are in the project. git_settings compares the others.
@@ -872,9 +877,10 @@ read_settings() {
 
 # Puts in files the paths of the project that a path to a file leads through: every link on the
 # way and the file at the end. Git sees a change behind a link as a change of that other path only.
-list_way() { # <path from the root of the project>
+list_way() { # <path, from the root of the project or absolute>
   local way=$1 at=$PWD part target
   files=()
+  [[ $way != /* ]] || at=
   while [[ -n $way ]]; do
     part=${way%%/*}
     way=${way:${#part}}
@@ -886,7 +892,9 @@ list_way() { # <path from the root of the project>
     at+=/$part
     if [[ -L $at ]]; then
       [[ $at != "$PWD"/* ]] || files+=("${at#"$PWD"/}")
-      target=$(readlink -- "$at") || fail "cannot read the link $at"
+      # The dot keeps the line breaks at the end of the target.
+      target=$(readlink -n -- "$at" && echo .) || fail "cannot read the link $at"
+      target=${target%.}
       way=$target${way:+/$way}
       if [[ $target == /* ]]; then at=; else at=${at%/*}; fi
     fi
