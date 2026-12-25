@@ -69,13 +69,19 @@ the test commit, which is the last one of stage 2 or the one with the regression
 valid only if all of this is true:
 
 1. Both reports are valid, and the first one has no `failed` and no `error`.
-2. At least one test that is new, or that passed before, is `failed`.
+2. At least one test is `failed` that is new, or that passed before and also fails on the commit
+   before the task with only the task's changes under `Test paths` applied. With `Test paths: none`
+   only a new test counts.
 3. Every new test is `failed`, unless `Red exceptions` names it.
 4. No test is `error`.
 5. Every earlier test is still there, and none became `skipped`, unless `Red exceptions` names it.
 6. Two runs on the test commit give the same results, in any order.
 
 `Check` must still fail on the test commit. That catches a `Check` that does not run the tests.
+
+**Only the tests.** If no new test failed, the loop makes a commit without a branch: the commit
+before the task, with the changes of the task under `Test paths`. One report of it shows which
+earlier tests fail because of these changes. The evidence has this report too.
 
 **Reuse.** Within one run of the loop, the report of a commit without failures is kept, so the
 report at the start also serves the first task.
@@ -129,7 +135,8 @@ it: it always comes from the commits.
 - **`scripts/test-report.sh`:** runs the command, and prints the valid report on stdout and the
   output of the tests on stderr. The exit code is 0 if the report is valid, also with failed
   tests, and 1 with a reason if not. Sessions may run it.
-- **`scripts/red.sh <before> <after> [<exceptions>]`:** compares report files and changes nothing.
+- **`scripts/red.sh <before> <after> [<exceptions> [<tests only>]]`:** compares report files and
+  changes nothing. Without the report with only the tests, only a new test counts for rule 2.
   The exit code is 0 for a valid red. Otherwise it is 1, with one reason on each line. The file
   with exceptions has one ID on each line.
 - **`project_command <setting>` in `scripts/lib.sh`:** prints the words of the command, one on
@@ -174,7 +181,8 @@ it: it always comes from the commits.
 - **Dynamic languages:** a wrong name inside a test can count as `failed`. The review has to find
   it.
 - **Changed tests:** one that still passes is not noticed, because its ID is not new.
-- **An earlier test that fails** counts as changed, even if the test commit broke it by accident.
+- **A changed test that needs a new declaration** is an `error` with only the tests, so it does not
+  count. Such a task needs a new test too.
 - **A wrong report script** gives a wrong verdict. It is a gate path, and a person approves it.
 - **`Test paths: none`:** the red of `T` tasks is judged. For `FIX` tasks the warning of today
   stays, because nothing tells the test from the fix.

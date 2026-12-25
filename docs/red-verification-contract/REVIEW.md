@@ -280,6 +280,90 @@ failing test present, the loop accepted the unspaced ID and rejected the exact s
 **Regression test** — Test both leading and trailing spaces against their trimmed counterparts.
 Only the exact ID may use the exception.
 
+### R-011 — A later `Test paths` edit hides a rejected commit of a killed stage 2
+
+- Severity: P1
+- Confidence: High
+- File: scripts/ralph.sh:332-349 at 27f86e0
+- Requirement: AC-06, AC-07, T08
+- Decision: APPROVED
+
+**Problem** — `leave_out_commits_on_top` trims the judged range with the `Test paths` of today. New defect 1 of
+`VERIFICATION.md`, found at 27f86e0. It extends R-002.
+**Impact** — A settings edit turns a rejected red into an accepted one.
+**Reproduction** — Stage 2 commits a failing `tests/T01` with its trailer, then a passing `tests/extra` without one,
+and the loop is killed. The next run rejects. After a commit that sets `Test paths: tests/T01`, the
+run after it builds and prints `DONE`.
+**Expected behavior** — The test paths from before the first commit of the task decide which commits are judged.
+**Regression test** — The scenario above. The run after the edit has the same last line and no build session.
+
+### R-012 — The way back to the branch replaces an ignored file
+
+- Severity: P1
+- Confidence: High
+- File: scripts/ralph.sh:498,503,530-541 at 27f86e0
+- Requirement: PLAN.md, Failure Scenarios; FIX-003
+- Decision: APPROVED
+
+**Problem** — `git switch` overwrites ignored files by default. When the report also changes a tracked file, the
+stash now lets the switch happen, which destroys an ignored file that only the branch tracks. New
+defect 2 of `VERIFICATION.md`. It extends R-004.
+**Impact** — The file of the person is lost. It is in no commit and no stash.
+**Reproduction** — With `src/FIX-001` in `.git/info/exclude` and added by force in the fix, the report of the test
+commit writes `private` there and appends to `TASKS.md`. Afterwards the file has `FIX-001 1`.
+**Expected behavior** — Neither direction of the switch replaces an ignored file.
+**Regression test** — The scenario above. The file keeps `private`, and the loop says that HEAD is on an older commit.
+
+### R-013 — The stash takes an untracked file that has the path of a tracked one
+
+- Severity: P2
+- Confidence: High
+- File: scripts/ralph.sh:510-525 at 27f86e0
+- Requirement: FIX-003, FIX-009
+- Decision: APPROVED
+
+**Problem** — After `git rm` and a new file at the same path, the guard sees no directory or link change, and
+`git stash push` takes the content of the new file and restores the old one. New defect 3 of
+`VERIFICATION.md`. It extends R-004.
+**Impact** — A file that Git does not track leaves the working tree. It is only in the stash.
+**Reproduction** — The report of the test commit runs `git rm -q gates.conf; echo private >gates.conf`. Afterwards
+`gates.conf` has `one`, and `private` is in `stash@{0}`.
+**Expected behavior** — No stash is made, the files stay as they are and the loop says so.
+**Regression test** — The scenario above. `gates.conf` has `private` and there is no stash.
+
+### R-014 — Different TypeScript tests get the same ID
+
+- Severity: P1
+- Confidence: High
+- File: tests/fixtures/typescript/project/.production-line/test-report.mjs:44-45 at 27f86e0
+- Requirement: AC-02, AC-04
+- Decision: APPROVED
+
+**Problem** — Names of suites and tests are joined with spaces. New defect 4 of `VERIFICATION.md`. It extends
+R-009.
+**Impact** — A valid report is refused, or a removed test and a new passing test go unnoticed.
+**Reproduction** — Suite `a b` with test `c`, suite `a` with test `b c` and a test `a b c` give three lines
+`test/more.test.ts a b c`. A passing `a b c` replaced by a passing `a` / `b c`, with another test
+that fails, is accepted.
+**Expected behavior** — Each combination of suites and test has its own ID, and IDs outside suites do not change.
+**Regression test** — The three tests above give three IDs. The replacement is rejected because an earlier test is gone.
+
+### R-015 — A suite that registers a test of another file leaves no report
+
+- Severity: P2
+- Confidence: High
+- File: tests/fixtures/typescript/project/.production-line/test-report.mjs:15-18,33-42 at 27f86e0
+- Requirement: AC-09
+- Decision: APPROVED
+
+**Problem** — Ancestry is kept by the file that declares a test, so the outer suite is missing for a test from a
+helper file. New defect 5 of `VERIFICATION.md`. It extends R-009.
+**Impact** — The script stops with an error, so no red of the project can be judged.
+**Reproduction** — `describe('outer', register)` in `test/more.test.ts`, with `register` in `test/util.ts` defining a
+failing `it('inner')`. The script ends with a TypeError and writes nothing.
+**Expected behavior** — The test is reported below its suite, in the test file that runs it.
+**Regression test** — The scenario above gives a report with `outer` and `inner` in one ID.
+
 ## Risks and optional improvements
 
 - The loop sources `lib.sh` for settings and task fields, runs the check and report wrappers,

@@ -14,7 +14,7 @@ What has no source goes only under Assumptions.
 - Check: .production-line/check.sh
 - Base branch: main
 - Test paths: tests/
-- Gate paths: .production-line/check.sh, .shellcheckrc, tests/run.sh
+- Gate paths: .production-line/check.sh, .shellcheckrc, tests/run.sh, tests/report.sh, tests/helpers.sh
 - Allowed commands: .production-line/check.sh, tests/run.sh, shellcheck, bash -n
 - Sources: CLAUDE.md, .production-line/check.sh, .shellcheckrc, tests/run.sh
 - Features: docs
