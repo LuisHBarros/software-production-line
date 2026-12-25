@@ -115,14 +115,14 @@ the saved branch and tip, and the original rejection after manual recovery.
 ## L-003 — Compare the command selected at execution with the protected command
 
 - Category: Gate integrity
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 1
 - Severity: High
 - Prevention: script
-- Mechanism: `read_settings` in `scripts/ralph.sh` and `project_command` in `scripts/lib.sh`
+- Mechanism: `command_files` and `require_same_command` in `scripts/ralph.sh`, `command_path` in `scripts/lib.sh`
 - First observed: 2026-12-24
 - Last observed: 2026-12-24
-- Enforcement commit: none
+- Enforcement commit: bb4c8351daa6a5a0e55218e6be154e0a1ae8b9d2
 
 ### Evidence
 
@@ -138,29 +138,24 @@ edited an existing target, leaving command selection unchanged.
 
 ### Action
 
-Use the same resolution for protection and execution. Before invoking either `Check`
-or `Test report` in the loop, compare the selected executable and in-project link
-chain with the protected selection. Stop before running an unauthorized substitute,
-including a newly created executable earlier on `PATH`. Preserve exact path bytes
-and the scope of `May change`. A lint check of command text cannot see the selection
-in a later checkout.
+The loop records the executable and in-project paths at startup. It repeats the
+lookup before each check and report and stops on a different selection. The
+wrappers and loop share the same fresh command lookup.
 
 ### Verification
 
-- The first verification reached `DONE` via `../project/report-link` and via a target
-  ending in a newline beside its unpadded twin. Editing only the effective target
-  distinguishes the two files. FIX-012 now covers these paths.
-- In the second verification, adding `bin/reportcmd` ahead of `real/reportcmd`
-  fabricated red. Adding `bin/checkcmd` allowed green without an implementation.
-  Check both substitutions with an execution marker that must stay absent. An
-  unchanged external command and a permitted target edit must still work.
+- Ran both substitutions on `1e034d0`. Each replacement wrote its marker and the
+  loop finished. The unchanged external command also finished.
+- Ran the full gate after the change. All 614 tests passed. Neither replacement
+  ran, and both the external command and a permitted edit to the selected target
+  still worked.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
-- Remaining limitations: This checks command selection. It cannot establish the
-  integrity of arbitrary code a command loads or of rows written by test code.
+- Remaining limitations: The comparison cannot detect changes between lookup and
+  execution or control code loaded by the selected program.
 
 ## L-004 — Distinguish a failed test from a failure to run it
 
