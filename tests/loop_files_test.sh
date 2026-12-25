@@ -120,4 +120,58 @@ test_limited_ends_a_command_that_takes_too_long() {
   expect_code 0
 }
 
+# An empty repository that can commit.
+own_repository() {
+  repository
+  git config user.name test
+  git config user.email test@example.com
+  git config commit.gpgsign false
+}
+
+test_lists_keep_unusual_paths() {
+  local odd=$'a line\nbreak'
+  need git.sh
+  own_repository
+  git commit -q --allow-empty -m before
+  mkdir "two words"
+  touch "two words/x y" "$odd" plain other
+  git add -A
+  git commit -qm files
+  with git.sh 'list_committed HEAD "two words" "$1" plain
+    [[ ${#files[@]} == 3 ]]
+    except plain "$1"
+    printf "<%s>" "${files[@]}"
+    list_committed HEAD
+    [[ ${#files[@]} == 0 ]]' "$odd"
+  expect_code 0
+  [[ $out == "<two words/x y>" ]] || fail "only the path that is left"
+}
+
+test_reads_the_boxes_of_the_tasks() {
+  printf '%s\n' "- [x] T01 — One" "- [ ] T10 — Ten" "- [ ] T02 — Two" \
+    "- [x] FIX-001 — Fix" >"$T/some tasks"
+  with tasks.sh 'tasks=$1
+    is_ticked T01
+    is_ticked FIX-001
+    ! is_ticked T02
+    ! is_ticked T1
+    next_task' "$T/some tasks"
+  expect_code 0
+  [[ $out == T10 ]] || fail "the first open task"
+  printf '%s\n' "- [x] T01 — One" >"$T/some tasks"
+  with tasks.sh 'tasks=$1; next_task' "$T/some tasks"
+  expect_code 0
+  [[ -z $out ]] || fail "no open task"
+}
+
+test_replaces_links() {
+  mkdir -p "$T/a & b/skills/one"
+  printf '%s\n' "---" "name: x" "---" "" "Use [one](../skills/one/SKILL.md), then" \
+    "[the check](../run me.sh). [Web](https://example.com)." >"$T/a & b/skills/text.md"
+  with prompt.sh 'with_links "$1"' "$T/a & b/skills/text.md"
+  expect_code 0
+  [[ $out == "Use one (below), then"$'\n'"[the check]($T/a & b/run me.sh). [Web](https://example.com)." ]] ||
+    fail "a skill below, an absolute path, and the link to the web"
+}
+
 run_tests
