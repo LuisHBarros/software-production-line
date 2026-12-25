@@ -1,6 +1,10 @@
 package diffs
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+)
 
 // File is a file that differs between two points. One that became a link, or the other way round, is
 // there twice: deleted and added.
@@ -60,5 +64,30 @@ type Options struct {
 // Compare has the files that differ between two points, in the order of Git. The root is the one of the
 // worktree. The settings of a person for git diff change nothing.
 func Compare(root string, from, to Point, options Options) ([]File, error) {
-	return nil, errors.New("not implemented")
+	for _, point := range []Point{from, to} {
+		if point.Problem != "" {
+			return nil, errors.New(point.Problem)
+		}
+	}
+	var flags []string
+	if options.IgnoreSpace {
+		flags = append(flags, "--ignore-all-space")
+	}
+	repository := gitx.Repository{Root: root}
+	var text string
+	var err error
+	switch {
+	case from.Kind == Worktree && to.Kind == Worktree:
+		return nil, nil
+	case from.Kind == Worktree:
+		text, err = repository.DiffWorktree(to.SHA, append(flags, "-R")...)
+	case to.Kind == Worktree:
+		text, err = repository.DiffWorktree(from.SHA, flags...)
+	default:
+		text, err = repository.Diff(from.SHA, to.SHA, flags...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return parse(text)
 }

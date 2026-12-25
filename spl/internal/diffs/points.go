@@ -2,7 +2,15 @@
 // of them. It changes nothing in the repository.
 package diffs
 
-import "errors"
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/project"
+)
 
 // Point is a version of the project: a commit or the worktree.
 type Point struct {
@@ -31,5 +39,83 @@ const (
 // oldest first. The root is the one of the worktree, and the feature is its directory, relative to the
 // root. Without a review or a verification there is no point for it.
 func Points(root, feature string) ([]Point, error) {
-	return nil, errors.New("not implemented")
+	found, err := project.Find(root)
+	if err != nil {
+		return nil, err
+	}
+	base, err := found.Setting("Base branch")
+	if err != nil {
+		return nil, err
+	}
+	learnings, err := found.Setting("Learnings")
+	if err != nil {
+		return nil, err
+	}
+	files, err := artifacts.Read(root, feature, learnings)
+	if err != nil {
+		return nil, err
+	}
+	state, err := gitx.Read(root, base, feature)
+	if err != nil {
+		return nil, err
+	}
+
+	start := Point{Kind: MergeBase, Label: "Merge base", SHA: state.MergeBase}
+	if start.SHA == "" {
+		start.Problem = "HEAD and the base branch " + base + " have no history in common"
+	}
+	points := []Point{start}
+	repository := gitx.Repository{Root: root}
+	if files.Review != nil {
+		point, err := named(repository, Reviewed, "Reviewed commit", files.Review.ReviewedCommit)
+		if err != nil {
+			return nil, err
+		}
+		points = append(points, point)
+	}
+	if files.Verification != nil {
+		point, err := named(repository, Verified, "Verified commit", files.Verification.VerifiedCommit)
+		if err != nil {
+			return nil, err
+		}
+		points = append(points, point)
+	}
+	fixes, err := fixes(repository, filepath.Base(feature))
+	if err != nil {
+		return nil, err
+	}
+	return append(append(points, fixes...),
+		Point{Kind: Head, Label: "HEAD", SHA: state.Head},
+		Point{Kind: Worktree, Label: "Worktree"}), nil
+}
+
+// named is the point of a commit that a file names in the setting with this label.
+func named(repository gitx.Repository, kind Kind, label string, commit artifacts.Value) (Point, error) {
+	point := Point{Kind: kind, Label: label}
+	place := fmt.Sprintf("%s:%d: ", commit.File, commit.Line)
+	if commit.Text == "" {
+		point.Problem = place + "the " + label + " is missing"
+		return point, nil
+	}
+	var err error
+	if point.SHA, err = repository.Full(commit.Text); point.SHA == "" {
+		point.Problem = place + "there is no commit " + commit.Text
+	}
+	return point, err
+}
+
+// fixes has the points of the fix commits, the oldest first. The feature is the last part of its
+// directory, as in the trailers.
+func fixes(repository gitx.Repository, feature string) ([]Point, error) {
+	commits, err := repository.Tagged()
+	if err != nil {
+		return nil, err
+	}
+	var points []Point
+	for _, commit := range slices.Backward(commits) {
+		if commit.Feature == feature && commit.Step == "fix" {
+			points = append(points, Point{Kind: Fix, Label: commit.Task, SHA: commit.SHA})
+		}
+	}
+	return points, nil
 }

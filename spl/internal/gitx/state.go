@@ -67,6 +67,7 @@ func Read(root, base, feature string) (*State, error) {
 // reader asks Git about a worktree, and keeps the first error. After one it asks nothing more.
 type reader struct {
 	root string
+	env  []string // more variables for Git
 	err  error
 }
 
@@ -82,12 +83,14 @@ func (r *reader) run(input string, canSayNo bool, args ...string) string {
 	if r.err != nil {
 		return ""
 	}
-	// Otherwise git status locks the index to write to it, and a session could not commit.
-	cmd, err := Command(r.root, append([]string{"--no-optional-locks"}, args...)...)
+	// Otherwise git status locks the index to write to it, and a session could not commit. A copy of
+	// the index would leave a part of it in the Git directory.
+	cmd, err := Command(r.root, append([]string{"--no-optional-locks", "-c", "core.splitIndex=false"}, args...)...)
 	if err != nil {
 		r.fail(err)
 		return ""
 	}
+	cmd.Env = append(cmd.Environ(), r.env...)
 	cmd.Stdin = strings.NewReader(input)
 	text, err := cmd.Output()
 	if err == nil {
