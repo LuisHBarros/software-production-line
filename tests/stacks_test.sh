@@ -577,6 +577,55 @@ TS
   "$root/scripts/red.sh" "$T/before" "$T/after"
 }
 
+# These two distinct passing tests used to produce the same ID. A duplicate is
+# visible in a single report, but a replacement can only be seen across reports.
+typescript_file_boundary() { # <both / replace / keep>
+  local first=test/more.test.ts second='test/more.test.ts second.test.ts'
+  local top='test/more.test.ts second.test.ts::["a","b"]'
+  local nested='["test/more.test.ts second.test.ts","a","b"]'
+  stack typescript
+  cat >"$first" <<'TS'
+import { it } from 'node:test';
+it('second.test.ts::["a","b"]', () => {});
+TS
+  git add "$first"
+  git commit -qm "test: a passing top-level test"
+  "$root/scripts/test-report.sh" >"$T/before"
+  grep -Fxq $'passed\t'"$top" "$T/before" || fail "the original top-level ID"
+
+  if [[ $1 == keep ]]; then
+    echo "it('bad', () => { throw new Error('bad'); });" >>"$first"
+    "$root/scripts/test-report.sh" >"$T/after"
+    "$root/scripts/red.sh" "$T/before" "$T/after"
+    return
+  fi
+  cat >"$second" <<'TS'
+import { describe, it } from 'node:test';
+describe('a', () => { it('b', () => {}); });
+TS
+  if [[ $1 == both ]]; then
+    "$root/scripts/test-report.sh" >"$T/both"
+    grep -Fxq $'passed\t'"$top" "$T/both" || fail "the top-level test"
+    grep -Fxq $'passed\t'"$nested" "$T/both" || fail "the nested test"
+    return
+  fi
+  cat >"$first" <<'TS'
+import { it } from 'node:test';
+it('bad', () => { throw new Error('bad'); });
+TS
+  only_test_patch "$first" "$second"
+  run_loop
+  expect_code 1
+  expect_no_out "== T01 3-build"
+  expect_out "an earlier test is gone: $top"
+  expect_out "a new test did not fail, it is passed: $nested"
+  expect_leaf_rows $'failed\t'"$first bad" $'passed\t'"$nested"
+}
+
+test_typescript_file_boundary_in_one_report() { typescript_file_boundary both; }
+test_typescript_file_boundary_after_replacement() { typescript_file_boundary replace; }
+test_typescript_file_boundary_without_replacement() { typescript_file_boundary keep; }
+
 test_typescript_reports_a_skipped_suite_in_a_suite() {
   rejects_typescript_tests "describe('outer', () => {
   describe.skip('later', () => { it('waits', () => {}); });

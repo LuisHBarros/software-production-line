@@ -295,6 +295,8 @@ or its name matches a file. Two different tests never share an ID. A runner may 
 about the tests of a skipped group. The report then has one `skipped` line with the ID of the
 group.
 
+Keep file, suite and test names distinguishable even when they contain the separator.
+Otherwise a new test can take the ID of a removed one across two reports.
 An ID is the same in every run, is there only once and has no control characters. The exit code of
 the command does not matter.
 

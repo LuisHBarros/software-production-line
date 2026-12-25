@@ -1,6 +1,5 @@
 // The test report of this project: writes the result of each test to $PL_TEST_REPORT.
-// The ID of a test is its file and its name, or below a suite its file, "::" and the names of the
-// suites and the test as a JSON list. Node sends no events for the tests of a skipped suite, so
+// Node sends no events for the tests of a skipped suite, so
 // the suite has one line, skipped, with its own ID.
 import { readdirSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -9,6 +8,18 @@ import { run } from 'node:test';
 const files = readdirSync('test')
   .filter((name) => name.endsWith('.test.ts'))
   .map((name) => resolve('test', name));
+
+function testId(file, names) {
+  if (names.length === 1) return `${file} ${names[0]}`;
+  const nested = `${file}::${JSON.stringify(names)}`;
+  // Every top-level ID contains ".test.ts " and starts with "test/". If a
+  // nested ID could read that way, put the file inside the list as well.
+  // This also keeps a separator in a filename distinct from the real one.
+  if (nested.includes('.test.ts ') || file.includes('::')) {
+    return JSON.stringify([file, ...names]);
+  }
+  return nested;
+}
 
 // One run for each file: a test that a helper file declares then belongs to the test file that
 // runs it, and the names by nesting are those of this file only.
@@ -51,11 +62,8 @@ async function report(path) {
       outer.reported = true;
       if (result === 'failed' || result === 'error') outer.failed = true;
     }
-    // Names can have any character, so below a suite they are a list that cannot be read in two
-    // ways. No ID outside a suite has "::" right after the file.
     const names = [...around.map((outer) => outer.name), data.name];
-    const id = around.length ? `${file}::${JSON.stringify(names)}` : `${file} ${data.name}`;
-    lines.push(`${result}\t${id}`);
+    lines.push(`${result}\t${testId(file, names)}`);
   }
   return lines;
 }
