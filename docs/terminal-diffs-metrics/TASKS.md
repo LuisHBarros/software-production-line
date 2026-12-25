@@ -60,7 +60,7 @@ and the quality gates pass.
   - Golden tests on the features of the three fixtures and on `docs/split-ralph`.
   - The task fields match `task_fields` of lib.sh on the same file.
 
-- [ ] T04 — Read the Git state that the workflow needs
+- [x] T04 — Read the Git state that the workflow needs
 
   Requirements: AC-01, AC-03
   Depends on: T01
