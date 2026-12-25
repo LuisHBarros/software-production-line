@@ -49,7 +49,7 @@
 - Confidence: High
 - File: docs/LEARNINGS.md:125
 - Requirement: AC-07
-- Decision: PENDING
+- Decision: APPROVED
 - Leads to: learning
 
 **Problem** — The mechanism of L-003 says that `command_files` and `require_same_command` are in
@@ -71,7 +71,7 @@ is defined in the file that it names. Today this fails for L-003.
 - Confidence: High
 - File: scripts/ralph.sh:15
 - Requirement: PLAN.md, Proposed Design: "Shellcheck enforces this in both directions"
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — A module boundary that could be protected: the comment says that shellcheck enforces the
 rule for variables, but it does so only in part. It says nothing if the file that reads the variable,
@@ -96,7 +96,7 @@ is not read in any file below it. It passes today, and fails after the move abov
 - Confidence: High
 - File: scripts/loop/end.sh:24
 - Requirement: PLAN.md, Requirements 3: "a function that uses a local variable of its caller says so"
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — `end` reads `tests` for its last warning. `judge_red`, `check_fix` and `judge_red_below`
 have it as a local variable, and a failure below them reaches `end` with that value. Only a comment
