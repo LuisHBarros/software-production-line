@@ -194,3 +194,22 @@ func TestRecordedReadsTheStateFile(t *testing.T) {
 		t.Errorf("without a file: %v and %v, want nothing", recorded, err)
 	}
 }
+
+func TestRecordedAllHasEveryValueOfAKey(t *testing.T) {
+	root := testrepo.New(t, "go")
+	file := saved(t, root, branch, feature, "earlier=a", "untracked=earlier=x", "earlier=b=c\nd", "earlier=")
+	for key, want := range map[string][]string{
+		"earlier": {"a", "b=c\nd", ""}, "task": {"T01"}, "early": nil,
+	} {
+		if values, err := gitx.RecordedAll(file, key); err != nil || !slices.Equal(values, want) {
+			t.Errorf("%s: %q and %v, want %q", key, values, err, want)
+		}
+	}
+
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if values, err := gitx.RecordedAll(file, "task"); err != nil || len(values) != 0 {
+		t.Errorf("without a file: %q and %v, want nothing", values, err)
+	}
+}

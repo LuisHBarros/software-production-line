@@ -128,3 +128,7 @@ func Recorded(file string) (map[string]string, error) {
 	r := &reader{}
 	return r.recorded(file), r.err
 }
+
+// RecordedAll has every value of one key in the state file of a loop, in the order of the file, like
+// the commits of "earlier".
+func RecordedAll(file, key string) ([]string, error) { return nil, nil }
