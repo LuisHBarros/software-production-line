@@ -8,29 +8,16 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source=lib.sh
-. "$here/lib.sh"
+# The files in loop/ name each other without a directory.
+# shellcheck source-path=SCRIPTDIR/loop source=loop/process.sh
+. "$(dirname "${BASH_SOURCE[0]}")/loop/process.sh"
 
-# Where the loop is, for the message about a failure.
-step="before the first session"
-tests=()    # Test paths
 commits=()  # of the current task, the oldest first
-finished=() # "T01: <commit> <commit>"
-child=      # the command that has a time limit
-marker=PL_LOOP_$$_$RANDOM # a variable that only the processes of this loop have
-lock=       # the file descriptor of the lock
-detached=   # set while the loop looks at an older commit
-left=       # the last commit of the branch, while it is set
-session=()  # what is known about a session that is not accepted yet, like "task=T01"
-state=      # the file with the same, for the next run
-ending=     # set at the end of the loop
 report=     # the last test report
 passing=    # the last commit that had a report without failures
 passing_report=
 tests_alone= # a commit without a branch, with only the changes of the tests of a task
 judged=     # the task of an earlier session, if its red was judged in this run
-scratch=    # a directory for reports, while they are needed as files
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 project_override=${PRODUCTION_LINE_DIR:-}
@@ -1188,98 +1175,5 @@ joined() { # <path>…
   echo "${text%, }"
 }
 
-# --- The lock, time limits and the end
-
-# The sessions inherit the lock, so it also holds while one of them survives its loop. One
-# that is just ending gets a second.
-lock_worktree() {
-  if ! command -v flock >/dev/null; then
-    warn "flock is not installed, so make sure that no other loop runs here"
-    return
-  fi
-  exec {lock}>"$(git rev-parse --absolute-git-dir)/production-line.lock"
-  flock -w 1 "$lock" || fail "another loop or its session is still running"
-}
-
-# Sets status to the exit code. In the background, because a signal for the loop would wait
-# for a command in the foreground. timeout ends the command and all its processes.
-limited() { # <limit> <command>…
-  status=0
-  env "$marker=1" timeout -k 3 "$1" "${@:2}" <&0 & child=$!
-  wait "$child" || status=$?
-  stop_processes
-}
-
-took_too_long() { ((status == 124 || status == 137)); }
-
-# timeout has its own process group, with the ID of its process.
-stop_processes() {
-  local pids try
-  [[ -n $child ]] || return 0
-  if kill -TERM "$child" 2>/dev/null; then wait "$child" || true; fi
-  kill -KILL -- "-$child" 2>/dev/null || true
-  # More than once, because a process may just be starting another one.
-  for try in {1..20}; do
-    mapfile -t pids < <(marked_processes)
-    ((${#pids[@]})) || break
-    kill -KILL "${pids[@]}" 2>/dev/null || true
-    ((try == 1)) || sleep 0.05
-  done
-  child=
-}
-
-# Those that left the process group, for example with setsid. Only Linux can find them.
-marked_processes() {
-  [[ -r /proc/self/environ ]] || return 0
-  grep -lzxF "$marker=1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 || true
-}
-
-# Every end of the loop, also after Ctrl-C and after an error in this script.
-end() { # <exit code> <result>
-  trap '' INT TERM HUP
-  trap - EXIT
-  local task stashed=0
-  stop_processes
-  [[ -z $scratch ]] || rm -rf "$scratch"
-  stash_changes || stashed=$?
-  ((stashed == 0)) || warn "cannot stash the changes to tracked files"
-  # With 2 the loop stays, because Git could remove the same files to switch.
-  if ((stashed == 2)) || ! back_to_branch; then
-    warn "HEAD is still on an older commit. To go back: git switch $branch"
-  fi
-  if ((${#finished[@]} && ${#tests[@]} == 0)); then
-    warn "Test paths is none: test integrity was not checked"
-  fi
-  if ((${#session[@]})); then keep_failure || warn "cannot write $state"; fi
-  # A process that a session left would keep the lock if it were only closed.
-  [[ -z $lock ]] || flock -u "$lock"
-  for task in "${finished[@]}"; do echo "ralph: finished $task"; done
-  echo "ralph: $2"
-  exit "$1"
-}
-
-# For the next run, with the last commit of the session. What the session left is looked at now,
-# because later nobody can tell it from the work of a person.
-keep_failure() {
-  local problem commit on
-  [[ -z $ending ]] || return 0
-  ending=1
-  if [[ -z $(recorded ended) ]]; then
-    if [[ -n $detached ]]; then # HEAD is an older commit, not where the session ended
-      commit=$left on=$branch
-    else
-      commit=$(git rev-parse HEAD)
-      on=$(git symbolic-ref -q HEAD | sed 's|^refs/heads/||')
-    fi
-    replace_recorded ended "$commit"
-    replace_recorded ended_on "$on"
-  fi
-  save_session && look_around
-}
-
-fail() { end 1 "FAILED $step: $1"; } # <reason>
-
-warn() { echo "ralph: warning: $*"; }
-
-# Bash has read the whole file before main starts, so a session can change this script.
+# Bash has read this file and those in loop/ before main starts, so a session can change them.
 main "$@"

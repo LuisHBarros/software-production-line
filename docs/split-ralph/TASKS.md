@@ -17,7 +17,7 @@ it needs exist, so that it is `failed` and not `error` before the build.
 
 ## Implementation
 
-- [ ] T01 — Move the end of the loop and the processes
+- [x] T01 — Move the end of the loop and the processes
 
   Requirements: AC-02, AC-03, AC-04, AC-05, AC-06, AC-09
   Depends on: none
