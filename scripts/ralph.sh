@@ -532,15 +532,25 @@ stash_removes_files() {
   return 1
 }
 
+# True if a file is at a path that the index does not have any more. Git does not track it, but a
+# stash would take it and put the old file back.
+stash_takes_new_files() {
+  local path
+  while IFS= read -r -d '' path; do
+    [[ ! -e $path && ! -L $path ]] || return 0
+  done < <(git diff-index --cached --no-renames --diff-filter=D --name-only -z HEAD)
+  return 1
+}
+
 # The loop leaves the branch only without changes, so changes to tracked files on an older commit
-# come from the check or the test report. A stash takes no file that Git does not track, but it can
-# remove one to put a tracked file back: then there is no stash, and the status is 2.
+# come from the check or the test report. A stash can take or remove a file that Git does not track
+# to put a tracked file back: then there is no stash, and the status is 2.
 stash_changes() {
   local changed id
   [[ -n $detached ]] || return 0
   changed=$(git status --porcelain --untracked-files=no) || return 1
   [[ -n $changed ]] || return 0
-  ! stash_removes_files || return 2
+  ! stash_removes_files && ! stash_takes_new_files || return 2
   id=$(git rev-parse --short HEAD)
   git stash push -q -m "production line: changes on $id" || return 1
   id=$(git rev-parse --short refs/stash) || return 1

@@ -668,7 +668,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   none — the correction is under `Test paths`. The acceptance criteria name the tests and how to see
   them fail.
 
-- [ ] FIX-015 — Make no stash that takes a file that Git does not track
+- [x] FIX-015 — Make no stash that takes a file that Git does not track
 
   Finding: R-004, R-013
   Severity: P2

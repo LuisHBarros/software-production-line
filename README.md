@@ -212,8 +212,8 @@ files there, it puts these changes in a Git stash, goes back to your branch and 
 a new file of theirs blocks the way back, also an ignored one, it stays on the older commit and says
 so: remove the file and switch back. It never replaces an ignored file to switch, in either
 direction. It also stays there, and makes no stash, if they put a directory where a tracked
-file was, or a file or a link where a tracked directory was, because a stash could remove files that
-Git does not track. Save what you need from there, restore the tracked files and switch back.
+file was, or a file or a link where a tracked directory was, or removed a file from Git and left or
+wrote one at its path, because a stash could take or remove files that Git does not track. Save what you need from there, restore the tracked files and switch back.
 
 **After a rejected red,** revert or remove the commits of the task. Then it starts again. If the
 only reason is a commit without its trailer, take away just that one.
