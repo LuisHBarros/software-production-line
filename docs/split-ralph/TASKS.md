@@ -98,7 +98,7 @@ it needs exist, so that it is `failed` and not `error` before the build.
   - `only_earlier_tests_failed` with an earlier test that failed, a new one, and none.
   - `list_way` with a link that leads to another link.
 
-- [ ] T05 — Move recovery and the conditions to start
+- [x] T05 — Move recovery and the conditions to start
 
   Requirements: AC-02, AC-08, AC-09
   Depends on: T04
