@@ -463,7 +463,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   none — the correction is under `Test paths` too, so the loop cannot tell the test commit from the fix.
   The acceptance criteria name the test and how to see it fail.
 
-- [ ] FIX-008 — Report every TypeScript test inside a suite
+- [x] FIX-008 — Report every TypeScript test inside a suite
 
   Finding: R-009
   Severity: P2

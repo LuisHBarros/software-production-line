@@ -209,6 +209,65 @@ class FailingTearDownTest(unittest.TestCase):
   expect_stages "T01 test"
 }
 
+# Adds a file of tests to those of T01, and expects the loop to reject red.
+rejects_typescript_tests() { # <the text of test/more.test.ts>
+  stack typescript
+  add_to_the_tests test/more.test.ts \
+    "import { after, before, describe, it } from 'node:test';
+$1"
+  run_loop
+  expect_code 1
+  [[ ${out##*$'\n'} == "ralph: FAILED T01 2-test: red is not valid: "* ]] || fail "red is not valid"
+  expect_stages "T01 test"
+}
+
+test_typescript_reports_each_test_of_a_suite() {
+  rejects_typescript_tests "describe('suite', () => {
+  it('passes', () => {});
+  it.skip('is skipped', () => {});
+  it('fails', () => { throw new Error('no'); });
+});"
+  expect_out "a new test did not fail, it is passed: test/more.test.ts suite passes"
+  expect_out "a new test did not fail, it is skipped: test/more.test.ts suite is skipped"
+  grep -qx $'failed\ttest/more.test.ts suite fails' \
+    ".git/production-line-red/${feature##*/}-T01" || fail "the failed test"
+}
+
+test_typescript_names_the_suites_around_a_test() {
+  rejects_typescript_tests "describe('first', () => {
+  it('same', () => {});
+});
+describe('second', () => {
+  describe('inner', () => {
+    it('same', () => {});
+  });
+  it('same', () => {});
+});"
+  expect_out "it is passed: test/more.test.ts first same"
+  expect_out "it is passed: test/more.test.ts second inner same"
+  expect_out "it is passed: test/more.test.ts second same"
+}
+
+test_typescript_reports_a_failed_suite_hook_as_an_error() {
+  rejects_typescript_tests "describe('setup', () => {
+  before(() => { throw new Error('no'); });
+  it('never runs', () => {});
+});
+describe('cleanup', () => {
+  after(() => { throw new Error('no'); });
+  it('passes', () => {});
+});"
+  expect_out "error, the test could not run: test/more.test.ts setup never runs"
+  expect_out "error, the test could not run: test/more.test.ts cleanup"
+}
+
+test_typescript_reports_a_skipped_suite() {
+  rejects_typescript_tests "describe.skip('later', () => {
+  it('waits', () => {});
+});"
+  expect_out "a new test did not fail, it is skipped: test/more.test.ts later"
+}
+
 test_stops_without_the_tests() {
   stack go
   rm "$T/patches/T01-test.patch"
