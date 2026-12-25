@@ -1,0 +1,26 @@
+.production-line/features/format-duration/PLAN.md:3 Status: APPROVED
+.production-line/features/format-duration/PLAN.md:15 AC-01: `format` returns the shortest text that `parse` reads as the same seconds, and `0s` for zero.
+.production-line/features/format-duration/PLAN.md:17 AC-02: `parse` throws an error if any part of the text is not a duration.
+.production-line/features/format-duration/TASKS.md:10 T01 open: Write a duration
+.production-line/features/format-duration/TASKS.md:12 T01 Requirements: AC-01
+.production-line/features/format-duration/TASKS.md:13 T01 Depends on: none
+.production-line/features/format-duration/TASKS.md:14 T01 Risk: Low
+.production-line/features/format-duration/TASKS.md:17 T01 Expected behavior: 5405 seconds is 1h30m5s, 3600 is 1h and 0 is 0s.
+.production-line/features/format-duration/TASKS.md:20 T01 Verification: A unit test with these three values.
+.production-line/features/format-duration/TASKS.md:24 FIX-001 open: Refuse text that is not a duration
+.production-line/features/format-duration/TASKS.md:26 FIX-001 Finding: R-001
+.production-line/features/format-duration/TASKS.md:27 FIX-001 Severity: P1
+.production-line/features/format-duration/TASKS.md:28 FIX-001 Risk: Low
+.production-line/features/format-duration/TASKS.md:29 FIX-001 Complexity: Low
+.production-line/features/format-duration/TASKS.md:30 FIX-001 Affected files: src/duration.ts, test/duration.test.ts
+.production-line/features/format-duration/TASKS.md:33 FIX-001 Root cause: matchAll only visits the parts that match and skips everything else.
+.production-line/features/format-duration/TASKS.md:36 FIX-001 Expected behavior: parse throws an error that quotes the text.
+.production-line/features/format-duration/TASKS.md:39 FIX-001 Proposed correction: Compare the whole text with the pattern before adding the parts.
+.production-line/features/format-duration/TASKS.md:42 FIX-001 Acceptance criteria: AC-02
+.production-line/features/format-duration/TASKS.md:45 FIX-001 Regression test: 5 minutes, 1h 30 and the empty text throw an error.
+.production-line/features/format-duration/REVIEW.md:3 Base: main, @COMMIT@
+.production-line/features/format-duration/REVIEW.md:4 Merge base: @COMMIT@
+.production-line/features/format-duration/REVIEW.md:5 Reviewed commit: @COMMIT@
+.production-line/features/format-duration/REVIEW.md:23 R-001: parse returns a wrong number for text that is not a duration
+.production-line/features/format-duration/REVIEW.md:27 R-001 File: src/duration.ts:6
+.production-line/features/format-duration/REVIEW.md:29 R-001 Decision: APPROVED
