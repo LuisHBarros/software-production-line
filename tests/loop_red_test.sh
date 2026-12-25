@@ -791,6 +791,62 @@ test_remembers_the_fix_if_a_new_file_blocks_the_way_back() {
   expect_sessions "FIX-001 fix"
 }
 
+# The loop made no stash, is still on the test commit and remembers where the fix ended.
+expect_no_stash() {
+  local fix
+  expect_failed "FIX-001 6-fix-execution" "change"
+  expect_sessions "FIX-001 fix"
+  expect_out "cannot stash the changes to tracked files"
+  expect_out "HEAD is still on an older commit. To go back: git switch feature/x"
+  [[ -z $(git stash list) ]] || fail "no stash"
+  fix=$(git rev-parse feature/x)
+  [[ $(git rev-parse HEAD) != "$fix" ]] || fail "HEAD on an older commit"
+  expect_state "ended=$fix"
+  expect_state "ended_on=feature/x"
+}
+
+# A stash would put the tracked file back, and remove the directory and what is in it.
+test_keeps_a_directory_that_replaces_a_tracked_file() {
+  fix_project
+  on check '[[ ! -e tests/FIX-001 || -e src/FIX-001 ]] ||
+    { rm gates.conf; mkdir gates.conf; echo kept >gates.conf/new; }'
+  ralph "$feature"
+  [[ $(cat gates.conf/new) == kept ]] || fail "the new file"
+  expect_no_stash
+}
+
+test_keeps_an_ignored_file_in_a_directory_that_replaces_a_tracked_file() {
+  fix_project
+  echo new >>.git/info/exclude
+  in_red 'rm gates.conf; mkdir gates.conf; echo kept >gates.conf/new'
+  ralph "$feature"
+  [[ $(cat gates.conf/new) == kept ]] || fail "the ignored file"
+  expect_no_stash
+}
+
+test_keeps_a_file_that_replaces_a_tracked_directory() {
+  fix_project
+  mkdir -p lib/deep
+  echo one >lib/deep/one
+  save
+  on check '[[ ! -e tests/FIX-001 || -e src/FIX-001 ]] || { rm -r lib; echo kept >lib; }'
+  ralph "$feature"
+  [[ -f lib && $(cat lib) == kept ]] || fail "the new file"
+  expect_no_stash
+}
+
+# Git does not track the link, and a stash would put the directory back in its place.
+test_keeps_a_link_that_replaces_a_tracked_directory() {
+  fix_project
+  mkdir lib
+  echo one >lib/one
+  save
+  on check '[[ ! -e tests/FIX-001 || -e src/FIX-001 ]] || { rm -r lib; ln -s src lib; }'
+  ralph "$feature"
+  [[ -L lib ]] || fail "the link"
+  expect_no_stash
+}
+
 # No trap runs, so a person has to go back to the branch.
 test_judges_a_fix_after_a_kill_during_the_verdict() {
   fix_project
