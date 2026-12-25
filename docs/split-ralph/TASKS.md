@@ -187,7 +187,7 @@ until `PROJECT.md` is refreshed and approved again.
   is absent. The isolated ShellCheck probes at `fbe5060` accepted both moves, and Bash
   with `set -u` reported `commits: unbound variable` when loading `session.sh` alone.
 
-- [ ] FIX-002 — Document the caller's test paths in end
+- [x] FIX-002 — Document the caller's test paths in end
 
   Finding: R-003
   Severity: P3

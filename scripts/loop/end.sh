@@ -21,6 +21,10 @@ ending=     # set at the end of the loop, by keep_failure
 scratch=    # a directory for reports, while they are needed as files
 
 # Every end of the loop, also after Ctrl-C and after an error in this script.
+# Its warning about Test paths can read tests as a local variable of a caller: judge_red,
+# check_fix and judge_red_below have one, and fail reaches here with it. It then holds the test
+# paths from before the task, which read_earlier_test_paths puts there, and is empty if the failure
+# came before that.
 end() { # <exit code> <result>
   trap '' INT TERM HUP
   trap - EXIT
