@@ -246,6 +246,33 @@ test_ralph_has_only_the_arguments_and_the_flow() {
   [[ $functions == "main read_arguments run_task usage" ]] || fail "four functions, not: $functions"
 }
 
+# Moves the declaration of a shared variable to another file of the loop, in a copy.
+move_declaration() { # <copy> <variable> <from> <to>
+  local line
+  mkdir "$1"
+  cp -R "$root/scripts" "$1"
+  line=$(grep "^$2=" "$1/scripts/loop/$3") || fail "$2 declared in $3"
+  sed -i "/^$2=/d" "$1/scripts/loop/$3"
+  printf '%s\n' "$line" >>"$1/scripts/loop/$4"
+}
+
+test_checks_where_shared_variables_are_declared() {
+  local check=$root/.production-line/check-loop-variables.sh
+  [[ -x $check ]] || fail "the check ${check##*/}"
+  run "$check"
+  expect_code 0
+
+  move_declaration "$T/array" commits session.sh verdict.sh
+  run "$check" "$T/array"
+  expect_code 1
+  expect_out "commits is declared in verdict.sh, but session.sh below it reads it"
+
+  move_declaration "$T/test" ending end.sh process.sh
+  run "$check" "$T/test"
+  expect_code 1
+  expect_out "ending is declared in process.sh, but end.sh below it reads it"
+}
+
 test_reads_the_test_paths() {
   with start.sh 'read_test_paths "tests/, *_test.go ,my data/"
     printf "<%s>" "${tests[@]}"
