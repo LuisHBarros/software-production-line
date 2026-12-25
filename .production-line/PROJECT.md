@@ -1,7 +1,7 @@
 # Project — software-production-line
 
 - Status: PROPOSED
-- Discovered at: 308788cf45f3be43fd6be81fbad12bcd9dad9595
+- Discovered at: 4ad08a211af9018c3de249319d3301662cc9a31d
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
@@ -78,6 +78,8 @@ What has no source goes only under Assumptions.
 
 - Conventions: `tests/<name>_test.sh` sources `helpers.sh`, defines functions called `test_*`
   and ends with `run_tests` (CLAUDE.md, Commands)
+- `TEST_FILES_AT_ONCE` limits how many test files run at the same time, for a slow machine
+  (tests/run.sh)
 - Never start a real agent in a test (CLAUDE.md, Commands). `run_tests` puts failing stubs of
   the agents first in `PATH` (tests/helpers.sh)
 
@@ -93,7 +95,8 @@ What has no source goes only under Assumptions.
 ## CI
 
 - `.github/workflows/check.yml` runs `.production-line/check.sh` on a push to main and on pull
-  requests, with gawk and shellcheck 0.12 installed, the stub agents only and no secrets
+  requests, one test file at a time, with gawk, shellcheck 0.12 and Node 24, the stub agents only
+  and no secrets
   (.github/workflows/check.yml)
 
 ## External services
