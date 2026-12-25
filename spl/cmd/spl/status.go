@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode"
-
-	"charm.land/lipgloss/v2"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
@@ -92,7 +89,7 @@ func blockers(found []app.Blocker) []string {
 	var lines []string
 	for _, blocker := range found {
 		mark := "- "
-		for _, line := range wrapTo(columns-names-len(mark), blocker.Kind+": "+blocker.Reason) {
+		for _, line := range app.Wrap(blocker.Kind+": "+blocker.Reason, columns-names-len(mark)) {
 			lines = append(lines, mark+line)
 			mark = "  "
 		}
@@ -101,34 +98,4 @@ func blockers(found []app.Blocker) []string {
 }
 
 // wrap breaks a text into the lines of the second column.
-func wrap(text string) []string { return wrapTo(columns-names, text) }
-
-// wrapTo breaks a text at the spaces between its words, and keeps all others, so that a path can be
-// copied. Only a word that is longer than a line is broken too.
-func wrapTo(width int, text string) []string {
-	var lines []string
-	line := ""
-	for i, word := range strings.Split(visible(text), " ") {
-		if longer := line + " " + word; i > 0 && lipgloss.Width(longer) <= width {
-			line = longer
-			continue
-		}
-		if i > 0 {
-			lines = append(lines, line)
-		}
-		parts := strings.Split(lipgloss.Wrap(word, width, "/"), "\n")
-		lines = append(lines, parts[:len(parts)-1]...)
-		line = parts[len(parts)-1]
-	}
-	return append(lines, line)
-}
-
-// visible replaces what could control the terminal, because names of files can have any character.
-func visible(text string) string {
-	return strings.Map(func(char rune) rune {
-		if unicode.IsControl(char) {
-			return '?'
-		}
-		return char
-	}, text)
-}
+func wrap(text string) []string { return app.Wrap(text, columns-names) }

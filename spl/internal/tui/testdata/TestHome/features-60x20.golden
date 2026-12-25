@@ -1,0 +1,20 @@
+╭─ Status ─────────────────────────────────────────────────╮
+│ Project slugs                                            │
+│ Branch  feature/x                                        │
+│ Feature none                                             │
+╰──────────────────────────────────────────────────────────╯
+╭─ Features ───────────────────────────────────────────────╮
+│ None has the name of the branch. Choose one:             │
+│                                                          │
+│ > docs/archive                                           │
+│   docs/search                                            │
+│   docs/unique-slugs                                      │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+↑/↓ choose • enter open • ? help • q quit

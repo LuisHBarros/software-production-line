@@ -1,0 +1,20 @@
+╭─ Status ─────────────────────────────────────────────────╮
+│ Project bill                                             │
+│ Branch  feature/tips                                     │
+│ Feature .production-line/features/tips                   │
+╰──────────────────────────────────────────────────────────╯
+╭─ Next action ────────────────────────────────────────────╮
+│ 2-test T01                                               │
+│ .production-line/features/tips/TASKS.md:10: T01 is open  │
+╰──────────────────────────────────────────────────────────╯
+╭─ Blockers ───────────────────────────────────────────────╮
+│ ✗ changed: uncommitted changes: bill.go, bill_test.go,   │
+│   internal/discounts/rule_0.go,                          │
+│   internal/discounts/rule_1.go,                          │
+│   internal/discounts/rule_2.go,                          │
+│   internal/discounts/rule_3.go,                          │
+│   internal/discounts/rule_4.go,                          │
+│   internal/discounts/rule_5.go                           │
+│ ✗ sources: .production-line/PROJECT.md:13: changed since │
+│   PROJECT.md was written: README.md, go.mod. Refresh it  │
+↑/↓ scroll • ? help • q quit

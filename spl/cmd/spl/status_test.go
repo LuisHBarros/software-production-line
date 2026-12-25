@@ -108,6 +108,20 @@ func TestStatusFitsIn80Columns(t *testing.T) {
 	}
 }
 
+// The end of a word can be what no longer fits.
+func TestStatusFitsWithAWordThatEndsAtTheLimit(t *testing.T) {
+	program := build(t)
+	project := testrepo.New(t, "go")
+	for _, end := range []string{"--", "//", "-/"} {
+		name := strings.Repeat("x", 69) + end
+		write(t, project, ".production-line/PROJECT.md", "# Project — "+name+"\n\n- Status: PROPOSED\n")
+		want := "Project   " + name[:70] + "\n          " + name[70:] + "\n"
+		if got := succeeds(t, project, program, "status"); !strings.HasPrefix(got, want) {
+			t.Errorf("it prints\n%s\nwant at the start\n%s", got, want)
+		}
+	}
+}
+
 // Otherwise the path that is printed is not the one of the file.
 func TestStatusKeepsTheSpacesInAPath(t *testing.T) {
 	program := build(t)
