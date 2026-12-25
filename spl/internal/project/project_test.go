@@ -172,6 +172,26 @@ func TestSettingsOfTheFixtures(t *testing.T) {
 	}
 }
 
+// sameAsTheScripts compares a setting and its items with what lib.sh reads, and returns if the
+// project has it.
+func sameAsTheScripts(t *testing.T, root string, found *project.Project, key string) bool {
+	t.Helper()
+	value, err := found.Setting(key)
+	out, problem := lib(t, root, "setting", key)
+	if value != out || message(err) != problem {
+		t.Errorf("%s is %q, %q, but lib.sh reads %q, %q", key, value, message(err), out, problem)
+	}
+	if err != nil {
+		return false
+	}
+	items, err := found.List(key)
+	out, _ = lib(t, root, "items", value)
+	if err != nil || strings.Join(items, "\n") != out {
+		t.Errorf("the items of %s are %q, %v, but lib.sh has %q", key, items, err, out)
+	}
+	return true
+}
+
 func TestEverySettingOfTheFixturesIsWhatTheScriptsRead(t *testing.T) {
 	for _, stack := range []string{"go", "python", "typescript"} {
 		t.Run(stack, func(t *testing.T) {
@@ -182,19 +202,8 @@ func TestEverySettingOfTheFixturesIsWhatTheScriptsRead(t *testing.T) {
 			}
 			present := 0
 			for _, key := range keys(t, filepath.Join(root, found.Dir, "PROJECT.md")) {
-				value, err := found.Setting(key)
-				out, problem := lib(t, root, "setting", key)
-				if value != out || message(err) != problem {
-					t.Errorf("%s is %q, %q, but lib.sh reads %q, %q", key, value, message(err), out, problem)
-				}
-				if err != nil {
-					continue
-				}
-				present++
-				items, err := found.List(key)
-				out, _ = lib(t, root, "items", value)
-				if err != nil || strings.Join(items, "\n") != out {
-					t.Errorf("the items of %s are %q, %v, but lib.sh has %q", key, items, err, out)
+				if sameAsTheScripts(t, root, found, key) {
+					present++
 				}
 			}
 			if present < 11 {
