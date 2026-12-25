@@ -286,9 +286,10 @@ a run that ends too early is noticed.
 | --- | --- |
 | `passed` | The test ran and passed |
 | `failed` | The test started and did not pass |
-| `error` | A test, or a file or package with tests, could not load or start |
+| `error` | A test, file or package could not load or start, setup failed, or a test timed out |
 | `skipped` | The test was skipped |
 
+A later cleanup cannot turn a setup error into a skip or an ordinary failure.
 Two different tests never share an ID. A runner may say nothing
 about the tests of a skipped group. The report then has one `skipped` line with the ID of the
 group.

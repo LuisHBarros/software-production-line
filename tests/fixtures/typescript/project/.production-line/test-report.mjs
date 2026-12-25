@@ -33,7 +33,9 @@ async function report(path) {
     let result = type === 'test:fail' ? 'failed' : skipped ? 'skipped' : 'passed';
     // It did not run, because of the suite around it or of its beforeEach. After a failed
     // afterEach it did run.
-    if (error?.failureType === 'cancelledByParent') result = 'error';
+    if (error?.failureType === 'cancelledByParent' || error?.failureType === 'testTimeoutFailure') {
+      result = 'error';
+    }
     if (error?.failureType === 'hookFailed' && error.message.includes('beforeEach')) result = 'error';
 
     const around = open.slice(0, data.nesting);

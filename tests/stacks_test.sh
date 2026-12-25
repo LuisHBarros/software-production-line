@@ -158,6 +158,91 @@ test_typescript_rejects_a_test_that_passes() {
   rejects_another_test typescript passes "test/more.test.ts more"
 }
 
+# Replace the prepared test patch so no other new failure can supply red.
+only_test_patch() {
+  git add -- "$@"
+  git diff --cached >"$T/patches/T01-test.patch"
+  git restore --staged --worktree -- "$@"
+}
+
+# A single new test. Look at the row as well as the verdict, since a malformed
+# report or an unrelated check failure can stop the loop for a different reason.
+expect_execution_error() { # <ID>
+  run_loop
+  expect_code 1
+  expect_no_out "== T01 3-build"
+  expect_out "ralph: FAILED T01 2-test: red is not valid:"
+  expect_stages "T01 test"
+  expect_out "error, the test could not run: $1"
+  grep -Fxq $'error\t'"$1" ".git/production-line-red/${feature##*/}-T01" || fail "error for $1"
+}
+
+python_failure() { # <setup / subtest / body / teardown>
+  local id=tests.test_more.More.test_more
+  stack python
+  export BODY=$T/body
+  "$root/scripts/test-report.sh" >"$T/before"
+  cat >tests/test_more.py <<PY
+import os
+from pathlib import Path
+import unittest
+
+
+class More(unittest.TestCase):
+    def setUp(self):
+        if "$1" in ("setup", "subtest"):
+            self.addCleanup(self.fail, "cleanup")
+            self.addCleanup(self.skipTest, "skip first")
+            if "$1" == "subtest":
+                with self.subTest("setup"):
+                    self.fail("setup")
+            else:
+                self.fail("setup")
+
+    def test_more(self):
+        Path(os.environ["BODY"]).touch()
+        if "$1" == "body":
+            self.fail("body")
+
+    def tearDown(self):
+        if "$1" == "teardown":
+            self.fail("teardown")
+PY
+  if [[ $1 == setup || $1 == subtest ]]; then
+    only_test_patch tests/test_more.py
+    expect_execution_error "$id"
+    [[ ! -e $BODY ]] || fail "the body never ran"
+  else
+    "$root/scripts/test-report.sh" >"$T/after"
+    [[ -e $BODY ]] || fail "the body ran"
+    grep -Fxq $'failed\t'"$id" "$T/after" || fail "failed for $id"
+    "$root/scripts/red.sh" "$T/before" "$T/after"
+  fi
+}
+
+test_python_cleanup_skip_after_setup_error() { python_failure setup; }
+test_python_cleanup_skip_after_setup_subtest_error() { python_failure subtest; }
+test_python_body_failure_qualifies_alone() { python_failure body; }
+test_python_teardown_failure_qualifies_alone() { python_failure teardown; }
+
+test_typescript_timeout_after_start_is_an_error() {
+  stack typescript
+  export BODY=$T/body
+  cat >test/more.test.ts <<'TS'
+import { writeFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+
+test('slow', { timeout: 30 }, async ({ signal }) => {
+  writeFileSync(process.env.BODY!, 'ran');
+  await setTimeout(5000, undefined, { signal });
+});
+TS
+  only_test_patch test/more.test.ts
+  expect_execution_error "test/more.test.ts slow"
+  [[ -e $BODY ]] || fail "the test started"
+}
+
 # The runner starts a test before its setUp, but the test itself does not run if that raises.
 # Exceptions in the test or in tearDown are failures.
 test_python_reports_a_failed_setup_as_an_error() {

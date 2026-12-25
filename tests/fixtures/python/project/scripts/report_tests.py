@@ -49,7 +49,9 @@ class Result(unittest.TextTestResult):
 
     def addSkip(self, test, reason):
         super().addSkip(test, reason)
-        self.results[test.id()] = "skipped"
+        # A skipped cleanup cannot undo an error that prevented the body from running.
+        if self.results.get(test.id()) != "error":
+            self.results[test.id()] = "skipped"
 
 
 tests = unittest.defaultTestLoader.discover(".")
