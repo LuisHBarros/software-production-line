@@ -361,6 +361,7 @@ software-production-line/      the framework, the same for every project
   skills/                      procedures
   templates/  examples/        structure of the artifacts, and samples
   scripts/                     the loop, the check, the test report and the artifact checks
+  scripts/loop/                the parts of the loop, which ralph.sh loads
   adapters/                    one file for each agent
 
 your project/

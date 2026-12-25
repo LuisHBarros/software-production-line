@@ -32,6 +32,8 @@ called `test_*` and ends with `run_tests`.
 | Inputs, outputs and stop conditions of one stage | its file in `prompts/` |
 | How something is done | one file in `skills/`, which a stage links to |
 | The structure of an artifact | `templates/` |
+| The arguments of the loop, and the order of its steps | `scripts/ralph.sh` |
+| Anything else in the loop | the file in `scripts/loop/` whose first lines name it |
 | What depends on one agent | `adapters/` only |
 | What depends on one project or technology | not here: in the `PROJECT.md` of that project |
 
@@ -50,6 +52,14 @@ language, a tool or an agent.
   `Production-Line: <feature>/<task> <test|build|fix>` lets the loop continue after an interruption.
   A session that the loop has not accepted is also described in `production-line.<hash>` in the Git
   directory, so that the next run finds the same failure.
+- **The files of the loop are a chain.** `scripts/ralph.sh` loads `scripts/loop/start.sh`, and each file
+  loads only the one below it: start, recovery, checks, verdict, session, commits, prompt, tasks, git,
+  process, end. All are loaded before the first session, so no session can change the loop that runs.
+  Loading a file only defines functions and variables.
+- **A shared variable of the loop** is declared, with a comment, in the lowest file that reads it. A file
+  uses only the variables that it or a file below declares. If shellcheck says that one is unused or not
+  assigned, move the declaration and do not suppress the warning. Functions may call up the chain, as
+  `fail` does. A function that uses a local variable of its caller says so.
 - **The loop verifies with Git and exit codes**, never by what a session says.
 - **Only a person decides.** No prompt or script may set `APPROVED`, `REJECTED` or `DEFERRED`, or
   go past a point where a stage stops for approval.
@@ -62,13 +72,16 @@ language, a tool or an agent.
 ## Change these together
 
 - **The name or number of a stage:** its links in `README.md` and in the guide, the list in
-  `production-line.md`, and `scripts/ralph.sh`.
+  `production-line.md`, `scripts/ralph.sh`, and in `scripts/loop/` the files `commits.sh`, `recovery.sh`
+  and `verdict.sh`.
 - **The task line or a field of a task:** `templates/TASKS.md`, `scripts/lib.sh`,
-  `scripts/ralph.sh`, `scripts/artifacts.sh`, and the two task examples.
-- **A setting of `PROJECT.md`:** `templates/PROJECT.md`, the script that reads it,
+  `scripts/artifacts.sh`, the two task examples, and in `scripts/loop/` the files `tasks.sh` for the line
+  and `commits.sh`, `start.sh`, `tasks.sh` and `verdict.sh` for the fields.
+- **A setting of `PROJECT.md`:** `templates/PROJECT.md`, the script that reads it
+  (for the loop mostly `scripts/loop/start.sh`),
   `scripts/artifacts.sh`, the skill project-discovery, and the table in `README.md`.
 - **A field or status of another template:** the stage or skill that writes it, those that read it,
   `scripts/artifacts.sh`, and the example.
 - **A message of the loop:** its test, and the table in `How to use it/README.md`.
-- **What an adapter gets:** `scripts/ralph.sh`, every file in `adapters/`, and the table in
-  `README.md`.
+- **What an adapter gets:** `scripts/loop/session.sh`, `scripts/loop/prompt.sh`, every file in
+  `adapters/`, and the table in `README.md`.

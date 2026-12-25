@@ -119,7 +119,7 @@ it needs exist, so that it is `failed` and not `error` before the build.
   - `ralph.sh` defines these four functions and no other.
   - `read_test_paths` with a list and with `none`.
 
-- [ ] T06 — Name the new files in the documents
+- [x] T06 — Name the new files in the documents
 
   Requirements: AC-07
   Depends on: T05
