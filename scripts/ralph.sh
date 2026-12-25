@@ -819,7 +819,7 @@ require_committed() { # <file>
 
 # All at once, so that no session can change what the loop goes by.
 read_settings() {
-  local base ref words word
+  local base ref words word path
   base=$(setting "Base branch")
   bases=()
   for ref in "refs/heads/$base" "refs/remotes/origin/$base"; do
@@ -838,8 +838,11 @@ read_settings() {
   for word in "${words[@]}"; do
     word=${word#"$PWD"/}
     [[ -f $word && $word != /* && $word != ../* ]] || continue
-    require_committed "$word"
-    gates+=(":(literal)$word")
+    list_way "$word"
+    for path in "${files[@]}"; do
+      require_committed "$path"
+      gates+=(":(literal)$path")
+    done
   done
   # So are hooks that are in the project. git_settings compares the others.
   hooks=$(git rev-parse --path-format=absolute --git-path hooks)
@@ -854,6 +857,30 @@ read_settings() {
   # timeout takes 0 for no limit.
   [[ $stage_timeout =~ ^[1-9][0-9]*[smhd]?$ && $check_timeout =~ ^[1-9][0-9]*[smhd]?$ ]] ||
     fail "Stage timeout and Check timeout must be like 60m"
+}
+
+# Puts in files the paths of the project that a path to a file leads through: every link on the
+# way and the file at the end. Git sees a change behind a link as a change of that other path only.
+list_way() { # <path from the root of the project>
+  local way=$1 at=$PWD part target
+  files=()
+  while [[ -n $way ]]; do
+    part=${way%%/*}
+    way=${way:${#part}}
+    way=${way#/}
+    case $part in
+      '' | .) continue ;;
+      ..) at=${at%/*}; continue ;; # no link is left in at
+    esac
+    at+=/$part
+    if [[ -L $at ]]; then
+      [[ $at != "$PWD"/* ]] || files+=("${at#"$PWD"/}")
+      target=$(readlink -- "$at") || fail "cannot read the link $at"
+      way=$target${way:+/$way}
+      if [[ $target == /* ]]; then at=; else at=${at%/*}; fi
+    fi
+  done
+  [[ $at != "$PWD"/* ]] || files+=("${at#"$PWD"/}")
 }
 
 require_feature_branch() {

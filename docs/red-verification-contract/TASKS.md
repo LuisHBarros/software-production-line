@@ -335,7 +335,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   file, and replace a tracked directory with a file. Afterwards the new file has its content, there is
   no stash, and the state has the commit of the fix.
 
-- [ ] FIX-004 — Protect the file behind a link in Check and Test report
+- [x] FIX-004 — Protect the file behind a link in Check and Test report
 
   Finding: R-005
   Severity: P1
