@@ -1,0 +1,9 @@
+Project   bill
+Branch    main
+Feature   .production-line/features/tips
+Next      2-test T01
+          .production-line/features/tips/TASKS.md:10: T01 is open
+Blockers  - protected: .production-line/PROJECT.md:9: main is the base branch
+          - changed: uncommitted changes: bill.go, bill_test.go
+          - sources: .production-line/PROJECT.md:13: changed since PROJECT.md
+            was written: README.md, go.mod. Refresh it with project-discovery

@@ -25,8 +25,14 @@ func build(t *testing.T, flags ...string) string {
 // if that is empty.
 func run(t *testing.T, program, directory string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	return runIn(t, t.TempDir(), program, directory, args...)
+}
+
+// runIn does the same in this working directory.
+func runIn(t *testing.T, working, program, directory string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	cmd := exec.Command(program, args...)
-	cmd.Dir = t.TempDir()
+	cmd.Dir = working
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, variable+"=") {
 			cmd.Env = append(cmd.Env, entry)
