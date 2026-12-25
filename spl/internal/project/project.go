@@ -45,16 +45,22 @@ func Find(root string) (*Project, error) {
 		"no PROJECT.md in .production-line/ or docs/: run project-discovery first")
 }
 
+// Text is the whole PROJECT.md, for callers that need the line of a setting, and its name.
+func (p *Project) Text() (file, text string, err error) {
+	content, err := os.ReadFile(p.path())
+	return p.file(), string(content), err
+}
+
 // Setting is the value of the first line "- key: value", without backticks. It is an error if
 // the value is missing, empty or still a <placeholder>.
 func (p *Project) Setting(key string) (string, error) {
-	text, err := os.ReadFile(p.path())
+	file, text, err := p.Text()
 	if err != nil {
 		return "", err
 	}
-	value, _ := SettingIn(string(text), key)
+	value, _ := SettingIn(text, key)
 	if value == "" {
-		return "", fmt.Errorf("%s: the setting %s is missing", p.file(), key)
+		return "", fmt.Errorf("%s: the setting %s is missing", file, key)
 	}
 	return value, nil
 }
@@ -81,13 +87,18 @@ func (p *Project) List(key string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Items(value), nil
+}
+
+// Items has the items of a list separated by commas.
+func Items(list string) []string {
 	var items []string
-	for item := range strings.SplitSeq(value, ",") {
+	for item := range strings.SplitSeq(list, ",") {
 		if item = strings.Trim(item, spaces); item != "" {
 			items = append(items, item)
 		}
 	}
-	return items, nil
+	return items
 }
 
 func isPlaceholder(value string) bool {

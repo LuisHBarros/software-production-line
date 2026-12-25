@@ -309,3 +309,42 @@ func TestSettingReadsTheFileAsItIsNow(t *testing.T) {
 		t.Errorf("read %q from a file that is gone", status)
 	}
 }
+
+func TestTextIsTheFileThatFindFound(t *testing.T) {
+	outside := t.TempDir()
+	write(t, outside, "PROJECT.md", "outside\n")
+	for name, test := range map[string]struct{ value, file, text string }{
+		"in the project":      {"", "docs/PROJECT.md", "# Project\n- Status: APPROVED"},
+		"outside the project": {outside, outside + "/PROJECT.md", "outside\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, "docs/PROJECT.md", "# Project\n- Status: APPROVED")
+			t.Setenv(variable, test.value)
+			p, err := project.Find(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, text, err := p.Text()
+			if err != nil || file != test.file || text != test.text {
+				t.Errorf("read %q, %q and %v, want %q and %q", file, text, err, test.file, test.text)
+			}
+		})
+	}
+}
+
+func TestTextOfAFileThatIsGone(t *testing.T) {
+	t.Setenv(variable, "")
+	root := t.TempDir()
+	write(t, root, "docs/PROJECT.md", "")
+	p, err := project.Find(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "docs/PROJECT.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Text(); !os.IsNotExist(err) {
+		t.Errorf("the error is %v, want that there is no such file", err)
+	}
+}

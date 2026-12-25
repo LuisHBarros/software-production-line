@@ -1,0 +1,271 @@
+package workflow
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+)
+
+// next asks the rules in the order of the stages. The first one with an answer decides.
+func (f *facts) next() NextAction {
+	for _, rule := range []func() (NextAction, bool){
+		f.planning, f.openTask, f.review, f.fixes, f.verification, f.learning,
+	} {
+		if !f.ok() {
+			return NextAction{}
+		}
+		if action, ok := rule(); ok {
+			return action
+		}
+	}
+	return NextAction{Stage: Nothing, Reason: f.name("REVIEW.md") + ": every finding is settled, and nothing is left"}
+}
+
+// is an answer of a rule.
+func is(stage, task, reason string) (NextAction, bool) {
+	return NextAction{Stage: stage, Task: task, Reason: reason}, true
+}
+
+// goOn leaves the answer to the next rule.
+func goOn() (NextAction, bool) { return NextAction{}, false }
+
+// component says that only a component was reviewed, which has no plan and no tasks. Its other
+// findings become a new request.
+func (f *facts) component() bool { return f.Plan == nil && len(f.Tasks) == 0 && f.Review != nil }
+
+// planning has the rules for stages 0 and 1. The requirements are only in the chat until there is a
+// plan, so nothing tells if they are approved.
+func (f *facts) planning() (NextAction, bool) {
+	switch {
+	case f.component():
+		return goOn()
+	case f.Plan == nil && len(f.Tasks) == 0:
+		return is(Requirements, "", f.name("PLAN.md")+": there is no plan")
+	case f.Plan == nil:
+		return is(Plan, "", f.name("PLAN.md")+": there are tasks, but no plan")
+	case len(f.Tasks) == 0:
+		return is(Plan, "", f.name("TASKS.md")+": there are no tasks")
+	case f.Plan.Status.Text != approved:
+		return is(Decide, "", notApproved(f.Plan.Status))
+	}
+	return goOn()
+}
+
+// openTask has the rule for stages 2 and 3. Until the last T task is done, the loop takes the open
+// tasks as they stand in the file, also a fix.
+func (f *facts) openTask() (NextAction, bool) {
+	if !slices.ContainsFunc(f.Tasks, func(task artifacts.Task) bool { return !task.Done && !isFix(task) }) {
+		return goOn()
+	}
+	return f.work(f.Tasks[slices.IndexFunc(f.Tasks, isOpen)])
+}
+
+func isOpen(task artifacts.Task) bool { return !task.Done }
+func isFix(task artifacts.Task) bool  { return strings.HasPrefix(task.ID, "FIX-") }
+
+// work is the stage that the loop runs for an open task.
+func (f *facts) work(task artifacts.Task) (NextAction, bool) {
+	if isFix(task) {
+		return is(FixExecution, task.ID, at(task.Source, "%s is open", task.ID))
+	}
+	if attempt := f.attempt(task.ID); len(attempt) > 0 {
+		return is(Build, task.ID, at(task.Source, "%s is open, and its tests are in %.7s", task.ID, attempt[0].SHA))
+	}
+	return is(Test, task.ID, at(task.Source, "%s is open", task.ID))
+}
+
+// review has the rules for stage 4 and the decisions after it.
+func (f *facts) review() (NextAction, bool) {
+	if f.Review == nil {
+		return is(Review, "", f.name("REVIEW.md")+": every task is done, and there is no review")
+	}
+	for _, finding := range f.Review.Findings {
+		if decision := finding.Decision; !slices.Contains([]string{approved, rejected, deferred}, decision.Text) {
+			return is(Decide, "", at(decision.Source, "the Decision of %s is %s", finding.ID, orMissing(decision.Text)))
+		}
+	}
+	return goOn()
+}
+
+// toFix has the approved findings that need a correction. The others lead to a learning.
+func (f *facts) toFix() []artifacts.Finding {
+	var found []artifacts.Finding
+	if f.component() {
+		return nil
+	}
+	for _, finding := range f.Review.Findings {
+		if finding.Decision.Text == approved && finding.LeadsTo.Text != "learning" {
+			found = append(found, finding)
+		}
+	}
+	return found
+}
+
+// fixes has the rules for stages 5 and 6, and the approval of the fix tasks between them.
+func (f *facts) fixes() (NextAction, bool) {
+	planned := map[string]bool{}
+	for _, task := range f.Tasks {
+		if isFix(task) {
+			for _, reference := range references(task, "Finding", findingID) {
+				planned[reference.id] = true
+			}
+		}
+	}
+	for _, finding := range f.toFix() {
+		if !planned[finding.ID] {
+			return is(FixPlanning, "", at(finding.Decision.Source, "%s is APPROVED and has no fix task", finding.ID))
+		}
+	}
+	committed := f.tasksIn("HEAD")
+	for _, task := range f.Tasks {
+		if isFix(task) && !hasTask(committed, task.ID, func(artifacts.Task) bool { return true }) {
+			return is(Decide, task.ID, at(task.Source, "%s is not committed. Committing it approves it", task.ID))
+		}
+	}
+	if open := slices.IndexFunc(f.Tasks, isOpen); open >= 0 {
+		return f.work(f.Tasks[open])
+	}
+	return goOn()
+}
+
+func hasTask(tasks []artifacts.Task, id string, condition func(artifacts.Task) bool) bool {
+	return slices.ContainsFunc(tasks, func(task artifacts.Task) bool { return task.ID == id && condition(task) })
+}
+
+var (
+	findingID = regexp.MustCompile(`^R-[0-9]+$`)
+	taskID    = regexp.MustCompile(`^(T|FIX-)[0-9]+$`)
+	between   = regexp.MustCompile(`[^A-Za-z0-9-]+`)
+)
+
+// reference is an ID in a field of a task.
+type reference struct {
+	artifacts.Source
+	id string
+}
+
+// references has the IDs in a field, by the rules of ids in scripts/lib.sh.
+func references(task artifacts.Task, name string, id *regexp.Regexp) []reference {
+	var found []reference
+	for _, field := range task.Fields {
+		if field.Name != name {
+			continue
+		}
+		for _, line := range field.Lines {
+			for _, word := range between.Split(line.Text, -1) {
+				if id.MatchString(word) {
+					found = append(found, reference{line.Source, word})
+				}
+			}
+		}
+	}
+	return found
+}
+
+// verification has the rules for stage 7 and the way back from it. Without a finding that needed a
+// fix there is nothing to verify.
+func (f *facts) verification() (NextAction, bool) {
+	toFix := f.toFix()
+	if len(toFix) == 0 {
+		return goOn()
+	}
+	if f.Verification == nil {
+		return is(Verification, "", f.name("VERIFICATION.md")+": the fixes are done, and nobody verified them")
+	}
+	for _, finding := range toFix {
+		if !slices.ContainsFunc(f.Verification.Findings, func(v artifacts.Verified) bool { return v.ID == finding.ID }) {
+			return is(Verification, "", at(finding.Decision.Source,
+				"%s is APPROVED and has no section in VERIFICATION.md", finding.ID))
+		}
+	}
+	if action, ok := f.outdated(); ok {
+		return action, true
+	}
+	recommendation := f.Verification.Recommendation
+	switch recommendation.Text {
+	case "APPROVE":
+		return goOn()
+	case "REQUEST_CHANGES":
+		if finding, ok := f.blocked(); ok {
+			return is(Verification, "", at(finding.Status.Source,
+				"%s is BLOCKED. Provide what is missing first", finding.ID))
+		}
+		return is(FixPlanning, "", at(recommendation.Source, "the recommendation is REQUEST_CHANGES"))
+	}
+	return is(Verification, "", at(recommendation.Source,
+		"the recommendation is neither APPROVE nor REQUEST_CHANGES"))
+}
+
+// outdated says that the verification did not see the last fix.
+func (f *facts) outdated() (NextAction, bool) {
+	commit := f.Verification.VerifiedCommit
+	exists, err := f.repository.Exists(commit.Text)
+	f.keep(err)
+	if !exists {
+		return is(Verification, "", at(commit.Source, "the verified commit is not in this repository"))
+	}
+	verified := f.tasksIn(commit.Text)
+	for _, task := range f.Tasks {
+		if isFix(task) && !hasTask(verified, task.ID, func(task artifacts.Task) bool { return task.Done }) {
+			return is(Verification, "", at(task.Source, "%s was finished after the verified commit", task.ID))
+		}
+	}
+	return goOn()
+}
+
+// blocked is a finding that could not be verified, if no other one needs a new fix.
+func (f *facts) blocked() (finding artifacts.Verified, ok bool) {
+	for _, verified := range f.Verification.Findings {
+		switch verified.Status.Text {
+		case "UNRESOLVED", "PARTIALLY_RESOLVED":
+			return verified, false
+		case "BLOCKED":
+			if !ok {
+				finding, ok = verified, true
+			}
+		}
+	}
+	return finding, ok
+}
+
+// learning has the rules for stages 8 and 9. All features share the learnings.
+func (f *facts) learning() (NextAction, bool) {
+	cited := map[string]bool{}
+	for _, citation := range f.Cited {
+		cited[citation.Finding] = true
+	}
+	name := f.feature[strings.LastIndex(f.feature, "/")+1:]
+	for _, finding := range f.Review.Findings {
+		if finding.Decision.Text == approved && !f.invalid(finding.ID) && !cited[name+"/"+finding.ID] {
+			return is(Learn, "", at(finding.Decision.Source, "%s is APPROVED and not in %s", finding.ID, f.learnings))
+		}
+	}
+	for _, learning := range f.Learnings {
+		if !slices.Contains([]string{approved, rejected, deferred, "ENFORCED"}, learning.Status.Text) {
+			return is(Decide, "", at(learning.Status.Source,
+				"the Status of %s is %s", learning.ID, orMissing(learning.Status.Text)))
+		}
+	}
+	for _, learning := range f.Learnings {
+		if learning.Status.Text == approved && !applied(learning) {
+			return is(ApplyLearning, "", at(learning.Status.Source, "%s is APPROVED and not applied", learning.ID))
+		}
+	}
+	return goOn()
+}
+
+// invalid says that the verification found that the problem never was one.
+func (f *facts) invalid(finding string) bool {
+	return f.Verification != nil && slices.ContainsFunc(f.Verification.Findings, func(v artifacts.Verified) bool {
+		return v.ID == finding && v.Status.Text == "INVALID"
+	})
+}
+
+// applied says that a learning names its commit. Stage 9 leaves an instruction that nothing checks
+// APPROVED. What is no commit is read as in artifacts.sh.
+func applied(learning artifacts.Learning) bool {
+	commit := strings.ReplaceAll(learning.Enforcement.Text, "`", "")
+	return commit != "" && !strings.EqualFold(commit, "none") && !strings.HasPrefix(commit, "<")
+}

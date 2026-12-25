@@ -14,6 +14,10 @@ var (
 	listSign  = regexp.MustCompile(`^ ?([-*+] )? *`)
 )
 
+// TasksIn has the tasks in the text of a TASKS.md, for example of an older commit. The file is only
+// for their sources.
+func TasksIn(file, text string) []Task { return newDocument(file, text).tasks() }
+
 // tasks reads the tasks and their fields by the rules of task_fields. The text of a field can
 // start after empty lines. It ends at the next field, heading or empty line.
 func (d *document) tasks() []Task {
