@@ -433,4 +433,15 @@ test_the_rules_have_no_literal_parent_path() {
   if grep -nF '../' "$root/production-line.md"; then fail "no ../ in production-line.md"; fi
 }
 
+# The files of the loop have moved once, and nothing else notices an old path in these documents.
+wrong_script_paths() {
+  local path
+  says CLAUDE.md "Where something goes" '`scripts/loop/`'
+  says README.md Architecture 'scripts/loop/'
+  while read -r path; do
+    [[ -e $root/$path ]] || echo "CLAUDE.md: there is no $path"
+  done < <(grep -oE '`scripts/[^`]*`' "$root/CLAUDE.md" | tr -d '`')
+}
+test_the_documents_name_the_files_of_the_loop() { none wrong_script_paths; }
+
 run_tests
