@@ -696,7 +696,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   the file again, and the same with `git rm --cached`. The file keeps its content and there is no
   stash.
 
-- [ ] FIX-016 — Report a failed subTest in a Python setUp as an error
+- [x] FIX-016 — Report a failed subTest in a Python setUp as an error
 
   Finding: R-008
   Severity: P2

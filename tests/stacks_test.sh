@@ -209,6 +209,76 @@ class FailingTearDownTest(unittest.TestCase):
   expect_stages "T01 test"
 }
 
+test_python_reports_a_failed_sub_test_of_a_setup_as_an_error() {
+  local case evidence
+  stack python
+  add_to_the_tests tests/test_more.py 'import unittest
+
+
+class AssertingSetupTest(unittest.TestCase):
+    def setUp(self):
+        with self.subTest("a"):
+            self.fail("in setUp")
+
+    def test_more(self):
+        pass
+
+
+class RaisingSetupTest(AssertingSetupTest):
+    def setUp(self):
+        with self.subTest("a"):
+            open("no such file")
+
+
+class FailingCleanupTest(AssertingSetupTest):
+    def clean(self):
+        with self.subTest("b"):
+            self.fail("in a cleanup")
+
+    def setUp(self):
+        self.addCleanup(self.fail, "in a cleanup")
+        self.addCleanup(self.clean)
+        super().setUp()
+
+
+class SubTestInTest(unittest.TestCase):
+    def test_more(self):
+        with self.subTest("a"):
+            self.fail("in the test")
+
+
+class SubTestInTearDownTest(unittest.TestCase):
+    def tearDown(self):
+        with self.subTest("a"):
+            self.fail("in tearDown")
+
+    def test_more(self):
+        pass
+
+
+class SubTestInCleanupTest(unittest.TestCase):
+    def clean(self):
+        with self.subTest("a"):
+            self.fail("in a cleanup")
+
+    def setUp(self):
+        self.addCleanup(self.clean)
+
+    def test_more(self):
+        pass'
+  run_loop
+  expect_code 1
+  [[ ${out##*$'\n'} == "ralph: FAILED T01 2-test: red is not valid: "* ]] || fail "red is not valid"
+  for case in AssertingSetupTest RaisingSetupTest FailingCleanupTest; do
+    expect_out "error, the test could not run: tests.test_more.$case.test_more"
+  done
+  evidence=".git/production-line-red/${feature##*/}-T01"
+  for case in SubTestInTest SubTestInTearDownTest SubTestInCleanupTest; do
+    grep -qx $'failed\t'"tests.test_more.$case.test_more" "$evidence" || fail "$case is failed"
+  done
+  expect_stages "T01 test"
+}
+
 # Adds a file of tests to those of T01, and expects the loop to reject red.
 rejects_typescript_tests() { # <the text of test/more.test.ts>
   stack typescript
