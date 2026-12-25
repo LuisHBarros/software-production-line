@@ -415,6 +415,21 @@ func TestLongLinesOfADiff(t *testing.T) {
 	}
 }
 
+// A line is broken after a word, but not after the spaces before the first one.
+func TestLinesBreakAfterAWord(t *testing.T) {
+	project := testrepo.New(t, "go")
+	git(t, project, "switch", "-q", "-c", "feature/tips")
+	write(t, project, "a.txt", "\t"+strings.Repeat("x", 60)+"\n"+strings.Repeat("word ", 12)+"\n")
+	commit(t, project, "docs: words")
+	p := compare(t, project, sizes[0]) // which leaves 54 columns for the text
+	for i, want := range []string{
+		"  1 +     " + strings.Repeat("x", 50), "      " + strings.Repeat("x", 10),
+		"  2 + word", "      word word",
+	} {
+		p.expectRow(firstRow+2+i, want)
+	}
+}
+
 func TestSearchInADiff(t *testing.T) {
 	p := compare(t, discounts(t), size{60, 12})
 	p.search("names")
@@ -570,6 +585,13 @@ func TestChooseThePoints(t *testing.T) {
 	p.expectRow(pointsRow, "FIX-001 ")
 	p.expectRow(fileRow, "1/2 bill.go")
 
+	// Two fixes can have the same name, and it is the one that was chosen.
+	p.press(letter('p'), down, enter, enter)
+	second := p.row(pointsRow)[:len("FIX-001 0000000")]
+	p.press(letter('p'))
+	contains(t, p.screen(), "> "+second)
+	p.press(escape)
+
 	// The newer point can come first.
 	p.press(letter('p'), end, down, down, down, down, enter, up, up, up, up, up, up, enter)
 	p.expectRow(pointsRow, "Worktree → Merge base")
@@ -669,7 +691,7 @@ func TestColorsOfADiff(t *testing.T) {
 	const magenta, green, red, reset = "\x1b[35m", "\x1b[32m", "\x1b[31m", "\x1b[m"
 	contains(t, screen,
 		magenta+"func"+reset, // also in a line that did not change
-		green+"   21 + "+reset, red+"20    - "+reset)
+		green+"   21 + "+reset, red+"20    - "+reset+"    "+magenta+"var"+reset)
 	if strings.Count(ansi.Strip(screen), "func main") != 1 || strings.Contains(screen, magenta+"func"+reset+" main") {
 		t.Errorf("a file of an unknown type has colors:\n%q", screen)
 	}
@@ -721,6 +743,8 @@ func TestALargeDiff(t *testing.T) {
 	}
 	p.press(end)
 	contains(t, p.screen(), "50001 + var x")
+	// The colors of such a hunk would take too long.
+	lacks(t, p.colored(), "\x1b[35mvar")
 }
 
 func TestTheDiffOfTheDirectoryBelowTheRoot(t *testing.T) {
