@@ -222,7 +222,7 @@ until `PROJECT.md` is refreshed and approved again.
   none — the correction documents existing behavior. Inspection can verify whether the
   comment accurately explains the caller's local binding and where its value comes from.
 
-- [ ] FIX-003 — Read the other forms of declarations, reads and locals
+- [x] FIX-003 — Read the other forms of declarations, reads and locals
 
   Finding: R-002
   Severity: P3
