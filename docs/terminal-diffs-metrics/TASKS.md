@@ -111,7 +111,7 @@ and the quality gates pass.
   Verification:
   - Golden tests of both outputs on the Go and Python fixtures.
 
-- [ ] T07 — Open the TUI on the home screen
+- [x] T07 — Open the TUI on the home screen
 
   Requirements: AC-01, AC-02
   Depends on: T06

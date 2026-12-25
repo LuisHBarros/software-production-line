@@ -1,0 +1,57 @@
+package tui
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+const (
+	sideBySide = 80 // from this width on, panels are beside each other
+	narrowest  = 20 // a terminal that is narrower cuts the lines
+)
+
+func (m model) View() tea.View {
+	view := tea.NewView("")
+	view.AltScreen = true
+	if m.width == 0 { // the size comes with the first message
+		return view
+	}
+	lines, chosen := m.body()
+	rows, top := m.rows(), m.offset
+	if m.choosing() {
+		// The line below shows that the list goes on, or its end.
+		top = max(chosen+2-rows, 0)
+	}
+	footer := m.footer(len(lines) > rows)
+	lines = lines[min(top, len(lines)):min(top+rows, len(lines))]
+	view.SetContent(strings.Join(lines, "\n") + strings.Repeat("\n", rows-len(lines)+1) + footer)
+	return view
+}
+
+// rows is what the footer leaves.
+func (m model) rows() int { return max(m.height-1, 1) }
+
+// body has all lines above the footer, also those that do not fit, and which of them has the chosen
+// feature.
+func (m model) body() (lines []string, chosen int) {
+	width := max(m.width, narrowest)
+	switch {
+	case m.help:
+		return keysPanel(inner(width)).draw(width), 0
+	case m.err != nil:
+		return errorPanel(m.err, inner(width)).draw(width), 0
+	case m.status == nil:
+		return []string{faint.Render("Reading the status…")}, 0
+	case m.status.Next == nil:
+		features := featuresPanel(m.status.Features, m.cursor)
+		lines, start := pair(width, projectPanel(m.status), func(width int) panel {
+			panel, line := features(width)
+			chosen = line
+			return panel
+		})
+		return lines, start + chosen
+	}
+	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next))
+	return append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...), 0
+}

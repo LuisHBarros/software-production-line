@@ -6,7 +6,11 @@ import (
 	"io"
 	"os"
 
+	tea "charm.land/bubbletea/v2"
+	"golang.org/x/term"
+
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+	"github.com/LuisHBarros/software-production-line/spl/internal/tui"
 )
 
 func main() {
@@ -16,12 +20,26 @@ func main() {
 // run returns the exit code: 1 if the command failed, and 2 if it does not exist.
 func run(args []string, stdout, stderr io.Writer) int {
 	switch {
+	case len(args) == 0 && inTerminal():
+		return home(stderr)
 	case len(args) == 1 && args[0] == "version":
 		return version(stdout, stderr)
 	case len(args) > 0 && args[0] == "status":
 		return status(args[1:], stdout, stderr)
 	}
 	return usage(stderr)
+}
+
+// inTerminal says if a person can use the app: it draws on stdout and reads keys from stdin.
+func inTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+func home(stderr io.Writer) int {
+	if _, err := tea.NewProgram(tui.New(".")).Run(); err != nil {
+		return failed(stderr, err)
+	}
+	return 0
 }
 
 func version(stdout, stderr io.Writer) int {
@@ -35,7 +53,8 @@ func version(stdout, stderr io.Writer) int {
 }
 
 func usage(stderr io.Writer) int {
-	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]")
+	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]\n"+
+		"       spl (in a terminal, to open the app)")
 	return 2
 }
 
