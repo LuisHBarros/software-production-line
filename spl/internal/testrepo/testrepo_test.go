@@ -92,21 +92,25 @@ func TestNewCopiesAFixtureIntoARepository(t *testing.T) {
 			if changes := git(t, directory, "status", "--porcelain"); changes != "" {
 				t.Errorf("uncommitted changes:\n%s", changes)
 			}
-
-			// The placeholder for the commit that the artifacts describe is filled in.
-			text, err := os.ReadFile(filepath.Join(directory, project))
-			if err != nil {
-				t.Fatal(err)
-			}
-			start := git(t, directory, "rev-parse", "main^")
-			if !strings.Contains(string(text), "- Discovered at: "+start+"\n") {
-				t.Errorf("%s does not name the first commit, %s", project, start)
-			}
-			names := git(t, directory, "ls-files", "-z")
-			if strings.Contains(contents(t, directory, names), "@COMMIT@") {
-				t.Error("a file still has @COMMIT@")
-			}
+			expectNamedCommit(t, directory, project)
 		})
+	}
+}
+
+// expectNamedCommit checks that the artifacts name the first commit in place of @COMMIT@.
+func expectNamedCommit(t *testing.T, directory, project string) {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(directory, project))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := git(t, directory, "rev-parse", "main^")
+	if !strings.Contains(string(text), "- Discovered at: "+start+"\n") {
+		t.Errorf("%s does not name the first commit, %s", project, start)
+	}
+	names := git(t, directory, "ls-files", "-z")
+	if strings.Contains(contents(t, directory, names), "@COMMIT@") {
+		t.Error("a file still has @COMMIT@")
 	}
 }
 
@@ -117,14 +121,14 @@ func TestNewPutsAFailingStubOfEveryAgentFirst(t *testing.T) {
 		t.Fatalf("no adapters: %v", err)
 	}
 	// Real agents, as far as the test can tell, that must not be found.
-	real := t.TempDir()
+	others := t.TempDir()
 	for _, adapter := range adapters {
 		agent := strings.TrimSuffix(filepath.Base(adapter), ".sh")
-		if err := os.WriteFile(filepath.Join(real, agent), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(others, agent), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("PATH", real+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", others+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	testrepo.New(t, "go")
 
