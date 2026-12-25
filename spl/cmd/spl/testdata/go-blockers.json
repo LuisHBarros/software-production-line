@@ -1,0 +1,25 @@
+{
+  "project": "bill",
+  "branch": "main",
+  "feature": ".production-line/features/tips",
+  "next": {
+    "stage": "2-test",
+    "task": "T01",
+    "reason": ".production-line/features/tips/TASKS.md:10: T01 is open",
+    "blockers": [
+      {
+        "kind": "protected",
+        "reason": ".production-line/PROJECT.md:9: main is the base branch"
+      },
+      {
+        "kind": "changed",
+        "reason": "uncommitted changes: bill.go, bill_test.go"
+      },
+      {
+        "kind": "sources",
+        "reason": ".production-line/PROJECT.md:13: changed since PROJECT.md was written: README.md, go.mod. Refresh it with project-discovery"
+      }
+    ]
+  },
+  "features": []
+}

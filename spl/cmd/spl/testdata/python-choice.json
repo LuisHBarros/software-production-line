@@ -1,0 +1,9 @@
+{
+  "project": "slugs",
+  "branch": "feature/x",
+  "feature": "",
+  "next": null,
+  "features": [
+    "docs/unique-slugs"
+  ]
+}
