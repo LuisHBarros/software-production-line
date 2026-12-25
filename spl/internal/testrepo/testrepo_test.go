@@ -160,6 +160,38 @@ func TestNewIgnoresTheEnvironmentOfASession(t *testing.T) {
 	}
 }
 
+// fakeGit puts a git that only fails into a new directory with this mode.
+func fakeGit(t *testing.T, mode os.FileMode) string {
+	t.Helper()
+	directory := t.TempDir()
+	script := []byte("#!/bin/sh\necho 'this is not git' >&2\nexit 1\n")
+	if err := os.WriteFile(filepath.Join(directory, "git"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Not with the mode of a new directory, which depends on the umask.
+	if err := os.Chmod(directory, mode); err != nil {
+		t.Fatal(err)
+	}
+	return directory
+}
+
+// Anyone who can write to a directory in PATH could put a program called git there.
+func TestNewSkipsAGitThatOthersCanReplace(t *testing.T) {
+	for _, mode := range []os.FileMode{0o775, 0o757} {
+		t.Run(mode.String(), func(t *testing.T) {
+			t.Setenv("PATH", fakeGit(t, mode)+string(os.PathListSeparator)+os.Getenv("PATH"))
+			testrepo.New(t, "go")
+		})
+	}
+}
+
+func TestNewSaysThatNoGitIsSafe(t *testing.T) {
+	t.Setenv("PATH", fakeGit(t, 0o777))
+	if message := failure(t, "go"); !strings.Contains(message, "no git in a directory of PATH") {
+		t.Errorf("the message %q does not say that PATH has no safe git", message)
+	}
+}
+
 // recorder takes the place of a test that is expected to fail.
 type recorder struct {
 	testing.TB
@@ -177,15 +209,21 @@ func (r *recorder) Fatalf(format string, args ...any) {
 	r.Fatal(fmt.Sprintf(format, args...))
 }
 
-func TestNewNamesAnUnknownStack(t *testing.T) {
+// failure is the message with which New ends the test.
+func failure(t *testing.T, stack string) string {
+	t.Helper()
 	r := &recorder{TB: t}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		testrepo.New(r, "cobol")
+		testrepo.New(r, stack)
 	}()
 	<-done
-	if !strings.Contains(r.message, "cobol") {
-		t.Errorf("the message %q does not name the stack", r.message)
+	return r.message
+}
+
+func TestNewNamesAnUnknownStack(t *testing.T) {
+	if message := failure(t, "cobol"); !strings.Contains(message, "cobol") {
+		t.Errorf("the message %q does not name the stack", message)
 	}
 }
