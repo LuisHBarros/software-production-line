@@ -1,6 +1,7 @@
 package diffs_test
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -274,46 +275,66 @@ func TestALineKeepsItsText(t *testing.T) {
 	write(t, root, "a.txt", strings.Join(before, "\n")+"\n")
 	from := at(commit(t, root, "feat: a file"))
 	for range 25 {
-		after := slices.Clone(before)
-		for range 1 + random.IntN(5) {
-			place := random.IntN(len(after))
-			if random.IntN(2) == 0 {
-				after = slices.Delete(after, place, min(place+1+random.IntN(4), len(after)))
-			} else {
-				after = slices.Insert(after, place, "new", "line 7")
-			}
-		}
+		after := changed(before, random)
 		write(t, root, "a.txt", strings.Join(after, "\n")+"\n")
 		place := diffs.Place{Path: "a.txt", Line: 1 + random.IntN(len(before))}
 		files, err := diffs.CompareAt(root, from, diffs.Point{Kind: diffs.Worktree}, diffs.Options{}, place)
-		if err != nil {
-			t.Fatal(err)
+		if err != nil || len(files) != 1 {
+			t.Fatalf("%d files differ, want 1: %v", len(files), err)
 		}
-		if len(files) != 1 {
-			t.Fatalf("%d files differ, want 1", len(files))
-		}
-		shown := false
-		last := 0
-		for _, hunk := range files[0].Hunks {
-			for _, line := range hunk.Lines {
-				shown = shown || line.Old == place.Line
-				if line.Old > 0 && line.Text != before[line.Old-1] || line.New > 0 && line.Text != after[line.New-1] {
-					t.Fatalf("%+v is not the line of both versions:\n%s", line, text(files))
-				}
-			}
-		}
-		if !shown {
-			t.Fatalf("line %d is not there:\n%s", place.Line, text(files))
-		}
-		for old := range before {
-			line := files[0].Line(old + 1)
-			if line == 0 {
-				continue
-			}
-			if line <= last || after[line-1] != before[old] {
-				t.Fatalf("line %d goes to %d:\n%s", old+1, line, text(files))
-			}
-			last = line
+		if problem := cmp.Or(wrongHunks(files[0], before, after, place.Line), wrongLines(files[0], before, after)); problem != "" {
+			t.Fatalf("%s:\n%s", problem, text(files))
 		}
 	}
+}
+
+// changed has a few lines more or less in random places.
+func changed(lines []string, random *rand.Rand) []string {
+	lines = slices.Clone(lines)
+	for range 1 + random.IntN(5) {
+		place := random.IntN(len(lines))
+		if random.IntN(2) == 0 {
+			lines = slices.Delete(lines, place, min(place+1+random.IntN(4), len(lines)))
+		} else {
+			lines = slices.Insert(lines, place, "new", "line 7")
+		}
+	}
+	return lines
+}
+
+// wrongHunks says which line of the hunks is not the one of both versions, or that one is missing.
+func wrongHunks(file diffs.File, before, after []string, wanted int) string {
+	shown := false
+	for _, hunk := range file.Hunks {
+		for _, line := range hunk.Lines {
+			shown = shown || line.Old == wanted
+			if !hasText(before, line.Old, line.Text) || !hasText(after, line.New, line.Text) {
+				return fmt.Sprintf("%+v is not the line of both versions", line)
+			}
+		}
+	}
+	if !shown {
+		return fmt.Sprintf("line %d is not there", wanted)
+	}
+	return ""
+}
+
+// hasText says if a line has this text. A version that does not have the line has the number 0 for it.
+func hasText(lines []string, number int, text string) bool {
+	return number == 0 || lines[number-1] == text
+}
+
+func wrongLines(file diffs.File, before, after []string) string {
+	last := 0
+	for i, text := range before {
+		line := file.Line(i + 1)
+		if line == 0 {
+			continue
+		}
+		if line <= last || !hasText(after, line, text) {
+			return fmt.Sprintf("line %d goes to line %d", i+1, line)
+		}
+		last = line
+	}
+	return ""
 }
