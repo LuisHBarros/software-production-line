@@ -367,7 +367,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   and the path of the script, before a verdict. The same for `Check`, with a change in the build, and
   for a link to a link.
 
-- [ ] FIX-005 — Report a Bash test without its command as an error
+- [x] FIX-005 — Report a Bash test without its command as an error
 
   Finding: R-007
   Severity: P1

@@ -13,7 +13,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 timeout=$(command -v timeout)
 
 run_tests() {
-  local name=${0##*/} tests t work failed=0
+  local name=${0##*/} tests t work result failed=0
   mapfile -t tests < <(declare -F | sed -n 's/^declare -f \(test_.*\)/\1/p')
   ((${#tests[@]})) || { echo "$name: there are no tests"; return 1; }
   work=$(mktemp -d)
@@ -41,11 +41,15 @@ run_tests() {
   done
   wait
   for t in "${tests[@]}"; do
-    if [[ $(<"$work/$t.code") == 0 ]]; then
-      printf 'passed\t%s %s\n' "$name" "$t" >>"$work/results"
-      continue
-    fi
-    printf 'failed\t%s %s\n' "$name" "$t" >>"$work/results"
+    case $(<"$work/$t.code") in
+      0)
+        printf 'passed\t%s %s\n' "$name" "$t" >>"$work/results"
+        continue ;;
+      # The test could not run a command: it was not executable, or not found.
+      126 | 127) result=error ;;
+      *) result=failed ;;
+    esac
+    printf '%s\t%s %s\n' "$result" "$name" "$t" >>"$work/results"
     failed=$((failed + 1))
     echo "--- FAIL $name $t"
     sed 's/^/    /' "$work/$t.log"

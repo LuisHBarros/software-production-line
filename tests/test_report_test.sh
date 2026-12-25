@@ -256,4 +256,41 @@ REPORT
   )" ]] || fail "the result of each test, not: $out"
 }
 
+# The shell ends with 127 if it does not find a command, and with 126 if it cannot execute it.
+test_a_test_without_its_command_is_an_error() {
+  reported tests/report.sh
+  mkdir tests
+  cp "$root/tests/helpers.sh" "$root/tests/run.sh" "$root/tests/report.sh" tests/
+  chmod +x tests/report.sh
+  cat >tests/some_test.sh <<'SH'
+. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+test_is_false() { false; }
+test_has_no_command() { no-such-command; }
+test_cannot_execute() { touch tool; ./tool; }
+test_passes() { true; }
+run_tests
+SH
+  report
+  expect_code 0
+  [[ $(sort <<<"$out") == "$(sort <<'REPORT'
+complete
+error	some_test.sh test_cannot_execute
+error	some_test.sh test_has_no_command
+failed	some_test.sh test_is_false
+passed	some_test.sh test_passes
+REPORT
+  )" ]] || fail "both as errors and the assertion as failed, not: $out"
+  # All three still count as failed.
+  [[ $err == *"some_test.sh: 1 of 4 passed"* ]] || fail "three failed tests in the output"
+  printf '%s\n' "$out" >"$T/after"
+  sed 's/^[a-z]*\t/passed\t/' "$T/after" >"$T/before"
+  run bash "$root/scripts/red.sh" "$T/before" "$T/after"
+  expect_code 1
+  expect_out "some_test.sh test_cannot_execute"
+  expect_out "some_test.sh test_has_no_command"
+  expect_no_out "some_test.sh test_is_false"
+  run bash tests/some_test.sh
+  expect_code 1
+}
+
 run_tests
