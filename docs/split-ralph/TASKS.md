@@ -40,7 +40,7 @@ it needs exist, so that it is `failed` and not `error` before the build.
   - Each file has a purpose, and each variable at its top level has a comment.
   - `limited` and `took_too_long`, with only `process.sh` loaded.
 
-- [ ] T02 — Move Git, the tasks and the text of a session
+- [x] T02 — Move Git, the tasks and the text of a session
 
   Requirements: AC-02, AC-09
   Depends on: T01

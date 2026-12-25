@@ -9,8 +9,8 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 # The files in loop/ name each other without a directory.
-# shellcheck source-path=SCRIPTDIR/loop source=loop/process.sh
-. "$(dirname "${BASH_SOURCE[0]}")/loop/process.sh"
+# shellcheck source-path=SCRIPTDIR/loop source=loop/prompt.sh
+. "$(dirname "${BASH_SOURCE[0]}")/loop/prompt.sh"
 
 commits=()  # of the current task, the oldest first
 report=     # the last test report
@@ -513,8 +513,6 @@ needs_red() { # <task>
   [[ $1 == T* ]] || { ((${#tests[@]})) && ! needs_no_test "$1" <"$tasks"; }
 }
 
-needs_no_test() { [[ $(task_field "$1" "Regression test") == "none — "* ]]; } # <task>, reads TASKS.md
-
 # As they were before the first commit of a task, so that a later edit of PROJECT.md does not
 # change which commits are judged, or how.
 read_earlier_test_paths() { # <first commit of the task>
@@ -542,69 +540,6 @@ read_earlier_test_paths() { # <first commit of the task>
 read_test_paths() { # <value of the setting Test paths>
   mapfile -t tests < <(items "$1")
   [[ ${tests[*]} != none ]] || tests=()
-}
-
-# By default Git replaces and removes ignored files to switch, and nothing has their content.
-switch_keeping_files() { git switch -q --no-overwrite-ignore "$@"; }
-
-go_to() { # <commit>
-  [[ $(git rev-parse HEAD) != "$1" ]] || return 0
-  # Where the branch was, for the case that the loop cannot go back.
-  [[ -n $detached ]] || left=$(git rev-parse HEAD)
-  detached=1
-  switch_keeping_files --detach "$1" || fail "git switch failed"
-}
-
-back_to_branch() {
-  [[ -n $detached ]] || return 0
-  switch_keeping_files "$branch" || return 1
-  detached=
-}
-
-# True if a stash could remove a file that Git does not track: one in a directory that stands
-# where a tracked file was, or one that stands where a tracked directory was. A submodule, with
-# the mode 160000, is a directory.
-stash_removes_files() {
-  local entry path
-  while IFS= read -r -d '' entry; do
-    path=${entry#*$'\t'}
-    if [[ $entry == 160000* ]]; then
-      [[ ! -L $path && (-d $path || ! -e $path) ]] || return 0
-    elif [[ -d $path && ! -L $path ]]; then
-      return 0
-    fi
-    while [[ $path == */* ]]; do
-      path=${path%/*}
-      [[ ! -L $path && (-d $path || ! -e $path) ]] || return 0
-    done
-  done < <(git ls-files -s -z; git ls-tree -r -z HEAD)
-  return 1
-}
-
-# True if a file is at a path that the index does not have any more. Git does not track it, but a
-# stash would take it and put the old file back.
-stash_takes_new_files() {
-  local path
-  while IFS= read -r -d '' path; do
-    [[ ! -e $path && ! -L $path ]] || return 0
-  done < <(git diff-index --cached --no-renames --diff-filter=D --name-only -z HEAD)
-  return 1
-}
-
-# The loop leaves the branch only without changes, so changes to tracked files on an older commit
-# come from the check or the test report. A stash can take or remove a file that Git does not track
-# to put a tracked file back: then there is no stash, and the status is 2.
-stash_changes() {
-  local changed id
-  [[ -n $detached ]] || return 0
-  changed=$(git status --porcelain --untracked-files=no) || return 1
-  [[ -n $changed ]] || return 0
-  ! stash_removes_files && ! stash_takes_new_files || return 2
-  id=$(git rev-parse --short HEAD)
-  git stash push -q -m "production line: changes on $id" || return 1
-  id=$(git rev-parse --short refs/stash) || return 1
-  warn "the check or the test report changed tracked files. They are in the stash $id:" \
-    "git stash apply $id"
 }
 
 # --- What an earlier run left
@@ -803,20 +738,6 @@ reverted_by() { # <commit>
   local id
   git show -s --format=%B "$1" | sed -nE 's/.*This reverts commit ([0-9a-f]{7,64}).*/\1/p' |
     while read -r id; do git rev-parse -q --verify "$id^{commit}" || true; done
-}
-
-# Does this commit tick the box of the task?
-ticks() { # <commit> <task>
-  [[ $(box "$2" < <(git show "$1:$tasks" 2>/dev/null)) == x &&
-    $(box "$2" < <(git show "$1^:$tasks" 2>/dev/null)) != x ]]
-}
-
-# "T01 test", or nothing if the commit has no trailer of this feature.
-trailer_of() { # <commit>
-  local value
-  value=$(git show -s --format='%(trailers:key=Production-Line,valueonly)' "$1" | sed -n 1p)
-  [[ $value =~ ^(.+)/((T|FIX-)[0-9]+\ (test|build|fix))$ ]] || return 0
-  [[ ${BASH_REMATCH[1]} != "${feature##*/}" ]] || echo "${BASH_REMATCH[2]}"
 }
 
 # One file for each feature and branch, in the Git directory of the worktree.
@@ -1027,7 +948,7 @@ require_ready() { # <task>
   done
 }
 
-# --- Arguments, tasks and the text of a session
+# --- Arguments
 
 read_arguments() {
   local arguments=() top path
@@ -1062,117 +983,6 @@ usage() { # <problem>
   echo "ralph: $1" >&2
   sed -n '2s/^# /usage: /p' "${BASH_SOURCE[0]}" >&2
   exit 1
-}
-
-next_task() { sed -nE 's/^- \[ \] ((T|FIX-)[0-9]+) .*/\1/p' "$tasks" | sed -n 1p; }
-
-box() { sed -nE "s/^- \[([ x])\] $1 .*/\1/p"; } # <task>, reads TASKS.md on stdin
-
-is_ticked() { [[ $(box "$1" <"$tasks") == x ]]; } # <task>
-
-allowed_commands() {
-  items "$(setting "Allowed commands")"
-  echo "$here/check.sh"
-  echo "$here/test-report.sh"
-}
-
-# The rules, the prompt and its skills as one text: a session may not be able to open the
-# files of the framework.
-session_text() { # <task> <stage>
-  local top text skill
-  top=$(cd "$here/.." && pwd)
-  text=$(with_links "$top/production-line.md")
-  text+=$'\n\n---\n\n'$(with_links "$top/prompts/$2.md")
-  while read -r skill; do
-    text+=$'\n\n---\n\n'$(with_links "$top/skills/$skill/SKILL.md")
-  done < <(grep -oE '\]\([^)]*/SKILL\.md\)' "$top/prompts/$2.md" |
-    sed -E 's|.*/([^/]+)/SKILL\.md\)|\1|' | awk '!seen[$0]++')
-  text=${text//'[TASK_ID]'/"$1"}
-  printf '%s\n' "${text//'[FEATURE_DIR]'/"$feature"}"
-}
-
-# The text of a file of the framework, without a header. Its links to skills point below, and
-# its other links to files are absolute.
-with_links() { # <file>
-  local link='\[([^]]*)\]\(([^):#]+)\)' rest text='' path
-  rest=$(awk 'NR == 1 && /^---$/ { header = 1; next }
-    header { if (/^---$/) header = 0; next }
-    { print }' "$1" | sed '/./,$!d')
-  while [[ $rest =~ $link ]]; do
-    path=${1%/*}/${BASH_REMATCH[2]}
-    text+=${rest%%"${BASH_REMATCH[0]}"*}
-    rest=${rest#*"${BASH_REMATCH[0]}"}
-    if [[ $path == */SKILL.md ]]; then
-      text+="${BASH_REMATCH[1]} (below)"
-    else
-      path=$(cd "${path%/*}" && pwd)/${path##*/}
-      text+="[${BASH_REMATCH[1]}]($path)"
-    fi
-  done
-  printf '%s\n' "$text$rest"
-}
-
-# --- Git. The functions list… put paths in the array files, whatever their names are.
-
-list() { # <Git command that prints paths with -z>
-  # The mark says that Git succeeded. Bash sometimes does not find the process to wait for it.
-  mapfile -d '' -t files < <(git "$@" && printf 'complete\0')
-  ((${#files[@]})) && [[ ${files[-1]} == complete ]] || fail "git $1 failed"
-  unset 'files[-1]'
-}
-
-# Tracked files that are not as in the last commit.
-list_changes() {
-  list status --porcelain -z --no-renames --untracked-files=no
-  files=("${files[@]#???}")
-}
-
-# Files that git status leaves out: tracked, but marked as unchanged or not checked out.
-list_hidden() {
-  local path hidden=()
-  list ls-files -v -z
-  for path in "${files[@]}"; do [[ $path != [[:lower:]S]\ * ]] || hidden+=("${path#??}"); done
-  files=("${hidden[@]}")
-}
-
-# The files that a commit changes in these places.
-list_committed() { # <commit> [<pathspec>…]
-  files=()
-  (($# == 1)) || list diff-tree -r --name-only --no-renames -z "$1^" "$1" -- "${@:2}"
-}
-
-except() { # <path>…: removes them from files
-  local path rest=()
-  local -A remove=()
-  for path in "$@"; do remove[$path]=1; done
-  for path in "${files[@]}"; do [[ -n ${remove[$path]-} ]] || rest+=("$path"); done
-  files=("${rest[@]}")
-}
-
-# A hash of everything that changes how Git behaves here. The settings can have passwords.
-git_settings() { print_git_settings | git hash-object --stdin; }
-
-# Its configuration, excludes and hooks. Hooks that the project commits are gates instead.
-print_git_settings() {
-  local excludes file files committed
-  git config --list -z | tr '\0' '\n'
-  excludes=$(git rev-parse --git-path info/exclude)
-  [[ ! -f $excludes ]] || cat "$excludes"
-  [[ -d $hooks ]] || return 0
-  mapfile -d '' -t files < <(find -L "$hooks" -type f -print0 | sort -z)
-  if [[ $hooks != /* ]]; then
-    mapfile -d '' -t committed < <(git ls-files -z -- ":(literal)$hooks")
-    except "${committed[@]}"
-  fi
-  ((${#files[@]})) || return 0
-  for file in "${files[@]}"; do [[ -x $file ]] && echo "$file runs" || echo "$file"; done
-  git hash-object --no-filters -- "${files[@]}"
-}
-
-joined() { # <path>…
-  local text
-  text=$(printf '%s, ' "$@")
-  echo "${text%, }"
 }
 
 # Bash has read this file and those in loop/ before main starts, so a session can change them.
