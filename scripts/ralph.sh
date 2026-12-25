@@ -33,6 +33,7 @@ judged=     # the task of an earlier session, if its red was judged in this run
 scratch=    # a directory for reports, while they are needed as files
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
+project_override=${PRODUCTION_LINE_DIR:-}
 
 main() {
   local id
@@ -110,7 +111,7 @@ run_session() { # <task> <stage>
   text=$(session_text "$1" "$2")
   count=${GIT_CONFIG_COUNT:-0}
 
-  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2")
+  session=("feature=$feature" "branch=$branch" "task=$1" "stage=$2" "project=$project")
   session+=("before=$(git rev-parse HEAD)" "settings=$(git_settings)")
   session+=("${commits[@]/#/earlier=}")
   list ls-files -z --others --exclude-standard
@@ -273,10 +274,12 @@ require_passing_tests() {
 # one.
 judge_red() { # <task>
   local tests=()
+  local earlier_project PRODUCTION_LINE_DIR=$PRODUCTION_LINE_DIR
   local before after first second alone='' reasons evidence verdict="red is valid"
   local passed="the checks pass without the implementation"
   [[ $1 == T* ]] || passed="the checks pass on the test commit"
   read_earlier_test_paths "${commits[0]}"
+  PRODUCTION_LINE_DIR=${earlier_project%/*}
   leave_out_commits_on_top "$1"
   require_a_test
   before=$(git rev-parse "${commits[0]}^")
@@ -480,7 +483,7 @@ require_a_test() {
 # of TASKS.md or PROJECT.md does not change that: whether the fix needs a red, and which paths are
 # tests, is read as it was before its first commit.
 check_fix() { # <task>
-  local old_tasks
+  local old_tasks earlier_project
   local tests=() # also for a failure, because the end of the loop reads it
   read_earlier_test_paths "${commits[0]}"
   ((${#tests[@]})) || return 0
@@ -525,10 +528,23 @@ needs_no_test() { [[ $(task_field "$1" "Regression test") == "none — "* ]]; } 
 # As they were before the first commit of a task, so that a later edit of PROJECT.md does not
 # change which commits are judged, or how.
 read_earlier_test_paths() { # <first commit of the task>
-  local old paths
-  old=$(git show "$1^:$project") &&
-    paths=$(setting_in /dev/stdin "Test paths" <<<"$old") && [[ -n $paths ]] ||
+  local old paths file
+  # Keep refusing a replay if the current project file is missing in the old tree.
+  git cat-file -e "$1^:$project" ||
     fail "red is not valid: cannot read $project as it was before the task"
+  earlier_project=$(recorded project)
+  if [[ -z $earlier_project ]]; then
+    # Trailer-only recovery and state files from before the location was recorded.
+    earlier_project=$project
+    if [[ -z $project_override ]]; then
+      for file in "${project_files[@]}"; do
+        if git cat-file -e "$1^:$file" 2>/dev/null; then earlier_project=$file; break; fi
+      done
+    fi
+  fi
+  old=$(git show "$1^:$earlier_project") &&
+    paths=$(setting_in /dev/stdin "Test paths" <<<"$old") && [[ -n $paths ]] ||
+    fail "red is not valid: cannot read $earlier_project as it was before the task"
   read_test_paths "$paths"
 }
 
@@ -647,7 +663,8 @@ check_last_session() {
 # of a fix is ticked, and a commit of stage 2 without its trailer looks like one of a person. All
 # commits are judged, so that the verdict is the same as before.
 judge_red_below() { # <task> <stage>
-  local on_top commit other trailer left='' stray=''
+  local on_top commit other trailer left='' earlier_project
+  local -A stray=()
   local tests=()
   local -A reverted=()
   on_top=$(git rev-list "$(ended)..HEAD")
@@ -657,23 +674,27 @@ judge_red_below() { # <task> <stage>
   done
 
   mapfile -t commits < <(recorded earlier; git rev-list --reverse "$(recorded before)..$(ended)")
-  ((${#commits[@]})) || return 0
-  read_earlier_test_paths "${commits[0]}"
-  # Before a commit of a person can count as one without a trailer of the session.
-  leave_out_commits_on_top "$1"
+  # A fully reverted attempt needs no historical settings. After a kill, an
+  # untagged personal commit alone cannot keep the attempt alive.
   for commit in "${commits[@]}"; do
     [[ -z ${reverted[$commit]-} ]] || continue
     git merge-base --is-ancestor "$commit" HEAD || continue
     trailer=$(trailer_of "$commit")
     [[ ${trailer% *} != "$1" && -n $(recorded unsure) ]] || left=1
-    [[ $trailer == "$1 test" ]] || stray=1
+    [[ $trailer == "$1 test" ]] || stray[$commit]=1
   done
   [[ -n $left ]] || return 0
 
   if [[ $1 == FIX-* ]]; then
     [[ $(box "$1" < <(git show "$(ended):$tasks")) != x ]] || check_fix "$1"
-  elif [[ $2 == 2-test && -n $stray ]]; then
-    judge_red "$1"
+  elif [[ $2 == 2-test ]]; then
+    read_earlier_test_paths "${commits[0]}"
+    leave_out_commits_on_top "$1"
+    for commit in "${commits[@]}"; do
+      [[ -n ${stray[$commit]-} ]] || continue
+      judge_red "$1"
+      break
+    done
   fi
 }
 

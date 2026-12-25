@@ -1050,6 +1050,57 @@ test_a_rejected_fix_stays_if_the_task_needs_no_test_later() {
     'sed -i "s/Regression test: .*/Regression test: none — covered elsewhere/" "$feature/TASKS.md"'
 }
 
+# The old tree may have a perfectly readable but inactive PROJECT.md at the new location.
+moved_settings() { # <killed / ordinary / fix> <keep / revert>
+  local first paths=none start
+  case $1 in
+    killed) red_project; on test "$extra_without_a_trailer; kill_loop"; paths=tests/T01 ;;
+    ordinary) red_project; on test 'echo broken >"src/old one"; commit test' ;;
+    fix) fix_project FIX-001 T02; on fix "$extra_fix" ;;
+  esac
+  mkdir docs
+  if [[ $2 == keep ]]; then
+    sed "s|^- Test paths: .*|- Test paths: $paths|" "$home/PROJECT.md" >docs/PROJECT.md
+    save
+  fi
+  start=$(git rev-parse HEAD)
+  ralph "$feature"
+  if [[ $1 == killed ]]; then
+    expect_code 137
+    ralph "$feature"
+  fi
+  case $1 in
+    killed) expect_rejected "$(git rev-parse --short HEAD)" tests/extra ;;
+    ordinary) expect_failed "T01 2-test" "no commit changes a test" ;;
+    fix) expect_fix_rejected tests/extra ;;
+  esac
+  first=$(last_line)
+  if [[ $2 == revert ]]; then
+    git revert --no-edit "$start..HEAD"
+    on test 'write_test; commit test'
+    on fix 'write_test; commit test; implement; tick; commit fix'
+  fi
+  git mv -f "$home/PROJECT.md" docs/PROJECT.md
+  git commit -qm "move the active settings"
+  ralph "$feature"
+  if [[ $2 == revert ]]; then
+    expect_done
+    if [[ $1 == fix ]]; then expect_sessions "FIX-001 fix,FIX-001 fix,T02 test,T02 build"
+    else expect_sessions "T01 test,T01 test,T01 build"; fi
+  else
+    expect_code 1
+    expect_same_last_line "$first"
+    if [[ $1 == fix ]]; then expect_sessions "FIX-001 fix"; else expect_sessions "T01 test"; fi
+  fi
+}
+
+test_moving_settings_preserves_a_killed_test_rejection() { moved_settings killed keep; }
+test_moving_settings_preserves_a_missing_test_rejection() { moved_settings ordinary keep; }
+test_moving_settings_preserves_a_fix_rejection() { moved_settings fix keep; }
+test_moving_settings_after_reverting_a_killed_test() { moved_settings killed revert; }
+test_moving_settings_after_reverting_a_test() { moved_settings ordinary revert; }
+test_moving_settings_after_reverting_a_fix() { moved_settings fix revert; }
+
 test_a_rejected_fix_stays_if_the_earlier_settings_cannot_be_read() {
   fix_project FIX-001 T02
   on fix "$extra_fix"
