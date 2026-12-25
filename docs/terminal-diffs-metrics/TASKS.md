@@ -25,7 +25,7 @@ and the quality gates pass.
   Verification:
   - Go tests for both, with Go only.
 
-- [ ] T02 — Find PROJECT.md and read its settings as lib.sh does
+- [x] T02 — Find PROJECT.md and read its settings as lib.sh does
 
   Requirements: AC-01
   Depends on: T01
