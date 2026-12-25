@@ -108,6 +108,19 @@ func (f *facts) sources(add adder) {
 	}
 }
 
+// decision is the one of the finding that a fix is for. It is missing if the review has no such
+// finding.
+func (f *facts) decision(wanted reference) artifacts.Value {
+	if f.Review != nil {
+		for _, finding := range f.Review.Findings {
+			if finding.ID == wanted.id {
+				return finding.Decision
+			}
+		}
+	}
+	return artifacts.Value{Source: wanted.Source}
+}
+
 // ready is require_ready.
 func (f *facts) ready(id string, add adder) {
 	task := f.Tasks[slices.IndexFunc(f.Tasks, func(task artifacts.Task) bool { return task.ID == id })]
@@ -120,15 +133,7 @@ func (f *facts) ready(id string, add adder) {
 		return
 	}
 	for _, wanted := range references(task, "Finding", findingID) {
-		decision := artifacts.Value{Source: wanted.Source}
-		if f.Review != nil {
-			for _, finding := range f.Review.Findings {
-				if finding.ID == wanted.id {
-					decision = finding.Decision
-				}
-			}
-		}
-		if decision.Text != approved {
+		if decision := f.decision(wanted); decision.Text != approved {
 			add(Finding, at(decision.Source, "%s is for %s, which is %s", id, wanted.id, orMissing(decision.Text)))
 		}
 	}

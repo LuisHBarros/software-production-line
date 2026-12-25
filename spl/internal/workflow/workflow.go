@@ -83,12 +83,15 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 	if err != nil {
 		return NextAction{}, err
 	}
-	f := &facts{ctx: ctx, repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
+	f := &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
 	if status := f.setting("Status"); status.Text != approved {
 		return NextAction{Stage: Decide, Reason: notApproved(status)}, ctx.Err()
 	}
+	f.keep(ctx.Err())
 	f.read(feature)
+	f.keep(ctx.Err())
 	next := f.next()
+	f.keep(ctx.Err())
 	next.Blockers = f.blockers(next)
 	if f.err != nil {
 		return NextAction{}, f.err
@@ -105,7 +108,6 @@ const (
 
 // facts is what the rules decide from. It keeps the first error, and asks nothing more after it.
 type facts struct {
-	ctx        context.Context
 	err        error
 	repository gitx.Repository
 
@@ -119,11 +121,7 @@ type facts struct {
 	*artifacts.Feature
 }
 
-// ok is false after an error, also if the caller of Next does not wait any more.
-func (f *facts) ok() bool {
-	f.keep(f.ctx.Err())
-	return f.err == nil
-}
+func (f *facts) ok() bool { return f.err == nil }
 
 func (f *facts) keep(err error) {
 	if f.err == nil {
