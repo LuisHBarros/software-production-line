@@ -346,6 +346,50 @@ learning, the function and the file.
   that is still there has lost its effect. During a loop that moves such a function the gate would
   fail, so a person has to correct the line before the loop can go on.
 
+## L-008 — Start programs of spl by a path that others cannot replace
+
+- Category: Security
+- Status: PROPOSED
+- Occurrences: 1
+- Severity: Medium
+- Prevention: test
+- Mechanism: a new test in `spl/internal/gitx/`, `TestNoProgramIsLookedUpInPATH`
+- First observed: 2026-12-25
+- Last observed: 2026-12-25
+- Enforcement commit: none
+
+### Evidence
+
+- spl-testrepo/R-001
+
+### Root cause
+
+`exec.Command("git", …)` is the usual way to run Git in Go, and the scripts of the framework also find
+it through `PATH`. Neither the plan nor the task said that a program must come from a safe directory.
+
+No check of this repository looks at it: `go vet` has no rule for it, and the tests ran with a safe
+`PATH`. Only SonarCloud saw it, after the push, and `PROJECT.md` does not list SonarCloud as a gate.
+
+### Action
+
+The test reads every Go file of `spl/` that is not a test. It fails if one calls `exec.Command` or
+`exec.CommandContext` with the bare name of a program, or `exec.LookPath`, and names the file and the
+line. `spl/internal/gitx` is how Git is started. `.production-line/check.sh` already runs the Go
+tests, so no gate path, dependency or Source changes.
+
+### Verification
+
+- Not implemented. A trial of the test, outside the repository, reported `testrepo.go:107` in `8dad237`,
+  and nothing after the correction in `bc1e1d1`.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: The test sees a name that is written in the call, not one in a variable or a
+  constant, or behind another import name. It covers `spl/` only, not the scripts, and no other rule of
+  SonarCloud.
+
 ## Without a learning
 
 - red-verification-contract/R-001: Amendment A and FIX-017 already test an unrelated source failure against a changed test that fails in isolation. Stage 7 case 4 needs a separate decision on whether rule 4 rejects an error on another ID in the tests-only report.

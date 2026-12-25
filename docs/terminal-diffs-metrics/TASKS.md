@@ -9,7 +9,7 @@ and the quality gates pass.
 
 ## Implementation
 
-- [ ] T01 — Start the spl module with a version command and a test repository helper
+- [x] T01 — Start the spl module with a version command and a test repository helper
 
   Requirements: AC-08
   Depends on: none
