@@ -109,6 +109,9 @@ func (f *facts) stopped(next NextAction, loop bool, add adder) {
 		add(Stopped, file+": the session of "+task+" "+stage+" began on the branch "+recorded["branch"]+
 			". Go back to it")
 	case f.rejected(task, recorded, add):
+	case f.untagged(task, recorded):
+		add(Stopped, file+": the loop does not accept the tests of "+task+", because a commit of its session does "+
+			`not have the trailer "`+task+` test". A commit on top does not change that: revert the commits of the task`)
 	case f.waits(recorded):
 		add(Stopped, file+": the loop stopped at "+task+" "+stage+" and did not accept it. "+
 			"Look at what the session did, then start the loop again or commit on top")
@@ -142,7 +145,7 @@ func (f *facts) waits(recorded map[string]string) bool {
 // loop will judge the same commits again. That is so whatever was committed on top.
 func (f *facts) rejected(task string, recorded map[string]string, add adder) bool {
 	file, tests := f.verdict(task)
-	if tests == "" || !f.inAttempt(task, tests) && !f.survives(task, recorded) {
+	if tests == "" || !f.inAttempt(task, tests) && !f.survives(task, tests, recorded) {
 		return false
 	}
 	add(Stopped, f.shown(file)+": the loop rejected the tests of "+task+". A commit on top does not change that: "+
@@ -179,29 +182,74 @@ func (f *facts) inAttempt(task, tests string) bool {
 		func(commit gitx.Entry) bool { return commit.SHA == tests })
 }
 
-// survives says if the loop judges a session again that has commits of a person on top:
-// judge_red_below. Of a T task it only judges one with a commit that has not the trailer of the
-// tests, because all others are in the attempt.
-func (f *facts) survives(task string, recorded map[string]string) bool {
-	ended := recorded["ended"]
-	if ended == "" || !f.ok() {
+// survives says if the loop comes to the same verdict on a session again, also with commits of a
+// person on top: judge_red_below. The file with the verdict can also be about an older attempt.
+func (f *facts) survives(task, tests string, recorded map[string]string) bool {
+	judged, left := f.judged(task, recorded)
+	last := slices.IndexFunc(judged, func(commit gitx.Entry) bool { return commit.SHA == tests })
+	if last < 0 || len(left) == 0 || !f.ok() {
 		return false
 	}
-	contains, err := f.repository.Contains(ended)
+	if strings.HasPrefix(task, "FIX-") { // without the box the loop does not judge it
+		return hasTask(f.tasksIn(recorded["ended"]), task, isDone)
+	}
+	return slices.ContainsFunc(judged[:last+1], func(commit gitx.Entry) bool {
+		return slices.Contains(left, commit) && f.stray(commit, recorded)
+	})
+}
+
+// untagged says if a session of stage 2 has a commit that the loop never accepts, whatever its tests
+// do. After a kill it can be one of a person.
+func (f *facts) untagged(task string, recorded map[string]string) bool {
+	if _, unsure := recorded["unsure"]; unsure {
+		return false
+	}
+	_, left := f.judged(task, recorded)
+	return slices.ContainsFunc(left, func(commit gitx.Entry) bool { return f.stray(commit, recorded) })
+}
+
+// stray says if a commit of a session of stage 2 has not the trailer of the tests.
+func (f *facts) stray(commit gitx.Entry, recorded map[string]string) bool {
+	tagged := f.own(commit.Commit) && commit.Task == recorded["task"] && commit.Step == "test"
+	return recorded["stage"] == Test && !tagged
+}
+
+// judged has the commits of a session that ended, after those of the task from earlier sessions, the
+// oldest first. The ones in left were not reverted. If there are none, the loop forgets the session.
+func (f *facts) judged(task string, recorded map[string]string) (all, left []gitx.Entry) {
+	contains, err := f.repository.Contains(recorded["ended"])
 	f.keep(err)
 	if !contains || !f.ok() {
-		return false // a person took commits away or changed them
+		return nil, nil // a person took commits away or changed them
+	}
+	earlier, err := gitx.RecordedAll(f.git.Session, "earlier")
+	f.keep(err)
+	for _, sha := range earlier { // the loop takes only commits with a trailer of the task
+		commit := gitx.Commit{SHA: sha, Feature: filepath.Base(f.feature), Task: task}
+		all = append(all, gitx.Entry{Commit: commit})
 	}
 	since, err := f.repository.Since(recorded["before"])
 	f.keep(err)
-	onTop, err := f.repository.Since(ended)
+	onTop, err := f.repository.Since(recorded["ended"])
 	f.keep(err)
+	for _, commit := range slices.Backward(since) {
+		if !slices.Contains(onTop, commit) {
+			all = append(all, commit)
+		}
+	}
 	reverted := f.reverted(onTop)
-	return slices.ContainsFunc(since, func(commit gitx.Entry) bool {
-		tagged := f.own(commit.Commit) && commit.Task == task && commit.Step == "test"
-		return !slices.Contains(onTop, commit) && !reverted(commit.SHA) &&
-			(strings.HasPrefix(task, "FIX-") || !tagged)
-	})
+	_, unsure := recorded["unsure"] // after a kill, a commit without a trailer can be one of a person
+	own := false
+	for _, commit := range all {
+		if !reverted(commit.SHA) {
+			left = append(left, commit)
+			own = own || !unsure || f.own(commit.Commit) && commit.Task == task
+		}
+	}
+	if !own {
+		left = nil
+	}
+	return all, left
 }
 
 // loopFile is a file of the loop in the Git directory.
