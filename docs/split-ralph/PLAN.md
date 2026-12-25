@@ -75,9 +75,22 @@ change needs an understanding of the whole file.
 | `loop/end.sh` | Every end of the loop: `end`, `fail`, `warn`, `keep_failure`. Loads `lib.sh` |
 
 **The rule for variables.** A shared variable is declared in the lowest file that reads it. A file may
-use only the variables that it or a file below declares. Shellcheck enforces this in both directions,
-so no warning has to be suppressed. Functions have no such rule: `fail` calls up the chain, which
+use only the variables that it or a file below declares, so no shellcheck warning has to be suppressed.
+Functions have no such rule: `fail` calls up the chain, which
 works because everything is loaded before `main` starts.
+
+**What checks the rule.** Shellcheck notices a variable that is used too low.
+`.production-line/check-loop-variables.sh` notices one that is declared too high, but only in the usual
+forms, because it reads the sources as text:
+
+- Declarations at the top level: `v=` and `declare`, also several on one line.
+- Reads: `$v`, `${v…}`, `-v v`, and bare names in `(( ))`, in subscripts, in the offset and length of a
+  slice, in `let` as a command of its own, and beside `-eq`, `-lt` and the like on the line of the `[[`,
+  `&&` or `||` before them.
+- Locals: `local` and `declare` in a function.
+
+Other forms are outside the rule's check: it may miss them or report them wrongly. The review of a change
+to the loop has to look at those.
 
 **What changes besides the place,** each time so that a variable is read where the rule wants it:
 
