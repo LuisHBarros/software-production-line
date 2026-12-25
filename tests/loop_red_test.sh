@@ -1161,4 +1161,71 @@ test_keeps_a_file_that_is_taken_out_of_the_index() {
   keeps_an_untracked_replacement 'git rm -q --cached'
 }
 
+# --- An earlier test counts only if the changes of the tests make it fail
+
+breaks_old='echo broken >"src/old one"'
+
+# Stage 3 does not start, whatever happens to other test paths.
+rejects_a_broken_earlier_test() { # <what the session does to the tests>
+  red_project
+  on test "$breaks_old; $1; commit test"
+  ralph "$feature"
+  expect_rejected "do not make it fail: tests/old one"
+}
+
+test_rejects_an_earlier_test_that_the_code_breaks() {
+  rejects_a_broken_earlier_test useless_test
+  expect_evidence T01 "Report with only the changes of the tests:" $'passed\ttests/old one'
+}
+test_rejects_a_broken_test_if_a_test_path_is_deleted() {
+  rejects_a_broken_earlier_test 'git rm -q tests/.keep'
+}
+test_rejects_a_broken_test_if_a_test_path_is_renamed() {
+  rejects_a_broken_earlier_test 'git mv tests/.keep tests/.other'
+}
+
+test_accepts_an_earlier_test_that_is_changed() {
+  red_project
+  on test 'echo new >"tests/old one"; commit test'
+  on build 'cp "tests/old one" "src/old one"; tick; commit build'
+  ralph "$feature"
+  expect_accepted
+  expect_evidence T01 "Report with only the changes of the tests:" $'failed\ttests/old one'
+}
+
+# A test that fails because a file of the tests is gone.
+test_accepts_an_earlier_test_that_fails_after_a_deletion() {
+  red_project
+  echo data >tests/.data
+  save
+  on report 'r=passed; [[ -e tests/.data ]] || r=failed
+    printf "%s\tneeds data\ncomplete\n" "$r" >"$PL_TEST_REPORT"; exit'
+  on check '[[ -e tests/.data || -e src/done ]] || { echo "no data"; exit 1; }'
+  on test 'git rm -q tests/.data; commit test'
+  on build 'echo >src/done; tick; commit build'
+  ralph "$feature"
+  expect_accepted
+}
+
+test_accepts_a_fix_that_changes_an_earlier_test() {
+  fix_project
+  on fix 'echo new >"tests/old one"; commit test; cp "tests/old one" "src/old one"; tick
+    commit fix'
+  ralph "$feature"
+  expect_done
+  expect_evidence FIX-001 "red is valid"
+  expect_branch
+}
+
+test_goes_back_to_the_branch_after_the_report_with_only_the_tests() {
+  red_project
+  on test "$breaks_old; useless_test; commit test"
+  on report '[[ $(git show -s --format=%s) != "tests only" ]] || echo more >>gates.conf'
+  ralph "$feature"
+  expect_failed "T01 2-test" "the test report changes tracked files: gates.conf"
+  expect_stash gates.conf more
+  expect_clean
+  expect_branch
+}
+
 run_tests

@@ -14,11 +14,16 @@ before() { lines "$@" >before; }
 after() { lines "$@" >after; }
 # exceptions <ID>…
 exceptions() { printf '%s\n' "$@" >exceptions; }
+# The report of the commit with only the changes of the tests.
+alone() { lines "$@" >alone; }
 
-# Compares before and after, with the file exceptions if there is one. It changes no file.
+# Compares before and after, with the files exceptions and alone if there are any. It changes no
+# file.
 red() {
   local file files=(before after)
+  [[ ! -f alone || -f exceptions ]] || : >exceptions
   [[ ! -f exceptions ]] || files+=(exceptions)
+  [[ ! -f alone ]] || files+=(alone)
   rm -rf "$T/copy"
   mkdir "$T/copy"
   cp "${files[@]}" "$T/copy"
@@ -107,8 +112,39 @@ test_rejects_an_invalid_report_after_the_change() {
 test_an_earlier_test_that_fails_now_is_valid() {
   before "passed old_a" "passed old_b"
   after "passed old_a" "failed old_b"
+  alone "passed old_a" "failed old_b"
   red
   expect_valid
+}
+
+# The change broke it in the code, so the changes of the tests alone do not make it fail.
+test_rejects_an_earlier_test_that_the_changes_of_the_tests_do_not_make_fail() {
+  local result
+  before "passed old_a" "passed old_b"
+  after "passed old_a" "failed old_b"
+  for result in passed error skipped; do
+    alone "passed old_a" "$result old_b"
+    red
+    expect_reason "do not make it fail" old_b
+    expect_reason "no test failed"
+    expect_no_out old_a
+  done
+  rm alone
+  red
+  expect_reason "do not make it fail" old_b
+}
+
+test_a_new_test_that_fails_needs_no_report_with_only_the_tests() {
+  before "passed old_a"
+  after "failed old_a" "failed new_b"
+  red
+  expect_valid
+}
+
+test_rejects_an_invalid_report_with_only_the_tests() {
+  before "passed old_a"
+  after "failed old_a"
+  invalid_reports alone "failed old_a"
 }
 
 # For example, only lint failed.
