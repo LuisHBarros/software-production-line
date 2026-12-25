@@ -614,6 +614,43 @@ test_leaves_no_commit_out_without_test_paths() {
   expect_rejected "$(git rev-parse --short HEAD)"
 }
 
+# A later edit of Test paths does not change which commits are judged, or how.
+test_narrower_test_paths_do_not_hide_a_commit_of_a_killed_session() {
+  local first
+  red_project
+  on test "$extra_without_a_trailer; kill_loop"
+  ralph "$feature"
+  expect_code 137
+  ralph "$feature"
+  expect_rejected "tests/extra"
+  first=$(last_line)
+
+  set_to "Test paths: tests/T01"
+  git commit -qam "docs: narrow the test paths"
+  ralph "$feature"
+  expect_rejected "tests/extra"
+  expect_same_last_line "$first"
+
+  # After a revert of the commits of the task, the test paths of today count.
+  git revert --no-edit HEAD~1 HEAD~2
+  on test 'write_test; commit test'
+  ralph "$feature"
+  expect_accepted "T01 test,T01 test,T01 build"
+}
+
+test_no_test_paths_later_do_not_accept_a_red_without_a_test() {
+  red_project
+  on test 'echo broken >"src/old one"; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "no commit changes a test"
+
+  set_to "Test paths: none"
+  git commit -qam "docs: no test paths"
+  ralph "$feature"
+  expect_failed "T01 2-test" "no commit changes a test"
+  expect_sessions "T01 test"
+}
+
 # --- The regression test of a fix
 
 extra_fix='write_test; cp src/extra tests/extra; commit test; implement; tick; commit fix'
@@ -1039,6 +1076,21 @@ test_a_later_edit_does_not_judge_a_fix_that_was_exempt() {
   ralph "$feature"
   expect_done
   expect_sessions "FIX-001 fix,T02 test,T02 build"
+}
+
+# The test commit is from an earlier session, which failed before the fix.
+test_no_test_paths_later_do_not_accept_the_fix_after_an_earlier_session() {
+  fix_project FIX-001 T02
+  on fix 'write_test; cp src/extra tests/extra; commit test; exit 3'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "the session failed (exit 3)"
+
+  set_to "Test paths: none"
+  git commit -qam "docs: no test paths"
+  on fix 'implement; tick; commit fix'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "red is not valid: "
+  expect_sessions "FIX-001 fix,FIX-001 fix"
 }
 
 run_tests
