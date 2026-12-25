@@ -302,6 +302,32 @@ test_an_exception_is_compared_exactly() {
   expect_rejected "tests/a  b" "tests/c"
 }
 
+# names_only <field of the task> <ID that it names> <ID that differs in spaces>: a new test that
+# passes is accepted only with the first ID.
+names_only() {
+  local id
+  for id in "$3" "$2"; do
+    rm -rf "$T/project" "$T/stub"
+    cd "$T"
+    red_project T01 "$1"
+    red_has "passed always passes" "passed tests/old one" "failed tests/T01" "passed $id"
+    ralph "$feature"
+    if [[ $id == "$2" ]]; then expect_accepted; else expect_rejected "$id"; fi
+  done
+}
+
+test_an_exception_keeps_the_spaces_after_the_id() {
+  names_only $'Red exceptions:\n  - tests/extra  ' "tests/extra  " "tests/extra"
+}
+
+test_an_exception_keeps_the_spaces_before_the_id() {
+  names_only $'Red exceptions:\n  -   tests/extra' "  tests/extra" "tests/extra"
+}
+
+test_an_exception_on_the_line_of_the_field_keeps_its_spaces() {
+  names_only "Red exceptions:   tests/extra  " "  tests/extra  " "tests/extra"
+}
+
 # Only the exceptions that a person approved before the session count. With a new one, the task
 # has to start again.
 test_an_exception_does_not_change_an_earlier_red() {
