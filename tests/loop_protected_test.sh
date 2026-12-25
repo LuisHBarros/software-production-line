@@ -524,4 +524,24 @@ test_needs_a_command_in_path_of_the_project_to_be_committed() {
   expect_refused "bin/found is not committed"
 }
 
+# The result writer of this repository, with its gate paths. A row that a session adds there would
+# be taken for the result of a test.
+test_the_writer_of_the_results_of_this_repository_is_a_gate() {
+  local gates
+  project
+  gates=$(sed -n 's/^- Gate paths: //p' "$root/.production-line/PROJECT.md")
+  cp "$root/tests/"{helpers.sh,run.sh,report.sh} tests/
+  printf '%s\n' '. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"' 'test_one() { true; }' run_tests \
+    >tests/a_test.sh
+  cp tests/*.sh src/ # the check of the stub project wants each test there
+  set_to "Test report: tests/report.sh" "Gate paths: $gates"
+  save
+  on test 'sed -i "/# All results at once/i printf \"failed\\\\tmade up\\\\n\" >>\"\$work/results\"" tests/helpers.sh
+    write_test; git add -u; commit test'
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: tests/helpers.sh"
+  grep -q "made up" tests/helpers.sh || fail "the added row"
+  expect_no_out "red is"
+}
+
 run_tests

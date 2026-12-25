@@ -600,7 +600,7 @@ rule 2 in `PLAN.md`. R-011 to R-015 must be `APPROVED` before their tasks run.
   an absolute path, a link to a name that ends in a line break, and a link that only `PATH` finds. A
   session that changes the target is stopped with `changed protected files`.
 
-- [ ] FIX-013 — Keep the writer of the test results under the gates
+- [x] FIX-013 — Keep the writer of the test results under the gates
 
   Finding: R-006
   Severity: P1
