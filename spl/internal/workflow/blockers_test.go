@@ -170,6 +170,20 @@ func TestNextHasTheBlockersOfTheLoop(t *testing.T) {
 			return []blocker{{workflow.Protected, r.at(projectFile, "- Protected branches") +
 				"feature/x is a protected branch"}}
 		},
+		"every branch but one is protected": func(r repo) []blocker {
+			r.setProtected("!(hotfix/*)")
+			r.describe()
+			return []blocker{{workflow.Protected, r.at(projectFile, "- Protected branches") +
+				"feature/x is a protected branch"}}
+		},
+		"a protected branch without the plan": func(r repo) []blocker {
+			r.setProtected("feature/*")
+			r.describe()
+			r.git("rm", "-q", "--cached", plan)
+			r.git("commit", "-qm", "without it")
+			return []blocker{{workflow.Uncommitted, plan + ": not committed"},
+				{workflow.Protected, r.at(projectFile, "- Protected branches") + "feature/x is a protected branch"}}
+		},
 		"another branch is protected": func(r repo) []blocker {
 			r.setProtected("feature, x")
 			r.describe()
@@ -423,6 +437,23 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 			r.ralph(badTest)
 			r.git("revert", "--no-edit", "HEAD")
 		}},
+		// For an open task the loop looks only at the commits of the branch itself.
+		"a rejected test, and a merge brings the revert": {
+			func(r repo) {
+				r.ralph(badTest)
+				r.git("switch", "-qc", "side")
+				r.git("revert", "--no-edit", "HEAD")
+				r.git("switch", "-q", branch)
+				r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+			},
+			evidence("T01") + strings.Replace(rejected, "%s", "T01", 1), true},
+		"a rejected fix, and only its test was reverted": {
+			func(r repo) {
+				r.tasksDone()
+				r.ralph(badTest + `echo >src/FIX-001; tick; commit fix`)
+				r.git("revert", "--no-edit", "HEAD^")
+			},
+			evidence("FIX-001") + strings.Replace(rejected, "%s", "FIX-001", 1), true},
 		"a rejected test that was removed": {prepare: func(r repo) {
 			r.ralph(badTest)
 			r.git("reset", "-q", "--hard", "HEAD^")
@@ -456,6 +487,43 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 			session, lastLine := r.starts()
 			if (session == "") != test.refuses {
 				t.Errorf("the loop starts %q, with the last line %s", session, lastLine)
+			}
+		})
+	}
+}
+
+// Rejected tests count until the reverts that the loop looks at have all of them.
+func TestNextFollowsTheRevertsOfRejectedTests(t *testing.T) {
+	for name, steps := range map[string][2]func(r repo){
+		// The first step leaves something to judge, and the second one nothing.
+		"a fix": {func(r repo) {
+			r.tasksDone()
+			r.ralph(badTest + `echo >src/FIX-001; tick; commit fix`)
+			r.git("revert", "--no-edit", "HEAD^")
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		"the second of two commits with tests": {func(r repo) {
+			r.ralph(goodTest + `: >tests/passes; commit test`)
+			r.git("switch", "-qc", "side")
+			r.git("revert", "--no-edit", "HEAD")
+			r.git("switch", "-q", branch)
+			r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+		}, func(r repo) {
+			r.git("commit", "-q", "--allow-empty", "-m", "This reverts commit "+r.git("rev-parse", "HEAD^")+".")
+		}},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			steps[0](r)
+			if got := r.next(); len(got.Blockers) != 1 || got.Blockers[0].Kind != workflow.Stopped {
+				t.Errorf("the blockers are %+v, want one that is %s", got.Blockers, workflow.Stopped)
+			}
+			steps[1](r)
+			r.expectBlockers(r.next().Blockers)
+			if session, lastLine := r.starts(); session == "" {
+				t.Errorf("the loop does not start: %s", lastLine)
 			}
 		})
 	}
