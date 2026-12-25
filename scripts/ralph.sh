@@ -504,13 +504,35 @@ back_to_branch() {
   detached=
 }
 
+# True if a stash could remove a file that Git does not track: one in a directory that stands
+# where a tracked file was, or one that stands where a tracked directory was. A submodule, with
+# the mode 160000, is a directory.
+stash_removes_files() {
+  local entry path
+  while IFS= read -r -d '' entry; do
+    path=${entry#*$'\t'}
+    if [[ $entry == 160000* ]]; then
+      [[ ! -L $path && (-d $path || ! -e $path) ]] || return 0
+    elif [[ -d $path && ! -L $path ]]; then
+      return 0
+    fi
+    while [[ $path == */* ]]; do
+      path=${path%/*}
+      [[ ! -L $path && (-d $path || ! -e $path) ]] || return 0
+    done
+  done < <(git ls-files -s -z; git ls-tree -r -z HEAD)
+  return 1
+}
+
 # The loop leaves the branch only without changes, so changes to tracked files on an older commit
-# come from the check or the test report. A stash takes no file that Git does not track.
+# come from the check or the test report. A stash takes no file that Git does not track, but it can
+# remove one to put a tracked file back: then there is no stash, and the status is 2.
 stash_changes() {
   local changed id
   [[ -n $detached ]] || return 0
   changed=$(git status --porcelain --untracked-files=no) || return 1
   [[ -n $changed ]] || return 0
+  ! stash_removes_files || return 2
   id=$(git rev-parse --short HEAD)
   git stash push -q -m "production line: changes on $id" || return 1
   id=$(git rev-parse --short refs/stash) || return 1
@@ -1071,11 +1093,15 @@ marked_processes() {
 end() { # <exit code> <result>
   trap '' INT TERM HUP
   trap - EXIT
-  local task
+  local task stashed=0
   stop_processes
   [[ -z $scratch ]] || rm -rf "$scratch"
-  stash_changes || warn "cannot stash the changes to tracked files"
-  back_to_branch || warn "HEAD is still on an older commit. To go back: git switch $branch"
+  stash_changes || stashed=$?
+  ((stashed == 0)) || warn "cannot stash the changes to tracked files"
+  # With 2 the loop stays, because Git could remove the same files to switch.
+  if ((stashed == 2)) || ! back_to_branch; then
+    warn "HEAD is still on an older commit. To go back: git switch $branch"
+  fi
   if ((${#finished[@]} && ${#tests[@]} == 0)); then
     warn "Test paths is none: test integrity was not checked"
   fi

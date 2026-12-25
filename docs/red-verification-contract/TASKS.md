@@ -297,7 +297,7 @@ R-006 needs `tests/helpers.sh` under `Gate paths` in `PROJECT.md`, which only a 
   is rejected because of `tests/extra`, and T02 has no session. The same with a report that creates
   `src/FIX-001`, after the person removed that file and went back to the branch.
 
-- [ ] FIX-009 — Make no stash that removes a file that Git does not track
+- [x] FIX-009 — Make no stash that removes a file that Git does not track
 
   Finding: R-004
   Severity: P1
