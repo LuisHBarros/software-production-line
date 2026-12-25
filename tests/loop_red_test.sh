@@ -1093,4 +1093,58 @@ test_no_test_paths_later_do_not_accept_the_fix_after_an_earlier_session() {
   expect_sessions "FIX-001 fix,FIX-001 fix"
 }
 
+# The fix commits a file that Git ignores. On the test commit, the report puts something of the
+# person at its path, and the way back to the branch must not replace it.
+keeps_ignored_on_the_way_back() { # <path that the fix adds> <code of the report> <file to keep>
+  local fix
+  fix_project FIX-001 T02
+  echo /src/kept >>.git/info/exclude
+  on fix "write_test; cp src/extra tests/extra; commit test; implement; tick
+    mkdir -p src/kept; rmdir src/kept; mkdir -p \"\$(dirname $1)\"; echo branch >$1
+    git add -f $1; commit fix"
+  in_red "$2"
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" ""
+  [[ $(cat "$3") == private ]] || fail "the ignored file $3"
+  expect_out "HEAD is still on an older commit. To go back: git switch feature/x"
+  fix=$(git rev-parse feature/x)
+  expect_state "ended=$fix"
+
+  rm -rf src/kept
+  git switch -q feature/x
+  on report ''
+  commit_a_note
+  ralph "$feature"
+  expect_fix_rejected "tests/extra"
+}
+
+test_keeps_an_ignored_file_that_the_branch_has() {
+  keeps_ignored_on_the_way_back src/kept 'echo private >src/kept' src/kept
+}
+test_keeps_an_ignored_file_if_the_report_also_changes_a_tracked_file() {
+  keeps_ignored_on_the_way_back src/kept \
+    'echo private >src/kept; echo line >>"$feature/TASKS.md"' src/kept
+}
+test_keeps_an_ignored_directory_where_the_branch_has_a_file() {
+  keeps_ignored_on_the_way_back src/kept 'mkdir -p src/kept; echo private >src/kept/new' src/kept/new
+}
+test_keeps_an_ignored_file_where_the_branch_has_a_directory() {
+  keeps_ignored_on_the_way_back src/kept/deep 'echo private >src/kept' src/kept
+}
+
+# The other direction: the test commit still has the file that the fix removed.
+test_keeps_an_ignored_file_that_the_test_commit_has() {
+  fix_project FIX-001 T02
+  echo branch >src/local
+  save
+  echo /src/local >>.git/info/exclude
+  on fix 'write_test; commit test; implement; git rm -q src/local; tick; commit fix
+    echo private >src/local'
+  ralph "$feature"
+  expect_failed "FIX-001 6-fix-execution" "git switch failed"
+  [[ $(<src/local) == private ]] || fail "the ignored file"
+  expect_sessions "FIX-001 fix"
+  expect_branch
+}
+
 run_tests
