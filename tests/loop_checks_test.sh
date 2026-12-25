@@ -103,15 +103,34 @@ test_finds_a_missing_test_after_a_kill() {
   expect_sessions "T01 test"
 }
 
+# The new test is in the code, as in a project that has its tests there.
 test_needs_no_test_without_test_paths() {
+  project
+  set_to "Test paths: none"
+  save
+  on report '{
+    printf "passed\talways passes\n"
+    [[ ! -e src/inline ]] ||
+      printf "%s\tinline\n" "$([[ -e src/done ]] && echo passed || echo failed)"
+    echo complete
+  } >"$PL_TEST_REPORT"; exit'
+  on check '[[ ! -e src/inline || -e src/done ]] || { echo "inline fails"; exit 1; }'
+  on test 'echo >src/inline; commit test'
+  on build 'echo >src/done; tick; commit build'
+  ralph "$feature"
+  expect_done
+}
+
+# A changed test cannot be told from the code there, so it does not count.
+test_needs_a_new_test_without_test_paths() {
   project
   set_to "Test paths: none"
   echo old | tee tests/old >src/old
   save
   on test 'echo broken >src/old; commit test'
-  on build 'echo old >src/old; tick; commit build'
   ralph "$feature"
-  expect_done
+  expect_failed "T01 2-test" "no test failed that is new"
+  expect_sessions "T01 test"
 }
 
 test_warns_about_deleted_tests() {
