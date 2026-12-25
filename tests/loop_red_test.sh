@@ -1147,4 +1147,18 @@ test_keeps_an_ignored_file_that_the_test_commit_has() {
   expect_branch
 }
 
+# The file at the path of a tracked one is not in Git any more, and a stash would take it.
+keeps_an_untracked_replacement() { # <how the report takes the file out of Git>
+  fix_project
+  in_red "$1 gates.conf; echo private >gates.conf"
+  ralph "$feature"
+  [[ $(<gates.conf) == private ]] || fail "the new file"
+  expect_no_stash
+}
+
+test_keeps_a_new_file_that_replaces_a_removed_one() { keeps_an_untracked_replacement 'git rm -q'; }
+test_keeps_a_file_that_is_taken_out_of_the_index() {
+  keeps_an_untracked_replacement 'git rm -q --cached'
+}
+
 run_tests
