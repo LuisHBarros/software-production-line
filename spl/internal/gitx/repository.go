@@ -1,6 +1,9 @@
 package gitx
 
-import "errors"
+import (
+	"path/filepath"
+	"strings"
+)
 
 // Repository answers questions about the commits of a worktree, and changes nothing there.
 type Repository struct {
@@ -13,44 +16,112 @@ type Entry struct {
 	Message string
 }
 
+func (r Repository) reader() (*reader, error) {
+	root, err := filepath.Abs(r.Root)
+	return &reader{root: root}, err
+}
+
+// sha is the full SHA of a commit, or empty if there is none with this name.
+func (r *reader) sha(commit string) string {
+	return r.answer(revParse, "-q", "--verify", "--end-of-options", commit+"^{commit}")
+}
+
 // Exists says if there is a commit with this name.
 func (r Repository) Exists(commit string) (bool, error) {
-	return false, errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return false, err
+	}
+	sha := git.sha(commit)
+	return sha != "", git.err
 }
 
 // Contains says if HEAD is this commit or has it in its history.
 func (r Repository) Contains(commit string) (bool, error) {
-	return false, errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return false, err
+	}
+	sha := git.sha(commit)
+	if sha == "" {
+		return false, git.err
+	}
+	return git.answer("merge-base", "HEAD", sha) == sha, git.err
 }
 
 // File is the text of a file in a commit, and false if the commit does not have it.
 func (r Repository) File(commit, path string) (string, bool, error) {
-	return "", false, errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return "", false, err
+	}
+	sha := git.sha(commit)
+	if sha == "" {
+		return "", false, git.err
+	}
+	blob := git.answer(revParse, "-q", "--verify", sha+":"+path)
+	if blob == "" || git.line("cat-file", "-t", blob) != "blob" {
+		return "", false, git.err
+	}
+	text := git.run("", false, "cat-file", "blob", blob)
+	return text, git.err == nil, git.err
 }
 
 // Changed has the files that differ between a commit and HEAD. The places are pathspecs.
 func (r Repository) Changed(since string, places []string) ([]string, error) {
-	return nil, errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	files := git.paths(append([]string{"diff", "--name-only", "--no-renames", "-z", since, "HEAD", "--"}, places...)...)
+	return files, git.err
 }
 
 // Since has the commits that HEAD has and this commit does not, the newest first.
 func (r Repository) Since(commit string) ([]Entry, error) {
-	return nil, errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	return git.entries("HEAD", "--not", commit), git.err
 }
 
 // Line has the commits of the branch itself since the base branch, the newest first. The loop looks
 // for an interrupted task only there, and so not in the commits of a branch that was merged.
 func (r Repository) Line(base string) ([]Entry, error) {
-	return nil, errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	return git.entries(append([]string{"--first-parent", "HEAD", "--not"}, git.bases(base)...)...), git.err
+}
+
+// entries has the commits that rev-list prints for these arguments.
+func (r *reader) entries(args ...string) []Entry {
+	out := r.run("", false, append([]string{"rev-list",
+		"--format=%x00%(trailers:key=Production-Line,valueonly)%x00%B%x00"}, args...)...)
+	// "commit <SHA>", the values of the trailers and the message, with a NUL after each.
+	parts := strings.Split(out, "\x00")
+	var found []Entry
+	for i := 0; i+2 < len(parts); i += 3 {
+		sha := strings.TrimPrefix(strings.TrimSpace(parts[i]), "commit ")
+		found = append(found, Entry{Commit: newCommit(sha, parts[i+1]), Message: parts[i+2]})
+	}
+	return found
 }
 
 // Directory is the Git directory of the worktree, where the loop keeps its files.
 func (r Repository) Directory() (string, error) {
-	return "", errors.New("not implemented")
+	git, err := r.reader()
+	if err != nil {
+		return "", err
+	}
+	return git.line(revParse, "--absolute-git-dir"), git.err
 }
 
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there
 // is no such file. Of a key that is there more than once it has the last value.
 func Recorded(file string) (map[string]string, error) {
-	return nil, errors.New("not implemented")
+	r := &reader{}
+	return r.recorded(file), r.err
 }

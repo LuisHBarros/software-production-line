@@ -4,7 +4,13 @@ package workflow
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 )
 
 // The stages that Next answers with, apart from the ones that have a number in the README.
@@ -69,5 +75,118 @@ const (
 // It runs no check and no test, so it cannot tell that the loop will stop because one fails.
 // Without an approved PROJECT.md it looks for no blockers, because its settings name the branches.
 func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) {
-	return NextAction{}, errors.New("not implemented")
+	found, err := project.Find(s.Root)
+	if err != nil {
+		return NextAction{Stage: Discovery, Reason: err.Error()}, ctx.Err()
+	}
+	file, text, err := found.Text()
+	if err != nil {
+		return NextAction{}, err
+	}
+	f := &facts{ctx: ctx, repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
+	if status := f.setting("Status"); status.Text != approved {
+		return NextAction{Stage: Decide, Reason: notApproved(status)}, ctx.Err()
+	}
+	f.read(feature)
+	next := f.next()
+	next.Blockers = f.blockers(next)
+	if f.err != nil {
+		return NextAction{}, f.err
+	}
+	return next, nil
+}
+
+// The statuses and decisions of a person.
+const (
+	approved = "APPROVED"
+	rejected = "REJECTED"
+	deferred = "DEFERRED"
+)
+
+// facts is what the rules decide from. It keeps the first error, and asks nothing more after it.
+type facts struct {
+	ctx        context.Context
+	err        error
+	repository gitx.Repository
+
+	projectFile string // PROJECT.md, as the messages name it
+	project     string // its text
+
+	feature   string // its directory, relative to the root
+	learnings string // the file with the learnings
+	base      string // the base branch
+	git       *gitx.State
+	*artifacts.Feature
+}
+
+// ok is false after an error, also if the caller of Next does not wait any more.
+func (f *facts) ok() bool {
+	f.keep(f.ctx.Err())
+	return f.err == nil
+}
+
+func (f *facts) keep(err error) {
+	if f.err == nil {
+		f.err = err
+	}
+}
+
+// setting is a line of PROJECT.md. Without it the text is empty.
+func (f *facts) setting(key string) artifacts.Value {
+	text, line := project.SettingIn(f.project, key)
+	return artifacts.Value{Source: artifacts.Source{File: f.projectFile, Line: max(line, 1)}, Text: text}
+}
+
+// required is a setting that the scripts need too.
+func (f *facts) required(key string) artifacts.Value {
+	value := f.setting(key)
+	if value.Text == "" {
+		f.keep(fmt.Errorf("%s: the setting %s is missing", f.projectFile, key))
+	}
+	return value
+}
+
+func (f *facts) read(feature string) {
+	root, err := filepath.Abs(f.repository.Root)
+	f.keep(err)
+	f.feature = strings.TrimPrefix(filepath.Clean(feature), root+"/")
+	f.learnings = f.required("Learnings").Text
+	f.base = f.required("Base branch").Text
+	if f.ok() {
+		f.Feature, err = artifacts.Read(root, f.feature, f.learnings)
+		f.keep(err)
+	}
+	if f.ok() {
+		f.git, err = gitx.Read(root, f.base, f.feature)
+		f.keep(err)
+	}
+}
+
+// name is the path of a file of the feature.
+func (f *facts) name(file string) string { return f.feature + "/" + file }
+
+// tasksIn has the tasks of the feature in a commit, and none if it does not have the file.
+func (f *facts) tasksIn(commit string) []artifacts.Task {
+	if !f.ok() {
+		return nil
+	}
+	file := f.name("TASKS.md")
+	text, _, err := f.repository.File(commit, file)
+	f.keep(err)
+	return artifacts.TasksIn(file, text)
+}
+
+func at(source artifacts.Source, format string, args ...any) string {
+	return fmt.Sprintf("%s:%d: ", source.File, source.Line) + fmt.Sprintf(format, args...)
+}
+
+func notApproved(status artifacts.Value) string {
+	return at(status.Source, "the Status is %s, not APPROVED", orMissing(status.Text))
+}
+
+func orMissing(text string) string {
+	if text == "" {
+		return "missing"
+	}
+	return text
 }

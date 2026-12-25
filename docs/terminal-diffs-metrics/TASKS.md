@@ -75,7 +75,7 @@ and the quality gates pass.
   Verification:
   - Tests on a throwaway repository with commits made by the test.
 
-- [ ] T05 — Work out the next action and its blockers
+- [x] T05 — Work out the next action and its blockers
 
   Requirements: AC-01
   Depends on: T03, T04

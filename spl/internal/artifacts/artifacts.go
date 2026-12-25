@@ -157,10 +157,15 @@ func Read(root, feature, learnings string) (*Feature, error) {
 		}
 	}
 	if doc := in.read(directory + "/VERIFICATION.md"); doc != nil {
-		found.Verification = &Verification{Findings: doc.verified()}
+		found.Verification = &Verification{
+			VerifiedCommit: doc.setting("Verified commit"),
+			Recommendation: doc.recommendation(),
+			Findings:       doc.verified(),
+		}
 	}
 	if doc := in.read(in.name(learnings)); doc != nil {
 		found.Learnings = doc.learnings()
+		found.Cited = doc.citations()
 	}
 	if in.err != nil {
 		return nil, in.err
@@ -196,11 +201,7 @@ func (r *reader) read(name string) *document {
 		}
 		return nil
 	}
-	return &document{
-		file:  name,
-		text:  string(text),
-		lines: strings.Split(strings.TrimSuffix(string(text), "\n"), "\n"),
-	}
+	return newDocument(name, string(text))
 }
 
 // document is a Markdown file.
@@ -208,6 +209,10 @@ type document struct {
 	file  string
 	text  string
 	lines []string
+}
+
+func newDocument(file, text string) *document {
+	return &document{file: file, text: text, lines: strings.Split(strings.TrimSuffix(text, "\n"), "\n")}
 }
 
 // at is the source of the line with this index.
@@ -227,6 +232,12 @@ var (
 	moreOfAnItem  = regexp.MustCompile(`^[ \t]+[^ \t\r]`)
 	findingTitle  = regexp.MustCompile(`^###? (R-[0-9]+[A-Z0-9-]*)(.*)`)
 	learningTitle = regexp.MustCompile(`^## (L-[0-9]+[A-Z0-9-]*)(.*)`)
+
+	recommendation = regexp.MustCompile(`^## Recommendation[ \t\r]*$`)
+	verdict        = regexp.MustCompile(`^[*` + "`" + `]*([A-Z][A-Z_]+)([^A-Za-z_]|$)`)
+	evidence       = regexp.MustCompile(`^### Evidence[ \t\r]*$`)
+	withoutOne     = regexp.MustCompile(`^## Without a learning`)
+	citation       = regexp.MustCompile(`^- (.*?/R-[0-9]+)`)
 )
 
 // title is the text after an ID, without the sign between them.
@@ -342,8 +353,51 @@ func (d *document) learnings() []Learning {
 		}
 		found = append(found, Learning{
 			Source: e.Source, ID: e.id, Title: e.title,
-			Status: e.value("- Status:"),
+			Status:      e.value("- Status:"),
+			Enforcement: e.value("- Enforcement commit:"),
 		})
 	}
 	return found
+}
+
+// citations has the findings that artifacts.sh counts: in the evidence of a learning, and in the
+// list of those without one.
+func (d *document) citations() []Citation {
+	var found []Citation
+	inLearning, inside := false, false
+	for i, text := range d.lines {
+		switch {
+		case section.MatchString(text):
+			inLearning, inside = learningTitle.MatchString(text), withoutOne.MatchString(text)
+		case subsection.MatchString(text) && inLearning:
+			inside = evidence.MatchString(text)
+		}
+		if match := citation.FindStringSubmatch(text); inside && match != nil {
+			found = append(found, Citation{Source: d.at(i), Finding: strings.Trim(match[1], spaces)})
+		}
+	}
+	return found
+}
+
+// recommendation is the word that the first line of its section starts with.
+func (d *document) recommendation() Value {
+	value := Value{Source: d.at(0)}
+	inside := false
+	for i, text := range d.lines {
+		if section.MatchString(text) {
+			if inside {
+				break
+			}
+			if inside = recommendation.MatchString(text); inside {
+				value.Source = d.at(i)
+			}
+		} else if inside && strings.Trim(text, spaces) != "" {
+			value.Source = d.at(i)
+			if match := verdict.FindStringSubmatch(text); match != nil {
+				value.Text = match[1]
+			}
+			break
+		}
+	}
+	return value
 }
