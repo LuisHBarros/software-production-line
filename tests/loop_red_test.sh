@@ -538,6 +538,56 @@ test_goes_on_after_the_commit_without_a_trailer_is_removed() {
   goes_on_after 'git reset -q --hard HEAD~1'
 }
 
+# After a kill the loop cannot tell who made a commit without a trailer. One that changes a test
+# can have an effect on the verdict.
+killed_with_a_test_without_a_trailer="useless_test; commit test; write_test; $no_trailer; kill_loop"
+
+test_every_run_after_a_kill_names_a_test_without_a_trailer() {
+  local commit first
+  red_project
+  on test "$killed_with_a_test_without_a_trailer"
+  on build 'exit 3'
+  ralph "$feature"
+  expect_code 137
+  commit=$(git rev-parse --short HEAD)
+  ralph "$feature"
+  expect_rejected "$commit"
+  first=$(last_line)
+  ralph "$feature"
+  expect_rejected "$commit"
+  expect_same_last_line "$first"
+}
+
+# The note of a person does not count, also after the other commit is reverted.
+test_goes_on_after_a_revert_below_a_note_of_a_person() {
+  red_project
+  on test "$killed_with_a_test_without_a_trailer"
+  ralph "$feature"
+  expect_code 137
+  commit_a_note
+  on test 'write_test; commit test'
+  ralph "$feature"
+  expect_rejected "$(git rev-parse --short HEAD~1)"
+  [[ $(last_line) != *"$(git rev-parse --short HEAD) "* ]] || fail "no reason about the note"
+  git revert --no-edit HEAD~1
+  # What is left is the test that no check notices.
+  ralph "$feature"
+  expect_failed "T01 2-test" "the checks pass without the implementation"
+}
+
+# Nothing shows that a commit on top changes no test.
+test_leaves_no_commit_out_without_test_paths() {
+  red_project
+  set_to "Test paths: none"
+  save
+  on test 'write_test; commit test; kill_loop'
+  ralph "$feature"
+  expect_code 137
+  commit_a_note
+  ralph "$feature"
+  expect_rejected "$(git rev-parse --short HEAD)"
+}
+
 # --- The regression test of a fix
 
 extra_fix='write_test; cp src/extra tests/extra; commit test; implement; tick; commit fix'
