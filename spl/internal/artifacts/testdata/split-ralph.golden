@@ -1,0 +1,197 @@
+docs/split-ralph/PLAN.md:3 Status: APPROVED
+docs/split-ralph/PLAN.md:24 AC-01: The existing tests pass, and no assertion in them changes.
+docs/split-ralph/PLAN.md:25 AC-02: `ralph.sh` and `scripts/loop/` define each function once. `ralph.sh` has only the arguments and the flow.
+docs/split-ralph/PLAN.md:27 AC-03: Loading a file of the loop only defines functions and variables. It prints nothing and changes nothing outside the shell.
+docs/split-ralph/PLAN.md:29 AC-04: A session that changes or deletes the files of the loop does not affect the loop that runs.
+docs/split-ralph/PLAN.md:30 AC-05: If a file of the loop is missing, the loop ends with an error before any session.
+docs/split-ralph/PLAN.md:31 AC-06: The loop works from another project, and with spaces or `&` in the path of the framework.
+docs/split-ralph/PLAN.md:32 AC-07: `CLAUDE.md`, `README.md`, `PROJECT.md` and `LEARNINGS.md` name the right files.
+docs/split-ralph/PLAN.md:33 AC-08: `.production-line/check.sh` passes without a new suppressed warning.
+docs/split-ralph/PLAN.md:34 AC-09: Each file starts with its purpose, and each shared variable has a comment.
+docs/split-ralph/TASKS.md:20 T01 done: Move the end of the loop and the processes
+docs/split-ralph/TASKS.md:22 T01 Requirements: AC-02, AC-03, AC-04, AC-05, AC-06, AC-09
+docs/split-ralph/TASKS.md:23 T01 Depends on: none
+docs/split-ralph/TASKS.md:24 T01 Risk: High
+docs/split-ralph/TASKS.md:25 T01 May change: none
+docs/split-ralph/TASKS.md:26 T01 Red exceptions: none
+docs/split-ralph/TASKS.md:29 T01 Expected behavior: loop/end.sh has end, keep_failure, fail and warn, sets here and loads lib.sh.
+docs/split-ralph/TASKS.md:30 T01 Expected behavior: loop/process.sh has lock_worktree, limited, took_too_long, stop_processes and
+docs/split-ralph/TASKS.md:31 T01 Expected behavior: marked_processes.
+docs/split-ralph/TASKS.md:32 T01 Expected behavior: Each file starts with its purpose, and each shared variable in it has a comment.
+docs/split-ralph/TASKS.md:35 T01 Verification: For every file in scripts/loop/, so that later files are covered too: it loads alone, without
+docs/split-ralph/TASKS.md:36 T01 Verification: output, without a change in the directory and without any command in PATH. In a copy of the
+docs/split-ralph/TASKS.md:37 T01 Verification: framework without it, the loop fails and starts no session.
+docs/split-ralph/TASKS.md:38 T01 Verification: In a copy of the framework, a session deletes scripts/loop/, and the loop still ends with DONE.
+docs/split-ralph/TASKS.md:39 T01 Verification: Each function is defined once in ralph.sh and scripts/loop/ together.
+docs/split-ralph/TASKS.md:40 T01 Verification: Each file has a purpose, and each variable at its top level has a comment.
+docs/split-ralph/TASKS.md:41 T01 Verification: limited and took_too_long, with only process.sh loaded.
+docs/split-ralph/TASKS.md:43 T02 done: Move Git, the tasks and the text of a session
+docs/split-ralph/TASKS.md:45 T02 Requirements: AC-02, AC-09
+docs/split-ralph/TASKS.md:46 T02 Depends on: T01
+docs/split-ralph/TASKS.md:47 T02 Risk: Medium
+docs/split-ralph/TASKS.md:48 T02 May change: none
+docs/split-ralph/TASKS.md:49 T02 Red exceptions: none
+docs/split-ralph/TASKS.md:52 T02 Expected behavior: loop/git.sh has the functions list…, except, joined, git_settings and
+docs/split-ralph/TASKS.md:53 T02 Expected behavior: print_git_settings, and those that leave the branch, go back and stash.
+docs/split-ralph/TASKS.md:54 T02 Expected behavior: loop/tasks.sh has next_task, box, is_ticked, ticks, trailer_of and needs_no_test.
+docs/split-ralph/TASKS.md:55 T02 Expected behavior: loop/prompt.sh has session_text, with_links and allowed_commands.
+docs/split-ralph/TASKS.md:58 T02 Verification: list_committed and except with paths that have spaces and line breaks.
+docs/split-ralph/TASKS.md:59 T02 Verification: next_task and is_ticked with open and completed tasks.
+docs/split-ralph/TASKS.md:60 T02 Verification: with_links with a link to a skill and one to another file.
+docs/split-ralph/TASKS.md:62 T03 done: Move the rules for commits and the session
+docs/split-ralph/TASKS.md:64 T03 Requirements: AC-02, AC-09
+docs/split-ralph/TASKS.md:65 T03 Depends on: T02
+docs/split-ralph/TASKS.md:66 T03 Risk: High
+docs/split-ralph/TASKS.md:67 T03 May change: none
+docs/split-ralph/TASKS.md:68 T03 Red exceptions: none
+docs/split-ralph/TASKS.md:71 T03 Expected behavior: loop/commits.sh has check_commit, check_protected_files, check_box and
+docs/split-ralph/TASKS.md:72 T03 Expected behavior: check_tests_unchanged.
+docs/split-ralph/TASKS.md:73 T03 Expected behavior: loop/session.sh has run_session, check_session, check_branch, look_around, warn_about,
+docs/split-ralph/TASKS.md:74 T03 Expected behavior: and the functions that save, read and accept the state.
+docs/split-ralph/TASKS.md:77 T03 Verification: check_box accepts a commit that ticks the box of its task. It rejects one that ticks another.
+docs/split-ralph/TASKS.md:78 T03 Verification: save_session, replace_recorded and recorded keep values with spaces. The file has the format
+docs/split-ralph/TASKS.md:79 T03 Verification: of today.
+docs/split-ralph/TASKS.md:81 T04 done: Move the verdict and the checks
+docs/split-ralph/TASKS.md:83 T04 Requirements: AC-02, AC-09
+docs/split-ralph/TASKS.md:84 T04 Depends on: T03
+docs/split-ralph/TASKS.md:85 T04 Risk: High
+docs/split-ralph/TASKS.md:86 T04 May change: none
+docs/split-ralph/TASKS.md:87 T04 Red exceptions: none
+docs/split-ralph/TASKS.md:90 T04 Expected behavior: loop/verdict.sh has judge_red, the functions that only it uses, judge_earlier_red,
+docs/split-ralph/TASKS.md:91 T04 Expected behavior: require_a_test, check_fix, check_red_of_fix, needs_red and read_earlier_test_paths.
+docs/split-ralph/TASKS.md:92 T04 Expected behavior: loop/checks.sh has checks_pass, make_report, require_passing_tests, command_files,
+docs/split-ralph/TASKS.md:93 T04 Expected behavior: require_same_command and list_way.
+docs/split-ralph/TASKS.md:94 T04 Expected behavior: judge_earlier_red returns by itself if the red of the task was already judged in this run.
+docs/split-ralph/TASKS.md:95 T04 Expected behavior: Functions that use local variables of their caller say which.
+docs/split-ralph/TASKS.md:98 T04 Verification: only_earlier_tests_failed with an earlier test that failed, a new one, and none.
+docs/split-ralph/TASKS.md:99 T04 Verification: list_way with a link that leads to another link.
+docs/split-ralph/TASKS.md:101 T05 done: Move recovery and the conditions to start
+docs/split-ralph/TASKS.md:103 T05 Requirements: AC-02, AC-08, AC-09
+docs/split-ralph/TASKS.md:104 T05 Depends on: T04
+docs/split-ralph/TASKS.md:105 T05 Risk: High
+docs/split-ralph/TASKS.md:106 T05 May change: none
+docs/split-ralph/TASKS.md:107 T05 Red exceptions: none
+docs/split-ralph/TASKS.md:110 T05 Expected behavior: loop/recovery.sh has the functions about what an earlier run left, from check_last_session to
+docs/split-ralph/TASKS.md:111 T05 Expected behavior: reverted_by.
+docs/split-ralph/TASKS.md:112 T05 Expected behavior: loop/start.sh has the functions require_… that are left, read_settings, read_test_paths and
+docs/split-ralph/TASKS.md:113 T05 Expected behavior: fail_at_the_start.
+docs/split-ralph/TASKS.md:114 T05 Expected behavior: ralph.sh has only main, run_task, read_arguments and usage.
+docs/split-ralph/TASKS.md:115 T05 Expected behavior: The comment at the top of ralph.sh says where the rest is, and how the chain and its rule for
+docs/split-ralph/TASKS.md:116 T05 Expected behavior: variables work.
+docs/split-ralph/TASKS.md:119 T05 Verification: ralph.sh defines these four functions and no other.
+docs/split-ralph/TASKS.md:120 T05 Verification: read_test_paths with a list and with none.
+docs/split-ralph/TASKS.md:122 T06 done: Name the new files in the documents
+docs/split-ralph/TASKS.md:124 T06 Requirements: AC-07
+docs/split-ralph/TASKS.md:125 T06 Depends on: T05
+docs/split-ralph/TASKS.md:126 T06 Risk: Low
+docs/split-ralph/TASKS.md:127 T06 May change: none
+docs/split-ralph/TASKS.md:128 T06 Red exceptions: none
+docs/split-ralph/TASKS.md:131 T06 Expected behavior: CLAUDE.md says what belongs in scripts/loop/, and explains the chain and the rule for
+docs/split-ralph/TASKS.md:132 T06 Expected behavior: variables. Change these together names the files that have each thing now.
+docs/split-ralph/TASKS.md:133 T06 Expected behavior: README.md has scripts/loop/ under Architecture.
+docs/split-ralph/TASKS.md:134 T06 Expected behavior: The report of the session has the exact text for PROJECT.md and for L-003 in LEARNINGS.md,
+docs/split-ralph/TASKS.md:135 T06 Expected behavior: which it does not change.
+docs/split-ralph/TASKS.md:138 T06 Verification: tests/text_test.sh, in one test, because the second half already passes today: both documents name
+docs/split-ralph/TASKS.md:139 T06 Verification: scripts/loop/, and every path under scripts/ in CLAUDE.md exists.
+docs/split-ralph/TASKS.md:146 FIX-001 done: Check where the loop declares shared variables
+docs/split-ralph/TASKS.md:148 FIX-001 Finding: R-002
+docs/split-ralph/TASKS.md:149 FIX-001 Severity: P3
+docs/split-ralph/TASKS.md:150 FIX-001 Risk: Low
+docs/split-ralph/TASKS.md:151 FIX-001 Complexity: Medium
+docs/split-ralph/TASKS.md:152 FIX-001 Affected files: .production-line/check-loop-variables.sh, tests/loop_files_test.sh, scripts/ralph.sh
+docs/split-ralph/TASKS.md:153 FIX-001 May change: none
+docs/split-ralph/TASKS.md:154 FIX-001 Red exceptions: none
+docs/split-ralph/TASKS.md:157 FIX-001 Root cause: The check runs ShellCheck on each file, but a function's assignment can satisfy its assignment
+docs/split-ralph/TASKS.md:158 FIX-001 Root cause: analysis without a top-level declaration in that file's source chain. For example, in
+docs/split-ralph/TASKS.md:159 FIX-001 Root cause: scripts/loop/session.sh, check_session assigns commits and run_session reads it. Moving the
+docs/split-ralph/TASKS.md:160 FIX-001 Root cause: declaration from session.sh to verdict.sh passes ShellCheck, but loading session.sh alone
+docs/split-ralph/TASKS.md:161 FIX-001 Root cause: leaves the array unbound. ShellCheck also misses reads in some empty-string tests.
+docs/split-ralph/TASKS.md:164 FIX-001 Expected behavior: The quality gate reports a shared variable declared above the lowest file that reads it, even
+docs/split-ralph/TASKS.md:165 FIX-001 Expected behavior: if a function in that file also assigns it or the read is an empty-string test.
+docs/split-ralph/TASKS.md:168 FIX-001 Proposed correction: Add a project check in .production-line/check-loop-variables.sh that inspects the loop sources
+docs/split-ralph/TASKS.md:169 FIX-001 Proposed correction: without running them. Follow the source chain and compare top-level declarations with reads of
+docs/split-ralph/TASKS.md:170 FIX-001 Proposed correction: those shared variables, accounting for function-local variables that reuse a name. Exercise the
+docs/split-ralph/TASKS.md:171 FIX-001 Proposed correction: checker from tests/loop_files_test.sh so the existing gate runs it on the live tree. Update
+docs/split-ralph/TASKS.md:172 FIX-001 Proposed correction: the chain comment in scripts/ralph.sh to explain the roles of ShellCheck and the new check.
+docs/split-ralph/TASKS.md:173 FIX-001 New dependencies: none.
+docs/split-ralph/TASKS.md:176 FIX-001 Acceptance criteria: The checker accepts the current declarations and identifies the variable, the declaration
+docs/split-ralph/TASKS.md:177 FIX-001 Acceptance criteria: file, and the lower reader when a declaration is moved too high.
+docs/split-ralph/TASKS.md:178 FIX-001 Acceptance criteria: The checker covers scalar and array reads, including arithmetic and empty-string tests.
+docs/split-ralph/TASKS.md:179 FIX-001 Acceptance criteria: Comments and independent locals with the same name produce no diagnostics.
+docs/split-ralph/TASKS.md:180 FIX-001 Acceptance criteria: The chain comment names both checks, and .production-line/check.sh passes.
+docs/split-ralph/TASKS.md:183 FIX-001 Regression test: In one test in tests/loop_files_test.sh, assert that the checker exists and accepts the live
+docs/split-ralph/TASKS.md:184 FIX-001 Regression test: tree. In separate temporary copies, move commits from session.sh to verdict.sh and
+docs/split-ralph/TASKS.md:185 FIX-001 Regression test: ending from end.sh to process.sh. Assert that the checker rejects each copy and reports
+docs/split-ralph/TASKS.md:186 FIX-001 Regression test: its variable and both files. Before the fix, the test fails with an assertion that the checker
+docs/split-ralph/TASKS.md:187 FIX-001 Regression test: is absent. The isolated ShellCheck probes at fbe5060 accepted both moves, and Bash
+docs/split-ralph/TASKS.md:188 FIX-001 Regression test: with set -u reported commits: unbound variable when loading session.sh alone.
+docs/split-ralph/TASKS.md:190 FIX-002 done: Document the caller's test paths in end
+docs/split-ralph/TASKS.md:192 FIX-002 Finding: R-003
+docs/split-ralph/TASKS.md:193 FIX-002 Severity: P3
+docs/split-ralph/TASKS.md:194 FIX-002 Risk: Low
+docs/split-ralph/TASKS.md:195 FIX-002 Complexity: Low
+docs/split-ralph/TASKS.md:196 FIX-002 Affected files: scripts/loop/end.sh
+docs/split-ralph/TASKS.md:197 FIX-002 May change: none
+docs/split-ralph/TASKS.md:198 FIX-002 Red exceptions: none
+docs/split-ralph/TASKS.md:201 FIX-002 Root cause: The comment above end omits Bash's dynamic scoping at the warning that reads tests.
+docs/split-ralph/TASKS.md:202 FIX-002 Root cause: judge_red, check_fix and judge_red_below declare tests locally and can reach
+docs/split-ralph/TASKS.md:203 FIX-002 Root cause: end through fail. read_earlier_test_paths fills that local with the test paths
+docs/split-ralph/TASKS.md:204 FIX-002 Root cause: from before the task. In an isolated probe at fbe5060, the warning followed the local
+docs/split-ralph/TASKS.md:205 FIX-002 Root cause: array when it disagreed with the global array.
+docs/split-ralph/TASKS.md:208 FIX-002 Expected behavior: The comment on end explains that its warning may read the caller's local tests array
+docs/split-ralph/TASKS.md:209 FIX-002 Expected behavior: and that the array holds historical test paths.
+docs/split-ralph/TASKS.md:212 FIX-002 Proposed correction: Add that explanation to the comment above end. New dependencies: none.
+docs/split-ralph/TASKS.md:215 FIX-002 Acceptance criteria: Read the updated comment against end, fail and the callers of
+docs/split-ralph/TASKS.md:216 FIX-002 Acceptance criteria: read_earlier_test_paths. Confirm it explains the local binding and that the paths come
+docs/split-ralph/TASKS.md:217 FIX-002 Acceptance criteria: from before the task, including the possibility of an empty array.
+docs/split-ralph/TASKS.md:218 FIX-002 Acceptance criteria: Inspect the diff to confirm the change is limited to the comment and run
+docs/split-ralph/TASKS.md:219 FIX-002 Acceptance criteria: .production-line/check.sh.
+docs/split-ralph/TASKS.md:222 FIX-002 Regression test: none — the correction documents existing behavior. Inspection can verify whether the
+docs/split-ralph/TASKS.md:223 FIX-002 Regression test: comment accurately explains the caller's local binding and where its value comes from.
+docs/split-ralph/TASKS.md:225 FIX-003 done: Read the other forms of declarations, reads and locals
+docs/split-ralph/TASKS.md:227 FIX-003 Finding: R-002
+docs/split-ralph/TASKS.md:228 FIX-003 Severity: P3
+docs/split-ralph/TASKS.md:229 FIX-003 Risk: Low
+docs/split-ralph/TASKS.md:230 FIX-003 Complexity: Medium
+docs/split-ralph/TASKS.md:231 FIX-003 Affected files: .production-line/check-loop-variables.sh, tests/loop_files_test.sh
+docs/split-ralph/TASKS.md:232 FIX-003 May change: none
+docs/split-ralph/TASKS.md:233 FIX-003 Red exceptions: none
+docs/split-ralph/TASKS.md:236 FIX-003 Root cause: .production-line/check-loop-variables.sh knows only some textual forms. A top-level declaration
+docs/split-ralph/TASKS.md:237 FIX-003 Root cause: counts only at the start of a line, with =, and only the first name. A bare name counts as a
+docs/split-ralph/TASKS.md:238 FIX-003 Root cause: read only in ((, in a subscript or a slice after it, and after -eq and the like, not before it.
+docs/split-ralph/TASKS.md:239 FIX-003 Root cause: Only local makes a name local, and only up to the end of its line.
+docs/split-ralph/TASKS.md:242 FIX-003 Expected behavior: With the variable declared above the file that reads it, the checker reports:
+docs/split-ralph/TASKS.md:243 FIX-003 Expected behavior: a bare name on the left of an arithmetic comparison in [[, as in [[ v -gt 0 ]]
+docs/split-ralph/TASKS.md:244 FIX-003 Expected behavior: a bare name as the offset or length of a scalar, as in ${s:v}
+docs/split-ralph/TASKS.md:245 FIX-003 Expected behavior: a bare name in let, as in let v+1
+docs/split-ralph/TASKS.md:246 FIX-003 Expected behavior: each declaration on a line, as in w= v=
+docs/split-ralph/TASKS.md:247 FIX-003 Expected behavior: a declaration without =, as in declare -a v
+docs/split-ralph/TASKS.md:253 FIX-003 Proposed correction: Extend find_reads, add_locals and the reading of top-level declarations in the checker for
+docs/split-ralph/TASKS.md:254 FIX-003 Proposed correction: these forms. A default such as ${v:-x} or ${v:=x} is not an offset. New dependencies: none.
+docs/split-ralph/TASKS.md:257 FIX-003 Acceptance criteria: Each form above gives the result under Expected behavior.
+docs/split-ralph/TASKS.md:258 FIX-003 Acceptance criteria: The checker accepts the live tree, the two moves of the existing test are still reported, and
+docs/split-ralph/TASKS.md:259 FIX-003 Acceptance criteria: .production-line/check.sh passes.
+docs/split-ralph/TASKS.md:262 FIX-003 Regression test: In one new test in tests/loop_files_test.sh, make a chain of two files for each form above, with
+docs/split-ralph/TASKS.md:263 FIX-003 Regression test: the declaration in scripts/ralph.sh and the reader in scripts/loop/. Assert exit code 1 with
+docs/split-ralph/TASKS.md:264 FIX-003 Regression test: the variable and both files for the five reads and declarations, and exit code 0 for the two
+docs/split-ralph/TASKS.md:265 FIX-003 Regression test: locals. Before the fix, the first of these assertions fails.
+docs/split-ralph/REVIEW.md:3 Base: origin/main, 2e35bf85e6c865713fd10aca490b5f09c477275c
+docs/split-ralph/REVIEW.md:4 Merge base: 2e35bf85e6c865713fd10aca490b5f09c477275c
+docs/split-ralph/REVIEW.md:5 Reviewed commit: 7c5010ea08b87df07b1dd09421166922de66ebb1
+docs/split-ralph/REVIEW.md:46 R-001: L-003 names a file that no longer has its mechanism
+docs/split-ralph/REVIEW.md:48 R-001 Severity: P3
+docs/split-ralph/REVIEW.md:50 R-001 File: docs/LEARNINGS.md:125
+docs/split-ralph/REVIEW.md:52 R-001 Decision: APPROVED
+docs/split-ralph/REVIEW.md:53 R-001 Leads to: learning
+docs/split-ralph/REVIEW.md:68 R-002: The gate accepts a shared variable that is declared too high in the chain
+docs/split-ralph/REVIEW.md:70 R-002 Severity: P3
+docs/split-ralph/REVIEW.md:72 R-002 File: scripts/ralph.sh:15
+docs/split-ralph/REVIEW.md:74 R-002 Decision: APPROVED
+docs/split-ralph/REVIEW.md:93 R-003: `end` does not say that it can read a local variable of its caller
+docs/split-ralph/REVIEW.md:95 R-003 Severity: P3
+docs/split-ralph/REVIEW.md:97 R-003 File: scripts/loop/end.sh:24
+docs/split-ralph/REVIEW.md:99 R-003 Decision: APPROVED
+docs/split-ralph/VERIFICATION.md:19 R-002: The gate accepts a shared variable that is declared too high in the chain
+docs/split-ralph/VERIFICATION.md:21 R-002 Status: RESOLVED
+docs/split-ralph/VERIFICATION.md:47 R-003: `end` does not say that it can read a local variable of its caller
+docs/split-ralph/VERIFICATION.md:49 R-003 Status: RESOLVED

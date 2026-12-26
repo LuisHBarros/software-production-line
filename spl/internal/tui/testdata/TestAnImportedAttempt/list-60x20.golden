@@ -1,0 +1,20 @@
+│ Filter     feature .production-line/features/tips        │
+│ Attempts   2 · 0 retries                                 │
+│            2 accepted                                    │
+│ First pass 100% · 1 of 1 finished task · 1 imported      │
+│            task, left out                                │
+│ Duration   median 1m 00s · p95 1m 00s · 1 of 2 attempts  │
+│ Per task   $1.00 · 1 task · 1 task with an imported      │
+│            session, left out                             │
+│ Cost       $1.00 · partial · 1 of 2 attempts             │
+│            1 reported $1.00                              │
+│ Decisions  0 explicit                                    │
+│ Inferred   0 interventions                               │
+╰──────────────────────────────────────────────────────────╯
+╭─ Attempts · 2 ───────────────────────────────────────────╮
+│   T02 3-build #1 · accepted · Low                        │
+│     Dec 26 09:00 · 1m 00s · $1.00 reported · opus        │
+│ > T01 3-build #1 · accepted · imported · unknown risk    │
+│     Dec 25 09:00 · unknown time · unknown cost · unknow… │
+╰──────────────────────────────────────────────────────────╯
+enter open • f filter • esc back • ? help • q quit

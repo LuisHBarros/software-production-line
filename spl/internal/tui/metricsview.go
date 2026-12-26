@@ -1,0 +1,177 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+)
+
+const dot = " · "
+
+// view is the screen without the footer.
+func (m metrics) view() string {
+	if m.inside {
+		return m.attempt.view()
+	}
+	chosen := none
+	if len(m.items) > 0 {
+		chosen = m.items[m.cursor]
+	}
+	return m.sheet.view(m.offset, m.rows(), chosen)
+}
+
+// body is the screen while there are no figures: all lines, and the one with the chosen filter.
+func (m metrics) body(width int) (lines []string, chosen int) {
+	switch {
+	case m.inside:
+		return m.attempt.body(width), 0
+	case m.picker != nil:
+		panel, chosen := m.picker.panel(inner(width))
+		return panel.draw(width), chosen
+	case m.err != nil:
+		return errorPanel(m.err, inner(width)).draw(width), 0
+	}
+	return []string{faint.Render("Reading the metrics…")}, 0
+}
+
+// addLists adds the figures, and a box for each list behind them.
+func (m *metrics) addLists() {
+	width := inner(m.sheet.width)
+	m.sheet.box("Metrics", func() { m.sheet.lines(figures(m.found, width)...) })
+
+	count := len(m.found.Attempts)
+	m.addList("Attempts", count, "", func(i int) (int, func(bool) []string) {
+		one := m.found.Attempts[i]
+		draw := func(chosen bool) []string { return m.attemptRow(one, chosen, width) }
+		if m.filter.Feature == nil {
+			return 3, draw
+		}
+		return 2, draw
+	})
+	note := ""
+	if m.filter.Risk != nil || m.filter.Stage != nil || m.filter.Model != nil {
+		note = "The filters for risk, stage and model do not count here."
+	}
+	m.addInterventions("Explicit decisions", m.found.Decisions, note)
+	m.addInterventions("Inferred interventions", m.found.Inferred,
+		strings.TrimSpace("A program can have done these too. "+note))
+}
+
+func (m *metrics) addInterventions(title string, all []app.Intervention, note string) {
+	m.addList(title, len(all), note, func(i int) (int, func(bool) []string) {
+		draw := func(chosen bool) []string { return m.interventionRow(all[i], chosen, inner(m.sheet.width)) }
+		return len(draw(false)), draw
+	})
+}
+
+// addList adds a box with a note and its items. Each has a height and what draws it.
+func (m *metrics) addList(title string, count int, note string, item func(i int) (int, func(bool) []string)) {
+	m.sheet.box(title+dot+fmt.Sprint(count), func() {
+		if count == 0 {
+			m.sheet.lines("none")
+			return
+		}
+		m.lists = append(m.lists, list{len(m.items), m.sheet.boxes[len(m.sheet.boxes)-1]})
+		if note != "" {
+			m.sheet.lines(faintLines(app.Wrap(note, inner(m.sheet.width)))...)
+		}
+		for i := range count {
+			m.items = append(m.items, m.sheet.item(item(i)))
+		}
+	})
+}
+
+func markOf(chosen bool) string {
+	if chosen {
+		return "> "
+	}
+	return "  "
+}
+
+func faintLines(lines []string) []string {
+	for i, line := range lines {
+		lines[i] = faint.Render(line)
+	}
+	return lines
+}
+
+// attemptRow has always the same number of lines, so that a long list needs no time.
+func (m metrics) attemptRow(one app.Attempt, chosen bool, width int) []string {
+	about := []string{fmt.Sprintf("%s #%d", stepOf(one), one.Number), outcomeStyle(one).Render(app.Visible(app.Outcome(one)))}
+	if one.Imported {
+		about = append(about, "imported") // before the risk, which is cut off first
+	}
+	lines := []string{accent.Render(markOf(chosen)) + strings.Join(append(about, known(one.Risk, " risk")), dot)}
+	if m.filter.Feature == nil {
+		lines = append(lines, "    "+faint.Render(shorten(known(&one.Feature, " feature"), width-4)))
+	}
+	lines = append(lines, "    "+faint.Render(strings.Join([]string{one.StartedAt.Local().Format("Jan _2 15:04"),
+		tookOf(one.Duration, " time"), costOf(one, " cost"), known(one.Model, " model")}, dot)))
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, width, "…")
+	}
+	return lines
+}
+
+// stepOf is the task and the stage of an attempt.
+func stepOf(one app.Attempt) string {
+	if one.Task == nil {
+		return app.Visible(one.Stage)
+	}
+	return app.Visible(*one.Task + " " + one.Stage)
+}
+
+func outcomeStyle(one app.Attempt) lipgloss.Style {
+	switch {
+	case one.Worked:
+		return good
+	case one.Outcome == nil:
+		return faint
+	}
+	return bad
+}
+
+// known is a value, and says what is unknown if nobody knows it.
+func known(value *string, what string) string {
+	if value == nil || *value == "" {
+		return "unknown" + what
+	}
+	return app.Visible(*value)
+}
+
+func tookOf(duration *time.Duration, what string) string {
+	if duration == nil {
+		return "unknown" + what
+	}
+	return app.Took(*duration)
+}
+
+func costOf(one app.Attempt, what string) string {
+	if one.CostNanoUSD == nil || one.CostSource == nil {
+		return "unknown" + what
+	}
+	return app.Visible(app.Dollars(*one.CostNanoUSD) + " " + string(*one.CostSource))
+}
+
+func (m metrics) interventionRow(one app.Intervention, chosen bool, width int) []string {
+	about := strings.ReplaceAll(string(one.Kind), "_", " ") + dot + one.At.Local().Format("Jan _2 15:04")
+	if m.filter.Feature == nil {
+		about += dot + known(&one.Feature, " feature")
+	}
+	lines := entry(accent, markOf(chosen), about, width)
+	return append(lines, faintLines(entry(faint, "    ", strings.ReplaceAll(one.Evidence, "\n", " "), width))...)
+}
+
+// figures has the lines of the box with the figures.
+func figures(found *app.Metrics, width int) []string {
+	var lines []string
+	for _, figure := range app.Figures(found) {
+		lines = append(lines, entry(faint, fmt.Sprintf("%-*s", app.FigureNames, figure.Name), figure.Text, width)...)
+	}
+	return lines
+}

@@ -1,0 +1,20 @@
+╭─ Keys ───────────────────────────────────────────────────╮
+│ ↑ or k       scroll up, or choose the finding or point   │
+│              above                                       │
+│ ↓ or j       scroll down, or choose the finding or point │
+│              below                                       │
+│ enter        open the diff at the line of the finding,   │
+│              or take the chosen point                    │
+│ p            choose the point to compare the reviewed    │
+│              commit with                                 │
+│ esc          go back                                     │
+│ ?            open or close the help                      │
+│ q or ctrl+c  quit                                        │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+? close • q quit

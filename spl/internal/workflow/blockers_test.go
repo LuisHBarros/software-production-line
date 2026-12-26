@@ -1,0 +1,659 @@
+package workflow_test
+
+import (
+	"bufio"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
+)
+
+// framework is the root of this repository.
+const framework = "../../.."
+
+// The cases of a table run at the same time, because the loop takes seconds. testrepo changes the
+// environment, so the repositories are made one after the other in the test itself.
+
+func (r repo) script(name string) string {
+	r.Helper()
+	path, err := filepath.Abs(filepath.Join(framework, "scripts", name))
+	if err != nil {
+		r.Fatal(err)
+	}
+	return path
+}
+
+// loop is what a piece of Bash prints that can call the functions of the loop.
+func (r repo) loop(script string) string {
+	r.Helper()
+	script = `set -euo pipefail; shopt -s inherit_errexit; . "$0"; feature=$1` + "\n" + script
+	cmd := exec.Command("bash", "-c", script, r.script("loop/start.sh"), feature)
+	cmd.Dir = r.root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		r.Fatalf("the loop: %v\n%s", err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// quick gives the project a check and a report that need no Go. A file in tests/ is a test, which
+// passes if it is empty or if src/ has a file with its name.
+func (r repo) quick() {
+	r.Helper()
+	const run = "for t in tests/*; do\n  [[ ! -s $t || -f src/${t##*/} ]] && result=passed || result=failed\n"
+	r.write(".production-line/check.sh", "#!/usr/bin/env bash\n"+run+"  [[ $result == passed ]] || exit 1\ndone\n")
+	r.write(".production-line/test-report.sh", "#!/usr/bin/env bash\n{\n"+run+
+		"  printf '%s\\t%s\\n' \"$result\" \"$t\"\ndone\necho complete; } >\"$PL_TEST_REPORT\"\n")
+	r.write("tests/start", "")
+	r.edit(projectFile, "- Test paths: *_test.go", "- Test paths: tests/")
+	r.write("gate.txt", "") // the other gates are Sources too
+	r.edit(projectFile, "- Gate paths: go.mod", "- Gate paths: gate.txt")
+	r.describe()
+}
+
+// describe commits, and says in PROJECT.md that it describes this commit.
+func (r repo) describe() {
+	r.Helper()
+	sha := r.save("")
+	line := r.at(projectFile, "- Discovered at")
+	text := strings.Split(r.read(projectFile), "\n")
+	for i := range text {
+		if strings.HasPrefix(text[i], "- Discovered at") {
+			text[i] = "- Discovered at: " + sha
+		}
+	}
+	r.write(projectFile, strings.Join(text, "\n"))
+	if line == "" || r.save("") == sha {
+		r.Fatal("nothing was described")
+	}
+}
+
+// ralph runs the real loop. The agent is this piece of Bash, which can kill the loop and commit.
+// It returns the last line that the loop prints.
+func (r repo) ralph(agent string) string {
+	r.Helper()
+	directory := r.TempDir()
+	adapter, pid := filepath.Join(directory, "agent"), filepath.Join(directory, "pid")
+	agent = "#!/usr/bin/env bash\nset -euo pipefail\ncat >/dev/null\nmkdir -p src\n" +
+		`commit() { git add -A; git commit -q --allow-empty -m "$1" -m "Production-Line: tips/$PL_TASK $1"; }
+tick() { sed -i "s/^- \[ \] $PL_TASK /- [x] $PL_TASK /" ` + tasks + `; }
+kill_loop() { kill -9 "$(<` + pid + `)"; exit 1; }
+` + agent
+	if err := os.WriteFile(adapter, []byte(agent), 0o755); err != nil {
+		r.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", "-c", `echo $$ >"$0"; exec "$@"`, pid,
+		r.script("ralph.sh"), "--agent", adapter, feature, "1")
+	cmd.Dir = r.root
+	out, _ := cmd.CombinedOutput() // it waits for the agent too
+	if ctx.Err() != nil {
+		r.Fatalf("the loop hangs:\n%s", out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return lines[len(lines)-1]
+}
+
+// starts runs the loop until its first session, and returns the task and the stage of this one. If
+// the loop refuses to start, they are empty.
+func (r repo) starts() (session, lastLine string) {
+	r.Helper()
+	file := filepath.Join(r.TempDir(), "session")
+	lastLine = r.ralph(`echo "$PL_TASK $PL_STAGE" >` + file + `; exit 3`)
+	text, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
+		r.Fatal(err)
+	}
+	return strings.TrimSpace(string(text)), lastLine
+}
+
+// expectBlockers compares the blockers with these, each one a kind and a reason.
+func (r repo) expectBlockers(got []workflow.Blocker, want ...workflow.Blocker) {
+	r.Helper()
+	for i := range max(len(got), len(want)) {
+		switch {
+		case i >= len(got):
+			r.Errorf("there is no blocker %+v", want[i])
+		case i >= len(want):
+			r.Errorf("there is another blocker %+v", got[i])
+		case got[i] != want[i]:
+			r.Errorf("blocker %d is\n%+v, want\n%+v", i+1, got[i], want[i])
+		}
+	}
+}
+
+// setProtected changes the setting Protected branches.
+func (r repo) setProtected(patterns string) {
+	r.Helper()
+	r.edit(projectFile, "- Base branch: main\n", "- Base branch: main\n- Protected branches: "+patterns+"\n")
+}
+
+// Each case is a loop that would start or not. If there is a blocker, the real loop refuses.
+func TestNextHasTheBlockersOfTheLoop(t *testing.T) {
+	type blocker = workflow.Blocker
+	for name, prepare := range map[string]func(r repo) []blocker{
+		"nothing": func(r repo) []blocker { return nil },
+		"a new file": func(r repo) []blocker {
+			r.write("new.txt", "")
+			return nil
+		},
+		"a detached HEAD": func(r repo) []blocker {
+			r.git("switch", "-q", "--detach")
+			return []blocker{{workflow.Detached, "HEAD is on no branch. Go back to one first"}}
+		},
+		"artifacts that are not committed": func(r repo) []blocker {
+			r.git("rm", "-q", "--cached", plan, tasks)
+			r.git("commit", "-qm", "without them")
+			return []blocker{
+				{workflow.Uncommitted, plan + ": not committed"}, {workflow.Uncommitted, tasks + ": not committed"}}
+		},
+		"PROJECT.md is only added": func(r repo) []blocker {
+			r.git("rm", "-q", "--cached", projectFile)
+			r.git("commit", "-qm", "without it")
+			r.git("add", projectFile)
+			return []blocker{{workflow.Uncommitted, projectFile + ": not committed"}}
+		},
+		"the base branch": func(r repo) []blocker {
+			r.git("branch", "-f", "main", "HEAD")
+			r.git("switch", "-q", "main")
+			return []blocker{{workflow.Protected, r.at(projectFile, "- Base branch") + "main is the base branch"}}
+		},
+		"a protected branch": func(r repo) []blocker {
+			r.setProtected("release/*, `feature/*`")
+			r.describe()
+			return []blocker{{workflow.Protected, r.at(projectFile, "- Protected branches") +
+				"feature/x is a protected branch"}}
+		},
+		"every branch but one is protected": func(r repo) []blocker {
+			r.setProtected("!(hotfix/*)")
+			r.describe()
+			return []blocker{{workflow.Protected, r.at(projectFile, "- Protected branches") +
+				"feature/x is a protected branch"}}
+		},
+		"a protected branch without the plan": func(r repo) []blocker {
+			r.setProtected("feature/*")
+			r.describe()
+			r.git("rm", "-q", "--cached", plan)
+			r.git("commit", "-qm", "without it")
+			return []blocker{{workflow.Uncommitted, plan + ": not committed"},
+				{workflow.Protected, r.at(projectFile, "- Protected branches") + "feature/x is a protected branch"}}
+		},
+		"another branch is protected": func(r repo) []blocker {
+			r.setProtected("feature, x")
+			r.describe()
+			return nil
+		},
+		"changed files": func(r repo) []blocker {
+			r.edit("go.mod", "module", " module")
+			r.git("rm", "-q", "README.md")
+			return []blocker{{workflow.Changed, "uncommitted changes: README.md, go.mod"}}
+		},
+		"a changed source": func(r repo) []blocker {
+			r.write("README.md", "")
+			r.write("bill.go", "package bill\n")
+			r.save("")
+			return []blocker{{workflow.Sources, r.at(projectFile, "- Sources") +
+				"changed since PROJECT.md was written: README.md. Refresh it with project-discovery"}}
+		},
+		"an unknown commit": func(r repo) []blocker {
+			r.edit(projectFile, "- Discovered at: ", "- Discovered at: 0123456")
+			r.save("")
+			return []blocker{{workflow.Sources, r.at(projectFile, "- Discovered at") +
+				"no commit of this repository. Refresh PROJECT.md with project-discovery"}}
+		},
+		"a branch as the commit": func(r repo) []blocker {
+			r.edit(projectFile, "- Discovered at: "+r.git("rev-parse", "HEAD^"), "- Discovered at: feature/x")
+			r.save("")
+			return []blocker{{workflow.Sources, r.at(projectFile, "- Discovered at") +
+				"no commit of this repository. Refresh PROJECT.md with project-discovery"}}
+		},
+		"an open dependency": func(r repo) []blocker {
+			r.edit(tasks, "Depends on: none", "Depends on: T02, T03 and FIX-001")
+			r.write(tasks, r.read(tasks)+"\n- [ ] T02 — Two\n- [x] T03 — Three\n")
+			r.save("")
+			return []blocker{
+				{workflow.Dependency, r.at(tasks, "  Depends on") + "T01 depends on T02, which is open"},
+				{workflow.Dependency, r.at(tasks, "  Depends on") + "T01 depends on FIX-001, which is open"}}
+		},
+		"a dependency that is done": func(r repo) []blocker {
+			r.edit(tasks, "Depends on: none", "Depends on: T02")
+			r.write(tasks, r.read(tasks)+"\n- [x] T02 — Two\n")
+			r.save("")
+			return nil
+		},
+		"a fix": func(r repo) []blocker {
+			r.tasksDone()
+			return nil
+		},
+		"a fix of a rejected finding": func(r repo) []blocker {
+			r.tasksDone()
+			r.decide("REJECTED")
+			r.save("")
+			return []blocker{{workflow.Finding, r.at(review, "- Decision") +
+				"FIX-001 is for R-001, which is REJECTED"}}
+		},
+		"a fix whose review is not committed": func(r repo) []blocker {
+			r.tasksDone()
+			r.git("rm", "-q", "--cached", review)
+			r.git("commit", "-qm", "without it")
+			return []blocker{{workflow.Uncommitted, review + ": not committed"}}
+		},
+		"more than one": func(r repo) []blocker {
+			r.setProtected("feature/*")
+			r.write("README.md", "")
+			r.save("")
+			r.edit("go.mod", "module", " module")
+			return []blocker{
+				{workflow.Protected, r.at(projectFile, "- Protected branches") + "feature/x is a protected branch"},
+				{workflow.Changed, "uncommitted changes: go.mod"},
+				{workflow.Sources, r.at(projectFile, "- Sources") +
+					"changed since PROJECT.md was written: README.md. Refresh it with project-discovery"}}
+		},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			want := prepare(r)
+
+			got := r.next()
+
+			r.expectBlockers(got.Blockers, want...)
+			session, lastLine := r.starts()
+			if (session == "") != (len(want) > 0) {
+				t.Errorf("the loop starts %q, with the last line %s", session, lastLine)
+			}
+			if session != "" && session != got.Task+" "+got.Stage {
+				t.Errorf("the loop starts %q, but next is %s %s", session, got.Task, got.Stage)
+			}
+		})
+	}
+}
+
+// What stops the loop does not stop a person or a stage that commits nothing.
+func TestNextHasOnlyTheBlockersOfItsStage(t *testing.T) {
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		stage   string
+		kinds   []workflow.BlockerKind
+	}{
+		"a review": {func(r repo) {
+			r.withoutFixes()
+			r.tasksDone()
+			r.git("rm", "-q", review)
+			r.save("")
+			r.edit("bill.go", "package bill", "package bill ")
+			r.write("README.md", "")
+			r.setProtected("feature/*")
+		}, workflow.Review, nil},
+		"a decision": {func(r repo) {
+			r.tasksDone()
+			r.decide("PENDING")
+			r.setProtected("feature/*")
+		}, workflow.Decide, nil},
+		"stage 9 commits": {func(r repo) {
+			r.verified()
+			r.learn("APPROVED", "none")
+			r.setProtected("feature/*")
+			r.write("README.md", "")
+		}, workflow.ApplyLearning, []workflow.BlockerKind{workflow.Protected}},
+		"stage 9 without a branch": {func(r repo) {
+			r.verified()
+			r.learn("APPROVED", "none")
+			r.git("switch", "-q", "--detach")
+		}, workflow.ApplyLearning, []workflow.BlockerKind{workflow.Detached}},
+		"nothing left": {func(r repo) {
+			r.everythingDone()
+			r.setProtected("feature/*")
+		}, workflow.Nothing, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			test.prepare(r)
+			got := r.next()
+			if got.Stage != test.stage {
+				t.Errorf("next is %q, want %q", got.Stage, test.stage)
+			}
+			if len(got.Blockers) != len(test.kinds) {
+				t.Fatalf("the blockers are %+v, want %q", got.Blockers, test.kinds)
+			}
+			for i, kind := range test.kinds {
+				if got.Blockers[i].Kind != kind {
+					t.Errorf("a blocker is %+v, want %s", got.Blockers[i], kind)
+				}
+			}
+		})
+	}
+}
+
+// Whatever comes next, it would get in the way of the session.
+func TestNextWaitsForALoopThatRuns(t *testing.T) {
+	for name, prepare := range map[string]func(r *repo){
+		"an open task": func(r *repo) {},
+		"a decision":   func(r *repo) { r.tasksDone(); r.decide("PENDING") },
+		"another worktree": func(r *repo) {
+			other := filepath.Join(r.TempDir(), "worktree")
+			r.git("worktree", "add", "-q", "-b", "other", other)
+			r.root = other
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			prepare(&r)
+			directory := strings.TrimPrefix(r.git("rev-parse", "--absolute-git-dir"), r.root+"/")
+			cmd := exec.Command("bash", "-c", `. "$0"; lock_worktree; echo locked; read -r _ || true`, r.script("loop/start.sh"))
+			cmd.Dir = r.root
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { stdin.Close(); cmd.Wait() }()
+			if line, _ := bufio.NewReader(stdout).ReadString('\n'); line != "locked\n" {
+				t.Fatalf("the loop has no lock: %q", line)
+			}
+
+			r.expectBlockers(r.next().Blockers, workflow.Blocker{Kind: workflow.Locked,
+				Reason: directory + "/production-line.lock: a loop is running, or a session that outlived it"})
+		})
+	}
+}
+
+// The pieces of Bash that play a session.
+const (
+	goodTest = `echo test >tests/T01; commit test; `
+	// A test that passes makes the red not valid.
+	badTest      = `echo test >"tests/$PL_TASK"; : >tests/passes; commit test; `
+	untaggedTest = `echo test >tests/T01; git add -A; git commit -qm test; `
+	rejectedFix  = badTest + `echo >src/FIX-001; tick; commit fix`
+	stage2       = `[[ $PL_STAGE == 3-build ]] || { ` + goodTest + `exit; }; `
+)
+
+// Each case is what a real loop left. The loop starts again if there is no blocker. With one it can
+// start too: only running the checks again shows if what it did not accept is right now.
+func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
+	const (
+		stopped = `: the loop stopped at T01 %s and did not accept it. Look at what the session did, then ` +
+			`start the loop again or commit on top`
+		untagged = `: the loop does not accept the tests of T01, because a commit of its session does not have ` +
+			`the trailer "T01 test". A commit on top does not change that: revert the commits of the task`
+		rejected = `: the loop rejected the tests of %s. A commit on top does not change that: ` +
+			`revert the commits of the task`
+	)
+	evidence := func(task string) string { return ".git/production-line-red/tips-" + task }
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		reason  string // of the blocker, with STATE for the state file, or empty without one
+		refuses bool   // the loop does not start again
+	}{
+		"a session that did nothing": {prepare: func(r repo) { r.ralph(`exit 3`) }},
+		"a loop that was killed":     {prepare: func(r repo) { r.ralph(goodTest + `kill_loop`) }},
+		"a session that left a file": {
+			func(r repo) { r.ralph(`echo >new.txt; exit 3`) },
+			"STATE" + strings.Replace(stopped, "%s", "2-test", 1), true},
+		"a session that changed a gate": {
+			func(r repo) { r.ralph(stage2 + `echo >>gate.txt; commit build`) },
+			"STATE" + strings.Replace(stopped, "%s", "3-build", 1), true},
+		"a person committed on top": {prepare: func(r repo) {
+			r.ralph(stage2 + `echo >>gate.txt; commit build`)
+			r.describe()
+		}},
+		"another feature went on": {
+			func(r repo) {
+				r.ralph(stage2 + `echo >>gate.txt; commit build`)
+				r.git("commit", "-q", "--allow-empty", "-m", "x\n\nProduction-Line: other/T01 test")
+			},
+			"STATE" + strings.Replace(stopped, "%s", "3-build", 1), true},
+		"a person took the commits away": {prepare: func(r repo) {
+			before := r.git("rev-parse", "HEAD")
+			r.ralph(stage2 + `echo >>gate.txt; commit build`)
+			r.git("reset", "-q", "--hard", before)
+		}},
+		"a session without the box": {
+			func(r repo) { r.ralph(stage2 + `echo >src/T01; commit build`) },
+			"STATE" + strings.Replace(stopped, "%s", "3-build", 1), false},
+		"a session that left the branch": {
+			func(r repo) { r.ralph(`git switch -qc other`) },
+			"STATE: the session of T01 2-test began on the branch feature/x. Go back to it", true},
+		"a rejected test": {
+			func(r repo) { r.ralph(badTest) },
+			evidence("T01") + strings.Replace(rejected, "%s", "T01", 1), true},
+		"a rejected test with a commit on top": {
+			func(r repo) { r.ralph(badTest); r.save("") },
+			evidence("T01") + strings.Replace(rejected, "%s", "T01", 1), true},
+		"a rejected test, and the loop ran again": {
+			func(r repo) { r.ralph(badTest); r.save(""); r.starts() },
+			evidence("T01") + strings.Replace(rejected, "%s", "T01", 1), true},
+		"a rejected test that was reverted": {prepare: func(r repo) {
+			r.ralph(badTest)
+			r.git("revert", "--no-edit", "HEAD")
+		}},
+		// For an open task the loop looks only at the commits of the branch itself.
+		"a rejected test, and a merge brings the revert": {
+			func(r repo) {
+				r.ralph(badTest)
+				r.git("switch", "-qc", "side")
+				r.git("revert", "--no-edit", "HEAD")
+				r.git("switch", "-q", branch)
+				r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+			},
+			evidence("T01") + strings.Replace(rejected, "%s", "T01", 1), true},
+		"a rejected fix, and only its test was reverted": {
+			func(r repo) {
+				r.tasksDone()
+				r.ralph(rejectedFix)
+				r.git("revert", "--no-edit", "HEAD^")
+			},
+			evidence("FIX-001") + strings.Replace(rejected, "%s", "FIX-001", 1), true},
+		"a rejected test that was removed": {prepare: func(r repo) {
+			r.ralph(badTest)
+			r.git("reset", "-q", "--hard", "HEAD^")
+		}},
+		"a rejected fix with a commit on top": {
+			func(r repo) {
+				r.tasksDone()
+				r.ralph(rejectedFix)
+				r.save("")
+			},
+			evidence("FIX-001") + strings.Replace(rejected, "%s", "FIX-001", 1), true},
+		"a test without a trailer": {
+			func(r repo) { r.ralph(untaggedTest + `exit 3`) }, "STATE" + untagged, true},
+		"a test without a trailer, and a commit on top": {
+			func(r repo) { r.ralph(untaggedTest + `exit 3`); r.save("") }, "STATE" + untagged, true},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			test.prepare(r)
+
+			got := r.next()
+
+			var want []workflow.Blocker
+			if test.reason != "" {
+				reason := test.reason
+				if strings.HasPrefix(reason, "STATE") {
+					reason = r.stateFile() + strings.TrimPrefix(reason, "STATE")
+				}
+				want = []workflow.Blocker{{Kind: workflow.Stopped, Reason: reason}}
+			}
+			r.expectBlockers(got.Blockers, want...)
+			session, lastLine := r.starts()
+			if (session == "") != test.refuses {
+				t.Errorf("the loop starts %q, with the last line %s", session, lastLine)
+			}
+		})
+	}
+}
+
+// Rejected tests count until the reverts that the loop looks at have all of them.
+func TestNextFollowsTheRevertsOfRejectedTests(t *testing.T) {
+	for name, steps := range map[string][2]func(r repo){
+		// The first step leaves something to judge, and the second one nothing.
+		"a fix": {func(r repo) {
+			r.tasksDone()
+			r.ralph(rejectedFix)
+			r.git("revert", "--no-edit", "HEAD^")
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		"a fix whose test is of an earlier session": {func(r repo) {
+			r.tasksDone()
+			r.ralph(badTest + `exit 3`)
+			r.ralph(`echo >src/FIX-001; tick; commit fix`)
+			r.expectStopped()
+			r.git("revert", "--no-edit", "HEAD")
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^^") }},
+		"a test without a trailer": {func(r repo) {
+			r.ralph(goodTest + `: >tests/passes; git add -A; git commit -qm test; exit 3`)
+			r.save("")
+			r.expectStopped()
+			r.starts() // now there is a verdict too
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		// The loop cannot tell the commit of the person from those of the session.
+		"a test of a session that was killed": {func(r repo) {
+			r.ralph(goodTest + `: >tests/passes; commit test; kill_loop`)
+			r.write("notes.txt", "")
+			r.save("")
+			r.starts()
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^") }},
+		"a fix of a session that was killed": {func(r repo) {
+			r.tasksDone()
+			r.ralph(rejectedFix + `; kill_loop`)
+			r.save("")
+			r.starts()
+		}, func(r repo) { r.git("revert", "--no-edit", "HEAD^", "HEAD^^") }},
+		"the second of two commits with tests": {func(r repo) {
+			r.ralph(goodTest + `: >tests/passes; commit test`)
+			r.git("switch", "-qc", "side")
+			r.git("revert", "--no-edit", "HEAD")
+			r.git("switch", "-q", branch)
+			r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+		}, func(r repo) {
+			r.git("commit", "-q", "--allow-empty", "-m", "This reverts commit "+r.git("rev-parse", "HEAD^")+".")
+		}},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			steps[0](r)
+			r.expectStopped()
+			steps[1](r)
+			r.expectBlockers(r.next().Blockers)
+			if session, lastLine := r.starts(); session == "" {
+				t.Errorf("the loop does not start: %s", lastLine)
+			}
+		})
+	}
+}
+
+// expectStopped wants one blocker, about what the loop left.
+func (r repo) expectStopped() {
+	r.Helper()
+	if got := r.next(); len(got.Blockers) != 1 || got.Blockers[0].Kind != workflow.Stopped {
+		r.Errorf("the blockers are %+v, want one that is %s", got.Blockers, workflow.Stopped)
+	}
+}
+
+// The file with a verdict stays until the loop judges the task again. So it can be about an attempt
+// that a person took back, and says nothing about the session after it.
+func TestNextDoesNotTakeAnOldVerdictForANewSession(t *testing.T) {
+	const again = `echo again >tests/$PL_TASK; commit test; exit 3`
+	revertFix := func(r repo) {
+		r.tasksDone()
+		r.ralph(rejectedFix)
+		r.git("revert", "--no-edit", "HEAD", "HEAD^")
+	}
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		stopped string // the task and the stage of the blocker, or empty without one
+	}{
+		"a fix":                      {func(r repo) { revertFix(r); r.ralph(again) }, "FIX-001 6-fix-execution"},
+		"a fix with a commit on top": {func(r repo) { revertFix(r); r.ralph(again); r.save("") }, ""},
+		"a fix that is done, with a commit on top": {func(r repo) {
+			revertFix(r)
+			r.ralph(`echo test >tests/$PL_TASK; commit test; echo >src/$PL_TASK; tick; commit fix; exit 3`)
+			r.save("")
+		}, ""},
+		// The loop judges a fix only if its box is ticked.
+		"a fix whose rejected test is back": {func(r repo) {
+			revertFix(r)
+			r.ralph(`exit 3`)
+			r.git("revert", "--no-edit", "HEAD")
+			r.ralph(`echo >src/other; commit fix; exit 3`)
+		}, "FIX-001 6-fix-execution"},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			test.prepare(r)
+
+			got := r.next()
+
+			var want []workflow.Blocker
+			if test.stopped != "" {
+				want = []workflow.Blocker{{Kind: workflow.Stopped, Reason: r.stateFile() + ": the loop stopped at " +
+					test.stopped + " and did not accept it. Look at what the session did, then start the loop again " +
+					"or commit on top"}}
+			}
+			r.expectBlockers(got.Blockers, want...)
+			if session, lastLine := r.starts(); session == "" && lastLine != "ralph: DONE: no open tasks" {
+				t.Errorf("the loop does not start: %s", lastLine)
+			}
+		})
+	}
+}
+
+// stateFile is the one file about a session that the loop has not accepted.
+func (r repo) stateFile() string {
+	r.Helper()
+	files, err := filepath.Glob(filepath.Join(r.root, ".git", "production-line.*"))
+	if err != nil {
+		r.Fatal(err)
+	}
+	for _, file := range files {
+		if filepath.Ext(file) != ".lock" {
+			return ".git/" + filepath.Base(file)
+		}
+	}
+	r.Fatal("the loop left no state file")
+	return ""
+}
+
+// The loop has to look at the session first, because it cannot tell its commits from later ones. If
+// the loop comes next anyway, that is no blocker.
+func TestNextLetsTheLoopLookAtAKilledSession(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.withoutFixes()
+	r.describe()
+	r.ralph(stage2 + `echo >src/T01; tick; commit build; kill_loop`)
+
+	got := r.next()
+
+	if got.Stage != workflow.FixPlanning {
+		t.Errorf("next is %q, want %q", got.Stage, workflow.FixPlanning)
+	}
+	r.expectBlockers(got.Blockers, workflow.Blocker{Kind: workflow.Stopped, Reason: r.stateFile() +
+		": T01 3-build was interrupted, and nobody checked it. Start the loop once before you commit"})
+	if _, lastLine := r.starts(); lastLine != "ralph: DONE: no open tasks" {
+		t.Errorf("the loop ends with %s", lastLine)
+	}
+	r.expectBlockers(r.next().Blockers)
+}

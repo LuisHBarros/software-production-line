@@ -1,0 +1,119 @@
+{
+  "filter": {
+    "feature": "docs/other",
+    "risk": null
+  },
+  "figures": {
+    "attempts": 2,
+    "outcomes": {
+      "accepted": 0,
+      "expected_red": 0,
+      "rejected_red": 1,
+      "failed": 0,
+      "timed_out": 0,
+      "cancelled": 0,
+      "unknown": 1
+    },
+    "retries": 1,
+    "first_pass": {
+      "passed_tasks": 0,
+      "finished_tasks": 0,
+      "partly_imported_tasks": 0,
+      "imported_tasks_left_out": 0,
+      "rate": null
+    },
+    "duration_seconds": {
+      "median": 0.5,
+      "p95": 0.5,
+      "attempts": 1,
+      "unknown_attempts": 1
+    },
+    "cost_usd": {
+      "total": null,
+      "partial": false,
+      "attempts": 0,
+      "unknown_attempts": 2,
+      "reported": {
+        "total": null,
+        "attempts": 0
+      },
+      "estimated": {
+        "total": null,
+        "attempts": 0
+      },
+      "per_finished_task": null,
+      "finished_tasks": 0,
+      "imported_tasks_left_out": 0,
+      "per_finished_task_unknown_attempts": 2,
+      "per_finished_task_partial": false
+    },
+    "explicit_decisions": 0,
+    "inferred_interventions": 1
+  },
+  "attempts": [
+    {
+      "id": 3,
+      "feature": "docs/other",
+      "run_id": 3,
+      "task": "T01",
+      "stage": "2-test",
+      "attempt": 1,
+      "risk": null,
+      "outcome": "red_rejected",
+      "reason": null,
+      "retry": false,
+      "imported": false,
+      "started_at": "2026-12-26T09:00:00Z",
+      "ended_at": "2026-12-26T09:00:00.5Z",
+      "duration_seconds": 0.5,
+      "tool": null,
+      "model": null,
+      "effort": null,
+      "tokens_in": null,
+      "tokens_out": null,
+      "cost_usd": null,
+      "cost_source": null,
+      "before_sha": "a1",
+      "after_sha": null,
+      "log_path": null
+    },
+    {
+      "id": 4,
+      "feature": "docs/other",
+      "run_id": 4,
+      "task": "T01",
+      "stage": "2-test",
+      "attempt": 2,
+      "risk": null,
+      "outcome": null,
+      "reason": null,
+      "retry": true,
+      "imported": false,
+      "started_at": "2026-12-26T09:00:00Z",
+      "ended_at": null,
+      "duration_seconds": null,
+      "tool": null,
+      "model": null,
+      "effort": null,
+      "tokens_in": null,
+      "tokens_out": null,
+      "cost_usd": null,
+      "cost_source": null,
+      "before_sha": "a1",
+      "after_sha": null,
+      "log_path": null
+    }
+  ],
+  "interventions": [
+    {
+      "id": 3,
+      "feature": "docs/other",
+      "at": "2026-12-26T09:30:00Z",
+      "kind": "manual_commit",
+      "source": "inferred",
+      "evidence": "e5, by hand",
+      "ref": "e5",
+      "sha": "e5"
+    }
+  ]
+}

@@ -1,0 +1,282 @@
+// Package tui is the terminal interface of spl. It only shows what internal/app says, and has no rule
+// of the workflow.
+package tui
+
+import (
+	"context"
+	"slices"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+)
+
+// model is the home screen, and the findings, the metrics and the diff that can be over it.
+type model struct {
+	directory     string
+	width, height int
+
+	status *app.Status // the last one that could be read, or nil
+	err    error       // of the last request. The screen shows it instead of the status
+	wanted string      // the feature that was asked for. Without one the branch says which it is
+	// The number of the last request. An answer to an earlier one comes too late.
+	asked int
+	// features is the status that had the features to choose from, for the way back to them.
+	features *app.Status
+	cursor   int // the chosen one of the features
+
+	help   bool
+	offset int // the first line on the screen, if not all of them fit
+
+	reviewing bool // the screen is the findings, unless the diff is over them
+	findings  findings
+	measuring bool // the screen is the metrics, unless the diff is over them
+	metrics   metrics
+	comparing bool // the screen is the diff
+	diff      diff
+}
+
+// New is the app for the project that has this directory.
+func New(directory string) tea.Model { return model{directory: directory} }
+
+func (m model) Init() tea.Cmd { return m.request() }
+
+type statusMsg struct {
+	asked  int
+	status *app.Status
+	err    error
+}
+
+// request asks for the status without stopping the app.
+func (m model) request() tea.Cmd {
+	asked, directory, feature := m.asked, m.directory, m.wanted
+	return func() tea.Msg {
+		status, err := app.ReadStatus(context.Background(), directory, feature)
+		return statusMsg{asked, status, err}
+	}
+}
+
+// read asks for the status of a feature. What is on the screen stays until the answer is there.
+func (m model) read(feature string) (model, tea.Cmd) {
+	m.asked++
+	m.wanted = feature
+	return m, m.request()
+}
+
+// set takes the answer. If it is an error, the keys for the feature still work with the status before it.
+func (m model) set(msg statusMsg) model {
+	if msg.asked != m.asked {
+		return m
+	}
+	before := m.content()
+	if m.err = msg.err; m.err == nil {
+		m.status = msg.status
+		if m.status.Next == nil {
+			m = m.setFeatures()
+		}
+	}
+	if m.help || m.isCovered() { // the offset is the one of that screen
+		return m
+	}
+	if m.content() != before {
+		m.offset = 0
+	}
+	return m.scroll(0)
+}
+
+// content says what the home screen is about.
+func (m model) content() string {
+	switch {
+	case m.err != nil:
+		return "error"
+	case m.status == nil:
+		return ""
+	}
+	return "status of " + m.status.Feature
+}
+
+// setFeatures keeps the chosen feature if the new list has it.
+func (m model) setFeatures() model {
+	features := m.status.Features
+	if m.features != nil && m.cursor < len(m.features.Features) {
+		if place := slices.Index(features, m.features.Features[m.cursor]); place != none {
+			m.cursor = place
+		}
+	}
+	m.cursor = max(min(m.cursor, len(features)-1), 0)
+	m.features = m.status
+	return m
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.diff, _ = m.diff.update(msg)
+		m.metrics = m.metrics.resize(msg.Width, msg.Height)
+		m = m.scroll(0)
+	case statusMsg:
+		m = m.set(msg)
+	case reviewMsg:
+		m.findings = m.findings.setReview(msg)
+	case laterPointsMsg:
+		m.findings = m.findings.setPoints(msg)
+	case metricsMsg:
+		m.metrics = m.metrics.set(msg)
+	case attemptMsg:
+		m.metrics.attempt = m.metrics.attempt.set(msg)
+	case tea.KeyPressMsg:
+		return m.press(msg)
+	default:
+		var cmd tea.Cmd
+		m.diff, cmd = m.diff.update(msg)
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	typing := m.comparing && m.diff.search.typing
+	switch {
+	case key.Matches(msg, stopKey), key.Matches(msg, quitKey) && !typing:
+		return m, tea.Quit
+	case key.Matches(msg, helpKey) && !typing, m.help && key.Matches(msg, backKey):
+		m.help, m.offset = !m.help, 0
+	case !m.help && m.isCovered() && !m.scrollsLines(msg):
+		return m.pressCover(msg)
+	case key.Matches(msg, upKey):
+		return m.move(-1), nil
+	case key.Matches(msg, downKey):
+		return m.move(1), nil
+	case !m.help && !m.isCovered():
+		return m.pressHome(msg)
+	}
+	return m, nil
+}
+
+// isCovered says if another screen is over the home screen.
+func (m model) isCovered() bool { return m.comparing || m.reviewing || m.measuring }
+
+// pressCover handles a key on the screen that is over the home screen. The way back reads the status
+// again, because it can be old by now.
+func (m model) pressCover(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.offset = 0
+	m, cmd := m.pressTop(msg)
+	if !m.isCovered() {
+		return m.read(m.wanted)
+	}
+	return m, cmd
+}
+
+// pressTop handles a key on the one of these screens that the person sees.
+func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
+	switch {
+	case m.comparing:
+		var cmd tea.Cmd
+		m.diff, cmd, m.comparing = m.diff.press(msg)
+		return m, cmd
+	case m.reviewing:
+		return m.pressFindings(msg)
+	}
+	return m.pressMetrics(msg)
+}
+
+func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch {
+	case key.Matches(msg, openKey) && m.choosing():
+		feature := m.status.Features[m.cursor]
+		m.status, m.offset = nil, 0
+		return m.read(feature)
+	case key.Matches(msg, againKey):
+		return m.read(m.wanted)
+	case key.Matches(msg, diffKey) && m.canCompare():
+		m.comparing, m.offset = true, 0
+		m.diff, cmd = m.diff.open(m.directory, m.status.Feature)
+	case key.Matches(msg, findingsKey) && m.canCompare():
+		m.reviewing, m.offset = true, 0
+		m.findings, cmd = m.findings.open(m.directory, m.status.Feature)
+	case key.Matches(msg, metricsKey) && m.canMeasure():
+		m.measuring, m.offset = true, 0
+		m.metrics, cmd = m.metrics.open(m.directory, m.status.Feature)
+	case key.Matches(msg, backKey) && m.canGoBack():
+		m.status, m.err, m.offset = m.features, nil, 0
+		return m.read("")
+	}
+	return m, cmd
+}
+
+// pressMetrics handles a key on the screen with the metrics. The diff of an attempt is over it.
+func (m model) pressMetrics(msg tea.KeyPressMsg) (model, tea.Cmd) {
+	var cmd tea.Cmd
+	if one := m.metrics.attempt; m.metrics.inside && one.canCompare() && key.Matches(msg, diffKey) {
+		m.comparing = true
+		m.diff, cmd = m.diff.openPoints(m.directory, one.about.Feature, one.record.Before, one.record.After)
+		return m, cmd
+	}
+	m.metrics, cmd, m.measuring = m.metrics.press(msg)
+	return m, cmd
+}
+
+// pressFindings handles a key on the screen with the findings. The diff of one of them is over it.
+func (m model) pressFindings(msg tea.KeyPressMsg) (model, tea.Cmd) {
+	var cmd tea.Cmd
+	if finding := m.findings.chosen(); finding != nil && key.Matches(msg, openKey) {
+		m.comparing = true
+		m.findings.asked++ // points that are still being read would hide the findings later
+		m.diff, cmd = m.diff.openFinding(m.directory, m.findings.feature, *m.findings.review, *finding)
+		return m, cmd
+	}
+	m.findings, cmd, m.reviewing = m.findings.press(msg)
+	return m, cmd
+}
+
+// move goes to another feature, or scrolls if there is none to choose.
+func (m model) move(by int) model {
+	if !m.choosing() {
+		return m.scroll(by)
+	}
+	m.cursor = min(max(m.cursor+by, 0), len(m.status.Features)-1)
+	return m
+}
+
+// scrollsLines says if the arrows scroll an error of the screen over the home screen, as they do there.
+func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
+	var err error
+	switch {
+	case m.comparing && m.diff.picker == nil:
+		err = m.diff.err
+	case m.comparing:
+	case m.measuring:
+		err = m.metrics.problem()
+	case m.findings.picker == nil:
+		err = m.findings.err
+	}
+	return err != nil && (key.Matches(msg, upKey) || key.Matches(msg, downKey))
+}
+
+func (m model) scroll(by int) model {
+	lines, _ := m.body()
+	m.offset = min(max(m.offset+by, 0), max(len(lines)-m.rows(), 0))
+	return m
+}
+
+// choosing says if the arrows choose a feature.
+func (m model) choosing() bool {
+	return !m.help && !m.isCovered() && m.err == nil &&
+		m.status != nil && m.status.Next == nil && len(m.status.Features) > 0
+}
+
+// canGoBack says if there are features to go back to, from one of them or from an error.
+func (m model) canGoBack() bool {
+	return !m.help && m.wanted != "" && (m.err != nil || m.status != nil)
+}
+
+// canCompare says if there is a feature with points to compare.
+func (m model) canCompare() bool {
+	return !m.help && m.status != nil && m.status.Next != nil && m.status.Feature != ""
+}
+
+// canMeasure says if there is a project with metrics, which needs no feature.
+func (m model) canMeasure() bool { return !m.help && m.status != nil }

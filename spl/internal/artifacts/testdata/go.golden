@@ -1,0 +1,27 @@
+.production-line/features/tips/PLAN.md:3 Status: APPROVED
+.production-line/features/tips/PLAN.md:15 AC-01: `AddTip` adds the percentage to the total. Half a cent or more is rounded up.
+.production-line/features/tips/PLAN.md:16 AC-02: The parts of `Split` add up to the total.
+.production-line/features/tips/TASKS.md:10 T01 open: Add a tip to a total
+.production-line/features/tips/TASKS.md:12 T01 Requirements: AC-01
+.production-line/features/tips/TASKS.md:13 T01 Depends on: none
+.production-line/features/tips/TASKS.md:14 T01 Risk: Low
+.production-line/features/tips/TASKS.md:17 T01 Expected behavior: AddTip(1000, 10) is 1100, and AddTip(1010, 15) is 1162.
+.production-line/features/tips/TASKS.md:20 T01 Verification: A unit test with an exact tip and one that is rounded.
+.production-line/features/tips/TASKS.md:24 FIX-001 open: Split the remainder too
+.production-line/features/tips/TASKS.md:26 FIX-001 Finding: R-001
+.production-line/features/tips/TASKS.md:27 FIX-001 Severity: P1
+.production-line/features/tips/TASKS.md:28 FIX-001 Risk: Low
+.production-line/features/tips/TASKS.md:29 FIX-001 Complexity: Low
+.production-line/features/tips/TASKS.md:30 FIX-001 Affected files: bill.go, bill_test.go
+.production-line/features/tips/TASKS.md:33 FIX-001 Root cause: The division drops the remainder, and nothing gives it to anybody.
+.production-line/features/tips/TASKS.md:36 FIX-001 Expected behavior: The parts add up to the total and differ by at most one cent.
+.production-line/features/tips/TASKS.md:39 FIX-001 Proposed correction: Give one more cent to the first people, as many as the remainder.
+.production-line/features/tips/TASKS.md:42 FIX-001 Acceptance criteria: AC-02
+.production-line/features/tips/TASKS.md:45 FIX-001 Regression test: Split(1000, 3) is 334, 333, 333.
+.production-line/features/tips/REVIEW.md:3 Base: main, @COMMIT@
+.production-line/features/tips/REVIEW.md:4 Merge base: @COMMIT@
+.production-line/features/tips/REVIEW.md:5 Reviewed commit: @COMMIT@
+.production-line/features/tips/REVIEW.md:23 R-001: Split loses cents if the total is not a multiple
+.production-line/features/tips/REVIEW.md:25 R-001 Severity: P1
+.production-line/features/tips/REVIEW.md:27 R-001 File: bill.go:8
+.production-line/features/tips/REVIEW.md:29 R-001 Decision: APPROVED

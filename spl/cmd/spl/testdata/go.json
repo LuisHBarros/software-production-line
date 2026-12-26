@@ -1,0 +1,12 @@
+{
+  "project": "bill",
+  "branch": "feature/x",
+  "feature": ".production-line/features/tips",
+  "next": {
+    "stage": "2-test",
+    "task": "T01",
+    "reason": ".production-line/features/tips/TASKS.md:10: T01 is open",
+    "blockers": []
+  },
+  "features": []
+}

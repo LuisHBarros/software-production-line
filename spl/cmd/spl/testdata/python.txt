@@ -1,0 +1,6 @@
+Project   slugs
+Branch    feature/unique-slugs
+Feature   docs/unique-slugs
+Next      2-test T01
+          docs/unique-slugs/TASKS.md:10: T01 is open
+Blockers  none

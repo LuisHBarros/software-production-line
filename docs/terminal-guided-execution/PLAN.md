@@ -1,6 +1,6 @@
 # Terminal: guided execution and decisions
 
-- Status: PROPOSED
+- Status: APPROVED
 
 <!-- Only a person changes the status to APPROVED. -->
 
@@ -39,6 +39,9 @@ Starts after `docs/terminal-diffs-metrics` is merged.
 - AC-08: A finding can be decided while its diff is on the screen.
 - AC-09: `ralph.sh` still runs without `spl`, and the adapters still run without the new
   variables.
+- AC-10: `spl loop` learns what the loop does from its events, and not from a text that a session can
+  print too. Without `PL_EVENTS_FILE`, `ralph.sh` prints the same and ends with the same exit codes
+  as before.
 
 ## Business Invariants
 
@@ -52,6 +55,8 @@ Starts after `docs/terminal-diffs-metrics` is merged.
 - `ralph.sh` runs stages 2, 3 and 6. Nothing runs 0, 1, 4, 5, 7, 8 or 9 today.
 - `scripts/loop/prompt.sh` builds the text of a session from `production-line.md`, the prompt
   and its skills. Stage 4 writes `REVIEW.md` only "in direct-write mode".
+- `spl loop` reads the lines that `ralph.sh` prints for a person. A session can print the same lines,
+  and DONE and LIMIT both exit 0.
 - The adapters run headless: `claude -p` and `codex exec`. They get `PL_TASK`, `PL_STAGE` and
   `PL_ALLOWED_COMMANDS`, and the arguments after `--`.
 - Risk exists only on tasks.
@@ -93,6 +98,24 @@ func Resolve(task *artifacts.Task, stage string, run RunFile, user UserConfig) (
 
 - `adapters/route.sh` calls `spl route resolve --format env`, then runs `adapters/<tool>.sh`
   with `PL_MODEL` and `PL_EFFORT`. `ralph.sh --agent route` needs no change.
+- Events of the loop: if `PL_EVENTS_FILE` is set, `ralph.sh` appends one line of JSON to that file for
+  each event, and still prints what it prints today. It takes the variable out of its environment
+  first, so that no session, check or test gets it.
+
+  ```json
+  {"v":1,"event":"start","feature":"docs/tips","sha":"…"}
+  {"v":1,"event":"session","task":"T01","stage":"2-test","sha":"…"}
+  {"v":1,"event":"red","task":"T01","valid":false,"reason":"…","evidence":"<path>"}
+  {"v":1,"event":"accepted","task":"T01","stage":"3-build","sha":"…"}
+  {"v":1,"event":"warning","text":"…"}
+  {"v":1,"event":"end","outcome":"FAILED","task":"T01","stage":"3-build","reason":"…","sha":"…"}
+  ```
+
+  `outcome` is DONE, LIMIT, FAILED, CANCELLED or USAGE. A usage error has only its `end`.
+- `spl loop` makes the file beside its logs, with mode 0600, and removes it after the run. If its first
+  whole line is version 1, only the file counts, and the output is shown and logged but not read.
+  If there is no such line, for example with an older framework or another version, `spl` reads the
+  output as in phase 1. It never uses both, so nothing is stored twice.
 - Decisions: read the file and its blob hash, change one field, write to a temporary file in
   the same directory, compare the hash again, rename, run `scripts/artifacts.sh <feature-dir>`,
   restore on failure, else `git commit` that file alone with `docs: approve <what> of <feature>`.
@@ -102,12 +125,14 @@ func Resolve(task *artifacts.Task, stage string, run RunFile, user UserConfig) (
 - Routing rules in `PROJECT.md`: rejected, every routing change would reset its approval, which
   approves commands, not cost.
 - Building prompts in Go: rejected, two copies drift.
+- Events on stdout or on an inherited file descriptor: rejected, a session could write there too.
 - An interactive mode outside the adapters: rejected, what depends on one agent stays in
   `adapters/`.
 
 ## Affected Components
 
-`spl/`, `scripts/session-text.sh` (new), `adapters/`, `templates/TASKS.md`, `templates/RUN.md`
+`spl/`, `scripts/session-text.sh` (new), `scripts/ralph.sh`,
+`scripts/loop/`, `adapters/`, `templates/TASKS.md`, `templates/RUN.md`
 (new), `scripts/artifacts.sh`, `README.md`.
 
 ## API and Data Contracts
@@ -116,6 +141,8 @@ func Resolve(task *artifacts.Task, stage string, run RunFile, user UserConfig) (
   --stage <stage> [--task <id>]`, `spl route resolve --format env`, `spl decide <file> <id>
   <status>` (interactive terminal only).
 - Adapter variables above; exit 64 means unsupported option.
+- `PL_EVENTS_FILE` and the events above. A new field keeps the version. Another meaning of a field, or
+  an event that goes away, gets a new one.
 
 ## Failure Scenarios
 
@@ -124,6 +151,9 @@ func Resolve(task *artifacts.Task, stage string, run RunFile, user UserConfig) (
 - `artifacts.sh` fails after the write: the file is restored and the problems are shown.
 - The interactive session ends without `PLAN.md`: Continue stays on Requirements and says so.
 - A route names a tool without an adapter: the preview stops with the name.
+- The events end without an `end`, or in the middle of a line: the outcome is UNKNOWN, never DONE. An
+  event that `spl` does not know is stored as `log`.
+- The loop cannot write its events: it goes on without them and prints a warning.
 
 ## Test Strategy
 

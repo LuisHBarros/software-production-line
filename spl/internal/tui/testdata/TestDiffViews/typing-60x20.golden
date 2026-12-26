@@ -1,0 +1,20 @@
+Merge base 0000000 → HEAD 0000000
+1/4 discount.go
+── unified ─────────────────────────────────────────────────
+modified discount.go
+@@ -5,6 +5,7 @@ package bill
+ 5  5   type Rule struct {
+ 6  6       Name    string
+ 7  7       Percent int
+    8 +     Reason  string // why the customer gets it, for 
+        example "a birthday" or "a member"
+ 8  9   }
+ 9 10   
+10 11   // Apply takes the discounts from a total.
+@@ -17,7 +18,7 @@ func Apply(rules []Rule, total int) int {
+17 18   
+18 19   // Names lists the discounts.
+19 20   func Names(rules []Rule) []string {
+20    -     var names []string
+   21 +     names := make([]string, 0, len(rules))
+/names                             enter search • esc cancel

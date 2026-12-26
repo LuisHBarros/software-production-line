@@ -1,0 +1,20 @@
+╭─ Keys ───────────────────────────────────────────────────╮
+│ ↑ or k         scroll up, or choose the line above       │
+│ ↓ or j         scroll down, or choose the line below     │
+│ pgup or b      one page up                               │
+│ pgdn or space  one page down                             │
+│ home or g      go to the start                           │
+│ end or G       go to the end                             │
+│ tab            next list: attempts, decisions,           │
+│                interventions                             │
+│ shift+tab      start of the list, or the list before     │
+│ enter          open the chosen attempt, or take the      │
+│                chosen filter                             │
+│ f              filter by feature, risk, stage or model   │
+│ esc            go back                                   │
+│ ?              open or close the help                    │
+│ q or ctrl+c    quit                                      │
+╰──────────────────────────────────────────────────────────╯
+
+
+? close • q quit

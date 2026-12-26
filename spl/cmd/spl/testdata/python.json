@@ -1,0 +1,12 @@
+{
+  "project": "slugs",
+  "branch": "feature/unique-slugs",
+  "feature": "docs/unique-slugs",
+  "next": {
+    "stage": "2-test",
+    "task": "T01",
+    "reason": "docs/unique-slugs/TASKS.md:10: T01 is open",
+    "blockers": []
+  },
+  "features": []
+}
