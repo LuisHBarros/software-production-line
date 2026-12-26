@@ -35,9 +35,13 @@ Starts after the prerequisites in `docs/terminal-roadmap.md` are done.
   `FAILED`, `USAGE`, `CANCELLED` or `UNKNOWN`.
 - AC-06: Retries, human interventions, tokens and cost are recorded when they are known. Unknown
   is stored as NULL and shown as unknown, never as 0. Secrets are redacted from stored logs.
+  A cost says if it was reported or estimated. An intervention says if it was an explicit decision
+  or is inferred, and what shows it.
 - AC-07: The metrics view filters by feature, risk, stage and model. It shows the sample size,
   first-pass rate, median and p95 duration and cost per accepted task, and opens the evidence of
-  any attempt. An expected Red is counted apart from a failed run. Metrics export to JSON and CSV.
+  any attempt. An expected Red is counted apart from a failed run. A total with unknown costs is
+  marked as partial, and explicit decisions are counted apart from inferred interventions. Metrics
+  export to JSON and CSV, with the same figures as on the screen.
 - AC-08: `.production-line/check.sh` passes, and `ralph.sh` works on the fixtures without `spl`.
 
 ## Business Invariants
@@ -45,6 +49,7 @@ Starts after the prerequisites in `docs/terminal-roadmap.md` are done.
 - `spl` never writes an artifact in this phase, never commits, never pushes.
 - Git and the Markdown files win over the database. The database only adds history.
 - A missing value is never 0.
+- Costs are added as whole numbers, so a total never depends on rounding.
 
 ## Existing Architecture
 
@@ -94,29 +99,53 @@ worktrees and never committed. Logs are files beside it with mode 0600, redacted
 
 ```sql
 CREATE TABLE runs (
-  id INTEGER PRIMARY KEY, kind TEXT NOT NULL,         -- loop | stage | eval | replay
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL,         -- loop | stage | eval | replay | import
   feature TEXT NOT NULL, branch TEXT NOT NULL, worktree TEXT NOT NULL,
   start_sha TEXT NOT NULL, end_sha TEXT, framework_sha TEXT,
-  adapter TEXT NOT NULL, args TEXT,                    -- redacted
+  adapter TEXT,                                        -- NULL only for an import
+  args TEXT,                                           -- redacted
   started_at TEXT NOT NULL, ended_at TEXT,
   outcome TEXT,                                        -- DONE LIMIT FAILED USAGE CANCELLED UNKNOWN
   result_line TEXT, exit_code INTEGER, parent_run_id INTEGER REFERENCES runs(id));
 CREATE TABLE attempts (
   id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id),
+  feature TEXT NOT NULL DEFAULT '',                    -- the one of the run
   task TEXT, stage TEXT NOT NULL, attempt INTEGER NOT NULL, risk TEXT,
   before_sha TEXT NOT NULL, after_sha TEXT,
   tool TEXT, model TEXT, effort TEXT, route_rule TEXT,
   started_at TEXT NOT NULL, ended_at TEXT,
   outcome TEXT,              -- accepted red_valid red_rejected failed cancelled timeout
-  reason TEXT, tokens_in INTEGER, tokens_out INTEGER, cost_usd REAL, log_path TEXT);
+  reason TEXT, tokens_in INTEGER, tokens_out INTEGER, log_path TEXT,
+  cost_nanousd INTEGER CHECK (cost_nanousd >= 0),      -- billionths of a US dollar
+  cost_source TEXT                                     -- reported | estimated
+    CHECK ((cost_source IS NULL) = (cost_nanousd IS NULL)));
+CREATE UNIQUE INDEX one_number ON attempts (feature, coalesce(task, ''), stage, attempt);
 CREATE TABLE events (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, attempt_id INTEGER,
   at TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE red_verdicts (attempt_id INTEGER PRIMARY KEY, valid INTEGER NOT NULL,
   reasons TEXT, evidence TEXT NOT NULL);
 CREATE TABLE interventions (id INTEGER PRIMARY KEY, feature TEXT NOT NULL, at TEXT NOT NULL,
-  kind TEXT NOT NULL, sha TEXT, note TEXT); -- manual_commit restart decision cancel
+  kind TEXT NOT NULL,        -- manual_commit restart decision cancel
+  source TEXT NOT NULL,      -- explicit | inferred
+  evidence TEXT NOT NULL,    -- what shows it, redacted
+  ref TEXT NOT NULL,         -- the commit, run or decision that it is about
+  sha TEXT, UNIQUE (feature, kind, ref));
 CREATE VIRTUAL TABLE search USING fts5(feature, kind, ref, body);
 ```
+
+Migration 1 made the first version of this schema (T11). Migration 2 brings it to the one above, and
+only T20 writes it. It changes columns in place, so the runs and attempts of a database that is in use
+stay. No spl has stored a cost or an intervention yet.
+
+A cost is a whole number of billionths of a US dollar. The decimal that a tool prints is read as text
+and rounded once, half up. `reported` is what the provider says that it charged. `estimated` is worked
+out from tokens and prices, also if the tool does that itself. A cost that nobody gives is NULL, and a
+known zero is 0.
+
+An intervention is `explicit` only if a commit without a trailer of a session sets a value that only
+a person may set: `APPROVED`, `REJECTED` or `DEFERRED`. A commit without a trailer, a restart and a
+cancel can also come from a program, so they are `inferred`. The same event is stored once, also if spl
+reads it again.
 
 ## Alternatives Considered
 
@@ -125,6 +154,9 @@ CREATE VIRTUAL TABLE search USING fts5(feature, kind, ref, body);
 - Parsing the agent output in `ralph.sh`: rejected, the loop stays agent-agnostic.
 - Waiting for phase 2 to record runs: rejected, metrics need history from the first build, so
   this phase ships a thin `spl loop` wrapper.
+- Costs as floating point numbers: rejected, ten times 0.1 is not 1, and the screen and an export could
+  differ.
+- Counting every commit without a trailer as a person's: rejected, a program makes such commits too.
 
 ## Affected Components
 
@@ -137,8 +169,9 @@ file only), `README.md`.
   [-- args]`, `spl metrics [--feature --risk --stage --model] [--export json|csv]`,
   `spl import <feature-dir>`.
 - Adapter: if `PL_USAGE_FILE` is set, the adapter appends one line of JSON per session:
-  `{"task","stage","tool","model","tokens_in","tokens_out","cost_usd"}`, with null for unknown.
-  Without it, nothing changes.
+  `{"task","stage","tool","model","tokens_in","tokens_out","cost_usd","cost_source"}`, with null for
+  unknown. `cost_source` is `reported` or `estimated`, and null if `cost_usd` is. Without the
+  variable, nothing changes.
 - Stage 2 may add empty functions and types in any package listed under Proposed Design, for every
   task of this phase.
 - `spl` uses the framework in `SPL_FRAMEWORK_DIR` if it is set, else the clone that it was built
