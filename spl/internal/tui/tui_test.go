@@ -243,7 +243,7 @@ func TestScroll(t *testing.T) {
 	s := open(t, blocked(t), sizes[0], "Blockers")
 	s.press(slices.Repeat([]tea.KeyPressMsg{down}, 50)...)
 	end := s.quit()
-	contains(t, end, last, "╰", "↑/↓ scroll")
+	contains(t, end, last, "╰", "↑/↓ more • d diff • f findings • m metrics • ? help • q quit")
 	lacks(t, end, "Status")
 
 	s = open(t, blocked(t), sizes[0], "Blockers")
@@ -302,7 +302,7 @@ func TestChooseAFeature(t *testing.T) {
 			s.press(append(test.keys, enter)...)
 			s.waitFor("Blockers")
 			screen := s.quit()
-			contains(t, screen, "Feature "+test.want, test.want+"/", "esc features")
+			contains(t, screen, "Feature "+test.want, test.want+"/", "esc back")
 			lacks(t, screen, "Choose one")
 		})
 	}
