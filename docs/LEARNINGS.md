@@ -396,14 +396,14 @@ tests, so no gate path, dependency or Source changes.
 ## L-009 — Compare the words of the framework with those that spl knows
 
 - Category: Consistency of repeated rules
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 1
 - Severity: Medium
 - Prevention: test
-- Mechanism: a new test in `spl/internal/artifacts/`, and Change these together in `CLAUDE.md`
+- Mechanism: `TestTheWordsAreThoseOfTheFramework` and `TestSplReadsTheTemplatesOfTheFramework` in `spl/internal/artifacts/framework_test.go`
 - First observed: 2026-12-26
 - Last observed: 2026-12-26
-- Enforcement commit: none
+- Enforcement commit: 234698f4ff532357412ad159a0c8aaaaec37bd1a
 
 ### Evidence
 
@@ -421,40 +421,43 @@ with `templates/` or with the words that `scripts/artifacts.sh` accepts. So a ne
 
 ### Action
 
-A Go test reads `scripts/artifacts.sh` and compares each list of statuses, and each field that it looks for,
-with a list in the test of those that `spl` handles. It also fills in the placeholders of the templates, reads
-them with `artifacts.Read`, and expects a value for each field that `spl` uses. A failure names the word, the
-file and the Go packages to change. In `CLAUDE.md`, the entries on stages, tasks, settings, and fields and
-statuses name the Go packages with the same rules.
+One test takes each list of statuses, field and setting that a function of `scripts/artifacts.sh` looks for, and
+compares them with a list of what `spl` knows. Another one fills in the placeholders of the templates, reads them
+with `artifacts.Read`, and expects a value for each field that `spl` uses. A failure names the word, the function or
+the file, and the Go packages to look at. A third test runs both rules on the mistakes of R-010 and similar ones.
+In `CLAUDE.md`, four entries under Change these together name the Go packages with the same rules.
 
 `CLAUDE.md` is a Source of `PROJECT.md`, which needs a refresh and an approval before the loop runs here again
 in any case, because `spl/go.mod` changed.
 
 ### Verification
 
-- Not implemented. In a trial outside the branch, the comparison passed with the current files, failed for a new
-  decision `DUPLICATE` in `scripts/artifacts.sh`, and failed when Decision had another name in
-  `templates/REVIEW.md`. The tests of `artifacts`, `project` and `diffs` passed with both changes.
+- Added the decision `DUPLICATE` to `scripts/artifacts.sh` and renamed the line Decision in `templates/REVIEW.md`.
+  The first test failed and named `check_review` and `DUPLICATE`, the second one named `REVIEW.md` and Decision.
+- Before this, the tests of `artifacts`, `project` and `diffs` passed with both changes.
+- With the current files all tests of the package and `tests/text_test.sh` passed. The whole gate runs in the check
+  of the pull request.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
 - Remaining limitations: The list in the test is written by hand, so somebody can add a word there without a rule
-  for it in `spl`. The test does not see a rule that keeps its words and changes its meaning. It depends on how
-  `scripts/artifacts.sh` writes its lists.
+  for it in `spl`. The test does not see a rule that keeps its words and changes its meaning, a new field of a
+  template that no script checks, or the names of the stages. It depends on how `scripts/artifacts.sh` writes its
+  lists: a list in another form than today's is not found.
 
 ## L-010 — Print every text of spl through one function that makes it safe
 
 - Category: Output safety
-- Status: APPROVED
+- Status: ENFORCED
 - Occurrences: 1
 - Severity: Low
 - Prevention: test
-- Mechanism: a new test in `spl/cmd/spl/`, beside `say` in `spl/cmd/spl/main.go`
+- Mechanism: `TestNothingElsePrints` in `spl/cmd/spl/print_test.go`
 - First observed: 2026-12-26
 - Last observed: 2026-12-26
-- Enforcement commit: none
+- Enforcement commit: af82a62d013da415dc9f7af6b00dc39d0c28a3f7
 
 ### Evidence
 
@@ -472,26 +475,28 @@ two places still did.
 
 ### Action
 
-Text on stdout gets one function too, as `say` is for stderr. A Go test reads every Go file of `spl/` that is
-not a test, and fails for any other call that writes to stdout or stderr, or that gives one of them to a
-library, such as an encoder of JSON. It names the file and the line. The exceptions are in the test, each with
-its reason: what an agent prints, the exports and the JSON of the status, and the usage text. A second test runs
-the rule on the original mistakes and on code that is right.
+`show` in `spl/cmd/spl/main.go` makes every text safe that `spl` prints, and `say` uses it. `pass` prints JSON and
+CSV for a program. The test reads every Go file of `spl/` that is not a test. It fails for any other call that
+writes to stdout or stderr, or that gives one of them to a library, such as an encoder of JSON, and names the file
+and the line. An `io.Writer` that a function gets counts as one of the two. A second test runs the rule on the seven
+original places, on similar ones and on code that is right.
+
+The exceptions are six functions, each with its reason: `show`, `pass`, `say` of a session, and three in
+`spl/internal/agents/session.go` that pass on what an agent prints. One that does not print any more fails too.
 
 ### Verification
 
-- Not implemented. A trial outside the repository listed the calls that write to one of the two. In the reviewed
-  commit six of the seven raw places are among them, and in the code after FIX-003 all three that were left. It did
-  not look for an encoder, which was the seventh. In the current code it lists 21 calls: 16 in `spl/cmd/spl`, and 5
-  that pass on what an agent prints.
+- Ran the test on the code of `spl` at the reviewed commit. It named all seven places. After FIX-003 it named the
+  three that were left.
+- With the current code all Go tests passed. The whole gate runs in the check of the pull request.
 
 ### Effectiveness
 
 - Recurrences after enforcement: 0
 - False positives: 0
 - Remaining limitations: The test does not see what the screens draw, where `app.Wrap` and `app.Visible` stay a rule
-  for people. It sees a stream by its name, so one behind another name gets past it. A text in an exception is
-  not checked.
+  for people. It sees a stream by its name or as an `io.Writer` that a function gets, so one in a field or a variable
+  with another name gets past it. What `pass` prints has to be safe before.
 
 ## Without a learning
 
