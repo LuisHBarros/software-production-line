@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,12 +45,14 @@ type Recorder struct {
 	run     store.Run
 	current *session // the last one that the loop started
 	result  *Line    // the last one that looks like it
+	lost    bool     // a session may be missing
 	usage   string   // the problem with the arguments
 }
 
 type session struct {
 	*row
 	task    string
+	since   time.Time // when the loop wrote the state file for it, by the clock of the file system
 	attempt store.Attempt
 	verdict *store.RedVerdict
 }
@@ -99,7 +102,7 @@ func (r *Recorder) started(at time.Time) {
 }
 
 // output hears a line that the loop, or something that it runs, printed.
-func (r *Recorder) output(text string) {
+func (r *Recorder) output(text string, late bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	line, at := Read(text), time.Now()
@@ -112,6 +115,7 @@ func (r *Recorder) output(text string) {
 	case Session:
 		if !r.opens(line, at) {
 			line.Kind = Log
+			r.lost = r.lost || late
 		}
 	case Red:
 		if !r.judges(line, at) {
@@ -128,7 +132,7 @@ func (r *Recorder) output(text string) {
 }
 
 // problem hears a line on stderr. The loop prints there only what is wrong with its arguments.
-func (r *Recorder) problem(text string) {
+func (r *Recorder) problem(text string, _ bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	if r.usage == "" && strings.HasPrefix(text, name) {
@@ -148,6 +152,10 @@ func (r *Recorder) event(line Line, at time.Time) {
 // opens starts an attempt, and is false if the loop has not started this session now. The loop starts
 // one only after it has accepted the session before.
 func (r *Recorder) opens(line Line, at time.Time) bool {
+	info, err := os.Stat(r.sessionFile)
+	if err != nil {
+		return false
+	}
 	state, err := gitx.Recorded(r.sessionFile)
 	if err != nil || state["task"] != line.Task || state["stage"] != line.Stage || r.current.is(line.Task, line.Stage) {
 		return false
@@ -163,7 +171,7 @@ func (r *Recorder) opens(line Line, at time.Time) bool {
 	}
 	attempt := store.Attempt{Task: &line.Task, Stage: line.Stage, Risk: r.risk(line.Task), BeforeSHA: before,
 		Tool: new(agents.Tool(r.about.Adapter)), Model: r.model, Effort: r.effort, StartedAt: at}
-	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, attempt: attempt}
+	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, since: info.ModTime(), attempt: attempt}
 	return true
 }
 
@@ -211,6 +219,10 @@ func (r *Recorder) judges(line Line, at time.Time) bool {
 	if !r.current.is(line.Task, workflow.Test) && !r.current.is(line.Task, workflow.FixExecution) {
 		return r.current == nil
 	}
+	// The evidence of an earlier attempt stays until the loop judges this one.
+	if info, err := os.Stat(evidence); err != nil || info.ModTime().Before(r.current.since) {
+		return false
+	}
 	text, err := os.ReadFile(evidence)
 	if err != nil {
 		return false
@@ -250,7 +262,13 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 		r.endsWith(at)
 	}
 	r.out.updateRun(r.run, r.about.Args)
-	return r.out.finish()
+	if err := r.out.finish(); err != nil {
+		return err
+	}
+	if r.lost {
+		return errors.New("the output was paused for so long that a session may be missing")
+	}
+	return nil
 }
 
 // endsWith settles the last session by the result of the loop.
