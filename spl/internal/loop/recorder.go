@@ -280,13 +280,17 @@ func (r *Recorder) risk(task string) *string {
 		return nil
 	}
 	for _, found := range artifacts.TasksIn(file, string(text)) {
-		if found.ID != task {
-			continue
+		if found.ID == task {
+			return riskOf(found)
 		}
-		for _, field := range found.Fields {
-			if field.Name == "Risk" && field.Lines[0].Text != "" {
-				return &field.Lines[0].Text
-			}
+	}
+	return nil
+}
+
+func riskOf(task artifacts.Task) *string {
+	for _, field := range task.Fields {
+		if field.Name == "Risk" && field.Lines[0].Text != "" {
+			return &field.Lines[0].Text
 		}
 	}
 	return nil
@@ -373,7 +377,7 @@ func (r *Recorder) endsWith(at time.Time) {
 	case r.result == nil:
 		// It prints which tasks are finished only right before the result.
 		if last.attempt.Outcome == nil || last.ended(store.Accepted) {
-			last.attempt.Reason = new("no result line")
+			last.attempt.Reason = new(noResult)
 			r.ends(store.Failed, at)
 			return // nobody checked what it did, and it can still run
 		}

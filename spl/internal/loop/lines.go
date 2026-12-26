@@ -39,6 +39,9 @@ const (
 
 	// interrupted is the reason of a loop that got Ctrl+C or a signal.
 	interrupted = "interrupted"
+
+	// noResult is the reason of a session whose loop was killed. It can have gone on alone.
+	noResult = "no result line"
 )
 
 // The known lines. In scripts/, run_session prints the first, judge_red the second, and end the others.

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 
@@ -110,6 +111,8 @@ const (
 		started_at, ended_at, outcome, result_line, exit_code, parent_run_id`
 	runMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
+	insertRun = "INSERT INTO runs (" + runColumns + ") VALUES " + runMarks
+
 	attemptColumns = `run_id, task, stage, attempt, risk, before_sha, after_sha, tool, model, effort,
 		route_rule, started_at, ended_at, outcome, reason, tokens_in, tokens_out, log_path, cost_nanousd,
 		cost_source`
@@ -186,7 +189,7 @@ func (s *Store) AddRun(ctx context.Context, run *Run) error {
 	if err := run.check(); err != nil {
 		return err
 	}
-	return s.add(ctx, &run.ID, "INSERT INTO runs ("+runColumns+") VALUES "+runMarks, run.fields())
+	return s.add(ctx, &run.ID, insertRun, run.fields())
 }
 
 // UpdateRun writes every field of a run that was added before.
@@ -224,21 +227,23 @@ func (s *Store) AddAttempt(ctx context.Context, attempt *Attempt) error {
 func (s *Store) StartAttempt(ctx context.Context, attempt *Attempt) error {
 	started := *attempt
 	// One transaction, so that no other program starts one with the same number in between.
-	err := s.inTransaction(ctx, func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, `SELECT 1 + coalesce(max(attempt), 0) FROM attempts
-			WHERE feature = (SELECT feature FROM runs WHERE id = ?)
-				AND coalesce(task, '') = coalesce(?, '') AND stage = ?`,
-			started.RunID, started.Task, started.Stage)
-		if err := row.Scan(&started.Number); err != nil {
-			return err
-		}
-		return insert(ctx, tx, &started.ID, insertAttempt, started.fields())
-	})
+	err := s.inTransaction(ctx, func(tx *sql.Tx) error { return start(ctx, tx, &started) })
 	if err != nil {
 		return err
 	}
 	*attempt = started
 	return nil
+}
+
+func start(ctx context.Context, tx *sql.Tx, attempt *Attempt) error {
+	row := tx.QueryRowContext(ctx, `SELECT 1 + coalesce(max(attempt), 0) FROM attempts
+		WHERE feature = (SELECT feature FROM runs WHERE id = ?)
+			AND coalesce(task, '') = coalesce(?, '') AND stage = ?`,
+		attempt.RunID, attempt.Task, attempt.Stage)
+	if err := row.Scan(&attempt.Number); err != nil {
+		return err
+	}
+	return insert(ctx, tx, &attempt.ID, insertAttempt, attempt.fields())
 }
 
 // ErrChanged says that somebody added an attempt after the last one that the caller knows.
@@ -248,6 +253,34 @@ var ErrChanged = errors.New("the database has got another attempt in the meantim
 // error. The caller chose the attempts by what the database had, up to the one with the ID last. If it has a newer
 // one, the error is ErrChanged.
 func (s *Store) AddImport(ctx context.Context, run *Run, attempts []Attempt, last int64) error {
+	if err := run.check(); err != nil {
+		return err
+	}
+	added, all := *run, slices.Clone(attempts)
+	err := s.inTransaction(ctx, func(tx *sql.Tx) error {
+		var newest int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(id), 0) FROM attempts").Scan(&newest); err != nil {
+			return err
+		}
+		if newest != last {
+			return ErrChanged
+		}
+		if err := insert(ctx, tx, &added.ID, insertRun, added.fields()); err != nil {
+			return err
+		}
+		for i := range all {
+			all[i].RunID = added.ID
+			if err := start(ctx, tx, &all[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	*run = added
+	copy(attempts, all)
 	return nil
 }
 

@@ -70,8 +70,8 @@ func (s *story) imports() (lines []string) {
 	}
 	again, err := Import(s.t.Context(), s.root, feature)
 	s.must(err)
-	if len(again.Attempts) > 0 || again.Sessions != found.Sessions {
-		s.t.Errorf("the next import adds %+v, and finds %d sessions after %d", again.Attempts, again.Sessions, found.Sessions)
+	if len(again.Attempts) > 0 || again.Commits != found.Commits {
+		s.t.Errorf("the next import adds %+v, and finds %d commits after %d", again.Attempts, again.Commits, found.Commits)
 	}
 	return lines
 }

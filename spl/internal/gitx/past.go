@@ -103,7 +103,30 @@ func (r Repository) Versions(commits, paths []string, counts func(path string) b
 
 // Texts has a file as each of these commits has it, by the SHA of the commit. Those without the file are left out.
 func (r Repository) Texts(commits []string, path string) (map[string]string, error) {
-	return nil, nil
+	git, err := r.background()
+	if err != nil || len(commits) == 0 {
+		return nil, err
+	}
+	var input strings.Builder
+	for _, one := range commits {
+		input.WriteString(one + ":" + path + "\n")
+	}
+	// A line for each commit: "<object> blob <size>", or what else is there.
+	lines := strings.Split(git.run(input.String(), false, "cat-file", "--batch-check"), "\n")
+	var files []change
+	for i, one := range commits {
+		if git.err == nil && i < len(lines) {
+			if object, _, ok := strings.Cut(lines[i], " blob "); ok && fullSHA.MatchString(object) {
+				files = append(files, change{commit: one, object: object})
+			}
+		}
+	}
+	texts := git.texts(files)
+	found := map[string]string{}
+	for _, one := range files {
+		found[one.commit] = texts[one.object]
+	}
+	return found, git.err
 }
 
 // Missing has those of these commits that Git has removed, as it does after a while with what no branch has.
