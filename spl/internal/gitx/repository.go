@@ -56,14 +56,18 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 		return "", false, err
 	}
 	sha := git.sha(commit)
-	if sha == "" {
+	if sha == "" || !filepath.IsLocal(path) {
 		return "", false, git.err
 	}
-	blob := git.answer(revParse, "-q", "--verify", sha+":"+path)
-	if blob == "" || git.line("cat-file", "-t", blob) != "blob" {
+	git.env = append(git.env, "GIT_LITERAL_PATHSPECS=1")
+	// The object of a submodule is not in this repository, so Git can only say here what it is.
+	entry, _, _ := strings.Cut(git.run("", false, "ls-tree", "--full-tree", "-z", sha, "--", path), "\x00")
+	about, name, _ := strings.Cut(entry, "\t") // "<mode> <type> <object>", and the path
+	fields := strings.Fields(about)
+	if len(fields) != 3 || fields[1] != "blob" || name != path {
 		return "", false, git.err
 	}
-	text := git.run("", false, "cat-file", "blob", blob)
+	text := git.run("", false, "cat-file", "blob", fields[2])
 	return text, git.err == nil, git.err
 }
 

@@ -83,32 +83,63 @@ func (r *review) follow(finding artifacts.Finding) Finding {
 			followed.Stale = stale
 		}
 		if isThere && followed.Place.Path == "" {
-			followed.Place = place
+			followed.Place = place.Place
 		}
 	}
 	return followed
 }
 
-// withLine is a file and its line, or the first of its lines: bill.go:8 or bill.go:8-12.
-var withLine = regexp.MustCompile(`^(.+?):([0-9]+)`)
+// span is a place with all of its lines.
+type span struct {
+	Place
+	last int // the same as Line if there is only one
+}
 
-// places are the ones that a finding names, with commas between them. What has no line can be anything,
-// such as the name of a function, so it counts only if it is a file.
-func (r *review) places(text string) []Place {
-	var places []Place
+// withLines is a text up to a line or a range of them: bill.go:8 or bill.go:8-12.
+var withLines = regexp.MustCompile(`(.+?):([0-9]+)(?:[-–]([0-9]+))?`)
+
+// places are the ones that a finding names, in its order.
+func (r *review) places(text string) []span {
+	var places []span
 	text = strings.ReplaceAll(text, "`", "")
 	for _, part := range strings.FieldsFunc(text, func(char rune) bool { return char == ',' || char == '\n' }) {
-		part = strings.TrimSpace(part)
-		if match := withLine.FindStringSubmatch(part); match != nil {
-			places = append(places, Place{Path: r.file(match[1]), Line: number(match[2])})
+		end := 0
+		for _, match := range withLines.FindAllStringSubmatchIndex(part, -1) {
+			first, last := number(part[match[4]:match[5]]), 0
+			if match[6] >= 0 {
+				last = number(part[match[6]:match[7]])
+			}
+			places = append(places, r.named(part[match[2]:match[3]], first, max(first, last))...)
+			end = match[1]
+		}
+		places = append(places, r.named(part[end:], 0, 0)...)
+	}
+	return places
+}
+
+// marks can be around the name of a file in a sentence.
+const marks = "()[]\"';"
+
+// named has the files in a text. The lines are those of the last one, or 0. The text can be the name of
+// one file, with spaces in it, or have other words, which count only if they look like a path. Without a
+// line such a word can be anything, so it also has to be a file.
+func (r *review) named(text string, first, last int) []span {
+	text = strings.TrimSpace(text)
+	if name := r.file(text); r.text(name) != nil {
+		return []span{{Place{Path: name, Line: first}, last}}
+	}
+	var places []span
+	words := strings.Fields(text)
+	for i, word := range words {
+		word = strings.TrimRight(strings.TrimLeft(word, marks), marks+".")
+		if i > 0 && !strings.ContainsAny(word, "./") {
 			continue
 		}
-		name, _, _ := strings.Cut(part, " ")
-		for _, name := range []string{part, name} {
-			if name := r.file(name); r.text(name) != nil {
-				places = append(places, Place{Path: name})
-				break
-			}
+		name := r.file(word)
+		if i == len(words)-1 && first > 0 {
+			places = append(places, span{Place{Path: name, Line: first}, last})
+		} else if r.text(name) != nil {
+			places = append(places, span{Place{Path: name}, 0})
 		}
 	}
 	return places
@@ -142,7 +173,7 @@ func (r *review) text(name string) *fileText {
 }
 
 // fate says why a place is stale, if it is, and if the file is still there and had this line.
-func (r *review) fate(place Place) (stale string, isThere bool) {
+func (r *review) fate(place span) (stale string, isThere bool) {
 	text := r.text(place.Path)
 	if text == nil {
 		return "the reviewed commit has no file " + place.Path, false
@@ -165,14 +196,43 @@ func (r *review) fate(place Place) (stale string, isThere bool) {
 	if place.Line == 0 {
 		return change, true
 	}
-	switch line := file.Line(place.Line); line {
-	case 0:
-		return fmt.Sprintf("%s, and line %d is gone or different", change, place.Line), true
-	case place.Line:
-		return fmt.Sprintf("%s, but line %d is the same", change, line), true
-	default:
-		return fmt.Sprintf("%s, and line %d is now line %d", change, place.Line, line), true
+	return change + ", " + file.fate(place.Line, min(place.last, len(text.lines))), true
+}
+
+// fate says what became of some lines of the old version.
+func (f File) fate(first, last int) string {
+	are, different := "is", "gone or different"
+	if last > first {
+		are, different = "are", "different"
 	}
+	old := lines(first, last)
+	switch line := f.moved(first, last); line {
+	case 0:
+		return fmt.Sprintf("and %s %s %s", old, are, different)
+	case first:
+		return fmt.Sprintf("but %s %s the same", old, are)
+	default:
+		return fmt.Sprintf("and %s %s now %s", old, are, lines(line, line+last-first))
+	}
+}
+
+// moved is where some lines start in the new version, and 0 if they are not all there, one after the
+// other.
+func (f File) moved(first, last int) int {
+	start := f.Line(first)
+	for i := first; i <= last; i++ {
+		if line := f.Line(i); line == 0 || line-start != i-first {
+			return 0
+		}
+	}
+	return start
+}
+
+func lines(first, last int) string {
+	if first == last {
+		return fmt.Sprintf("line %d", first)
+	}
+	return fmt.Sprintf("lines %d to %d", first, last)
 }
 
 const none = -1
