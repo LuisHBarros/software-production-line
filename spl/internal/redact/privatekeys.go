@@ -46,53 +46,82 @@ type blocks struct {
 // lines that another stream printed in between. If the text is not complete, the end can still follow.
 func privateKeys(text string, complete bool) blocks {
 	b := blocks{undecided: len(text)}
-	last := span{0, 0} // the first end of a block after the place where the search is
-	searched := 0      // for the lines of open blocks
-	seen, line := 0, 0 // the last line that begins before a place
+	search := keySearch{text: text}
 	for at := 0; ; {
-		next := strings.Index(text[at:], "BEGIN")
-		if next < 0 {
+		start, body := search.start(at)
+		if start < 0 {
 			return b
 		}
-		at += next
-		from := max(0, at-len("----- "))
-		match := beginKey.FindStringIndex(text[from:min(len(text), at+200)])
-		if match == nil || from+match[0] > at {
-			at += len("BEGIN")
-			continue
-		}
-		start, body := from+match[0], from+match[1]
-		at = body
-		if last.start < body {
-			last = span{len(text), len(text) + widestKey + 1}
-			if end := endKey.FindStringIndex(text[body:]); end != nil {
-				last = span{body + end[0], body + end[1]}
-			}
-		}
-		if last.end <= body+widestKey {
-			at = last.end
-			b.found.add(start, at)
+		if end := search.end(body); end >= 0 {
+			b.found.add(start, end)
+			at = end
 			continue
 		}
 		if !complete && len(text) < body+widestKey {
 			b.undecided = start
 			return b
 		}
-		to := min(len(text), body+widestKey)
-		if next := strings.LastIndexByte(text[seen:to], '\n'); next >= 0 {
-			line = seen + next + 1
-		}
-		seen = to
-		if to < len(text) && line > body {
-			to = line
-		}
-		b.found.add(start, body)
+		to := search.lines(body)
 		// A line that is longer comes before no key.
 		before := text[max(0, start-widestMargin):start]
-		b.found.addOpenKey(text, before[lineAt(before, len(before)):], max(body, searched), to)
+		b.found.add(start, body)
+		b.found.addOpenKey(text, before[lineAt(before, len(before)):], max(body, search.done), to)
 		b.open = append(b.open, span{start, to})
-		searched = max(searched, to)
+		search.done = max(search.done, to)
+		at = body
 	}
+}
+
+// keySearch looks through a text from left to right, and reads no part of it again for the next block.
+type keySearch struct {
+	text string
+	next span // the first end of a block after the last start
+	seen int  // up to here the last line is known
+	line int  // where it begins
+	done int  // up to here the lines of open blocks were searched
+}
+
+// start finds the next first line of a block, and where it ends. It returns -1 if there is none.
+func (k *keySearch) start(at int) (start, body int) {
+	for ; ; at += len("BEGIN") {
+		next := strings.Index(k.text[at:], "BEGIN")
+		if next < 0 {
+			return -1, -1
+		}
+		at += next
+		from := max(0, at-len("----- "))
+		match := beginKey.FindStringIndex(k.text[from:min(len(k.text), at+200)])
+		if match != nil && from+match[0] <= at {
+			return from + match[0], from + match[1]
+		}
+	}
+}
+
+// end finds where the block ends, and is -1 if that is too far away.
+func (k *keySearch) end(body int) int {
+	if k.next.start < body {
+		k.next = span{len(k.text), len(k.text) + widestKey + 1}
+		if end := endKey.FindStringIndex(k.text[body:]); end != nil {
+			k.next = span{body + end[0], body + end[1]}
+		}
+	}
+	if k.next.end > body+widestKey {
+		return -1
+	}
+	return k.next.end
+}
+
+// lines is how far the lines of a block without an end can go: over whole lines, if there are any.
+func (k *keySearch) lines(body int) int {
+	to := min(len(k.text), body+widestKey)
+	if next := strings.LastIndexByte(k.text[k.seen:to], '\n'); next >= 0 {
+		k.line = k.seen + next + 1
+	}
+	k.seen = to
+	if to < len(k.text) && k.line > body {
+		return k.line
+	}
+	return to
 }
 
 // addOpenKey adds what looks like a key after the start of a block. That can also be only a name in a text,
