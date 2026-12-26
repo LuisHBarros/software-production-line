@@ -242,10 +242,20 @@ func (w *writer) addCancel(run store.Run, terminal bool) {
 }
 
 func (w *writer) intervene(ctx context.Context, db *store.Store, all ...store.Intervention) error {
+	_, err := intervene(ctx, db, w.secrets, all)
+	return err
+}
+
+// intervene adds those that the database does not have, without their secrets, and returns them.
+func intervene(ctx context.Context, db *store.Store, secrets *redact.Secrets, all []store.Intervention) (added []store.Intervention, err error) {
 	for i := range all {
-		all[i].Evidence = w.secrets.Text(all[i].Evidence)
+		all[i].Evidence = secrets.Text(all[i].Evidence)
 	}
-	return db.ChooseInterventions(ctx, func(known []store.Intervention) []store.Intervention { return onlyNew(known, all) })
+	err = db.ChooseInterventions(ctx, func(known []store.Intervention) []store.Intervention {
+		added = onlyNew(known, all)
+		return added
+	})
+	return added, err
 }
 
 // asJSON keeps where each argument begins and ends.

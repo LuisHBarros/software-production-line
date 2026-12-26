@@ -322,6 +322,10 @@ and the quality gates pass.
   - First-pass rate: tasks accepted at attempt 1 over tasks finished. Median and p95 duration of
     attempts. Cost per accepted task: all attempt costs over accepted tasks, and how many
     attempts had no cost. With one or more of those, the figure is marked as partial.
+  - A task that only an import shows is left out of the first-pass rate, and one that an import shows
+    in part counts there as not passed. The cost per task leaves both out, and is partial if an import
+    shows a task that is not finished. Each figure has its own sample size and says how many tasks are
+    left out.
   - Costs are added in billionths of a dollar. The figures say how much was reported and how much
     estimated. If no attempt has a cost, the figure is unknown and not 0.
   - Explicit decisions and inferred interventions are two figures, never one sum.
@@ -382,6 +386,9 @@ and the quality gates pass.
     adds nothing.
   - The run has the kind `import` and no adapter, because Git does not know it. An imported attempt
     gets the next free number of its feature, task and stage.
+  - It also adds the decisions of T15 that the database does not have, also if there is no session to
+    add. Each is there once, whether an import or a run finds it first.
 
   Verification:
   - A test on a fixture run by the fake agent without `spl`, imported twice.
+  - Tests of a decision after the last run, before and after another run, and after a rebase.

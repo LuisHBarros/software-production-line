@@ -226,7 +226,7 @@ func TestATaskThatALaterRunAccepted(t *testing.T) {
 		"an import after the next task": {failed + `docs/tips T02 3-build accepted - - 1m -
 			import docs/tips T01 3-build - - - - -`, "1 of 2, 0.5"},
 		"an import after nothing else":      {failed + "import docs/tips T01 3-build - - - - -", "0 of 0, unknown"},
-		"an import before the next task":    {"import docs/tips T01 3-build - - - - -\ndocs/tips T02 2-test - - - - -", "0 of 1, 0"},
+		"an import before the next task":    {"import docs/tips T01 3-build - - - - -\ndocs/tips T02 2-test - - - - -", "0 of 0, unknown"},
 		"the build of the same task failed": {failed + "docs/tips T01 3-build failed - - 1m -", "0 of 0, unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -254,6 +254,91 @@ func TestATaskThatALaterRunAccepted(t *testing.T) {
 		addAttempt(t, db, run, strings.Fields("T02 2-test red_valid - - - -"))
 		expect(t, "the first pass", firstPass(read(t, db, metrics.Filter{})), "0 of 0, unknown")
 	})
+}
+
+// Git hides the sessions that failed, and what a session cost.
+func TestTasksWithImportedSessions(t *testing.T) {
+	const (
+		whole = `
+			docs/tips T01 2-test  red_valid - opus 1m 10r
+			docs/tips T01 3-build accepted  - opus 1m 20r
+			`
+		imported = `
+			import docs/tips T02 2-test  red_valid - - - -
+			import docs/tips T02 3-build accepted  - - - -
+			`
+		partly = `
+			import docs/tips T03 2-test  red_valid - -    -  -
+			docs/tips        T03 3-build accepted  - opus 1m 6r
+			`
+	)
+	for name, test := range map[string]struct {
+		rows            string
+		filter          metrics.Filter
+		firstPass, cost string
+	}{
+		"only imported": {imported, metrics.Filter{},
+			"0 of 0, unknown, 0 partly imported, 1 left out", "unknown for each of 0, 1 left out, 0 unknown"},
+		"one beside a recorded one": {whole + imported, metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 1 left out", "30 for each of 1, 1 left out, 0 unknown"},
+		"a recorded build after an imported Red": {partly, metrics.Filter{},
+			"0 of 1, 0, 1 partly imported, 0 left out", "unknown for each of 0, 1 left out, 0 unknown"},
+		"what is known of its costs still counts": {whole + partly, metrics.Filter{},
+			"1 of 2, 0.5, 1 partly imported, 0 left out", "36 for each of 1, 1 left out, 0 unknown"},
+		"a recorded failure that a later import finishes": {whole + `
+			docs/tips        T04 3-build failed   - opus 1m 5r
+			import docs/tips T04 3-build accepted - -    -  -`, metrics.Filter{},
+			"1 of 2, 0.5, 1 partly imported, 0 left out", "35 for each of 1, 1 left out, 0 unknown"},
+		"an earlier session that an import finds later": {whole + "import docs/tips T01 3-build - - - - -", metrics.Filter{},
+			"0 of 1, 0, 1 partly imported, 0 left out", "unknown for each of 0, 1 left out, 0 unknown"},
+		// Its costs belong to the total, as those of every task that is not finished, and nobody knows them.
+		"one that nobody finished": {whole + "import docs/tips T05 2-test red_valid - - - -", metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 0 left out", "30 for each of 1, 0 left out, 1 unknown partial"},
+		"one that nobody finished, with a recorded session": {whole + `
+			import docs/tips T05 2-test  red_valid - -    -  -
+			docs/tips        T05 3-build failed    - opus 1m 5r`, metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 0 left out", "35 for each of 1, 0 left out, 1 unknown partial"},
+		"one that nobody finished beside one that is left out": {whole + imported + "import docs/tips T05 2-test red_valid - - - -", metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 1 left out", "30 for each of 1, 1 left out, 1 unknown partial"},
+		"a filter that finishes it": {whole + "import docs/tips T05 2-test red_valid - - - -", metrics.Filter{Stage: new("2-test")},
+			"1 of 1, 1, 0 partly imported, 1 left out", "10 for each of 1, 1 left out, 0 unknown"},
+		"the same name in another feature": {whole + "import docs/other T01 3-build accepted - - - -", metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 1 left out", "30 for each of 1, 1 left out, 0 unknown"},
+		"a recorded attempt without a cost": {whole + imported + "docs/tips T01 3-build failed - opus 1m -", metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 1 left out", "30 for each of 1, 1 left out, 1 unknown partial"},
+		// The filter leaves out the imported session, and what it hides is still not known.
+		"a filter for the model": {whole + partly, metrics.Filter{Model: new("opus")},
+			"1 of 2, 0.5, 1 partly imported, 0 left out", "36 for each of 1, 1 left out, 0 unknown"},
+		"a filter for the build": {whole + partly, metrics.Filter{Stage: new("3-build")},
+			"1 of 2, 0.5, 1 partly imported, 0 left out", "26 for each of 1, 1 left out, 0 unknown"},
+		"a filter for the stage that was imported": {whole + partly, metrics.Filter{Stage: new("2-test")},
+			"1 of 1, 1, 0 partly imported, 1 left out", "10 for each of 1, 1 left out, 0 unknown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := open(t)
+			seed(t, db, test.rows)
+			found := read(t, db, test.filter)
+			first, cost := found.FirstPass, found.Cost
+			expect(t, "the first pass", fmt.Sprintf("%s, %d partly imported, %d left out", firstPass(found), first.PartlyImported, first.Imported),
+				test.firstPass)
+			partial := ""
+			if cost.PerTaskPartial {
+				partial = " partial"
+			}
+			expect(t, "the cost for each task", fmt.Sprintf("%s for each of %d, %d left out, %d unknown%s", known(cost.PerTask), cost.Tasks,
+				cost.Imported, cost.PerTaskUnknown, partial), test.cost)
+		})
+	}
+}
+
+// The total is about every attempt, so an imported one makes it partial.
+func TestTheTotalCostCountsImportedAttempts(t *testing.T) {
+	db := open(t)
+	seed(t, db, `
+		docs/tips        T01 3-build accepted - - 1m 10r
+		import docs/tips T02 3-build accepted - - -  -`)
+	expect(t, "the cost", cost(read(t, db, metrics.Filter{})),
+		"10 = 10 of 1 reported + unknown of 0 estimated, 1 known, 1 unknown, 10 for each of 1 partial")
 }
 
 func TestDurations(t *testing.T) {

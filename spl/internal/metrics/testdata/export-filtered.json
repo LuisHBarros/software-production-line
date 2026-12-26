@@ -18,6 +18,8 @@
     "first_pass": {
       "passed_tasks": 0,
       "finished_tasks": 0,
+      "partly_imported_tasks": 0,
+      "imported_tasks_left_out": 0,
       "rate": null
     },
     "duration_seconds": {
@@ -40,7 +42,10 @@
         "attempts": 0
       },
       "per_finished_task": null,
-      "finished_tasks": 0
+      "finished_tasks": 0,
+      "imported_tasks_left_out": 0,
+      "per_finished_task_unknown_attempts": 2,
+      "per_finished_task_partial": false
     },
     "explicit_decisions": 0,
     "inferred_interventions": 1
