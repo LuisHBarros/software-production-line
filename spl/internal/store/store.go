@@ -276,6 +276,16 @@ func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
 		selectID+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
 }
 
+// Retries has the attempts that repeat one that did not work.
+func (s *Store) Retries(context.Context) ([]Attempt, error) {
+	return nil, errors.New("not implemented")
+}
+
+// AddInterventions adds all of them as AddIntervention does, or none if there is an error.
+func (s *Store) AddInterventions(context.Context, []Intervention) error {
+	return errors.New("not implemented")
+}
+
 // AddEvent adds an event and sets its ID.
 func (s *Store) AddEvent(ctx context.Context, event *Event) error {
 	// The schema does not refuse it, and no list would have the event.
