@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -44,36 +45,46 @@ func TestAnAttemptCountsTheEarlierOnesOfItsTaskAndStage(t *testing.T) {
 	}
 }
 
+// Two features in two worktrees share the database, and can have a task with the same ID.
 func TestAttemptsThatStartAtTheSameTimeHaveDifferentNumbers(t *testing.T) {
-	root := testrepo.New(t, "go")
-	run := smallRun()
-	check(t, open(t, root).AddRun(t.Context(), &run))
-	const programs, each = 4, 5
-	var numbers []int
-	var mutex sync.Mutex
+	root, worktree := testrepo.New(t, "go"), filepath.Join(t.TempDir(), "worktree")
+	git(t, root, "worktree", "add", "--quiet", "-b", "other", worktree)
+	features := []string{"docs/tips", "docs/other"}
+	const programs, each = 8, 50
+	numbers := make([][]int, programs)
+	begin := make(chan struct{}) // for all at once, because one alone is done before the next one starts
 	var group sync.WaitGroup
-	for range programs {
-		db := open(t, root)
+	for program := range programs {
+		// Two programs of each feature are in each worktree.
+		db := open(t, []string{root, worktree}[program/2%2])
+		run := smallRun()
+		run.Feature = features[program%2]
+		check(t, db.AddRun(t.Context(), &run))
 		group.Go(func() {
+			<-begin
 			for range each {
-				attempt := store.Attempt{RunID: run.ID, Task: new("T01"), Stage: "2-test", BeforeSHA: "a1", StartedAt: started}
+				attempt := store.Attempt{RunID: run.ID, Task: new("T01"), Stage: "3-build", BeforeSHA: "a1", StartedAt: started}
 				if err := db.StartAttempt(t.Context(), &attempt); err != nil {
 					t.Error(err)
+					return
 				}
-				mutex.Lock()
-				numbers = append(numbers, attempt.Number)
-				mutex.Unlock()
+				numbers[program] = append(numbers[program], attempt.Number)
 			}
 		})
 	}
+	close(begin)
 	group.Wait()
-	slices.Sort(numbers)
-	for i, number := range numbers {
-		if number != i+1 {
-			t.Fatalf("the numbers are %v", numbers)
+	for i, feature := range features {
+		var got, want []int
+		for program := i; program < programs; program += 2 {
+			got = append(got, numbers[program]...)
 		}
+		for number := range programs / 2 * each {
+			want = append(want, number+1)
+		}
+		slices.Sort(got)
+		expect(t, "the numbers of "+feature, got, want)
 	}
-	expect(t, "how many attempts there are", len(numbers), programs*each)
 }
 
 func TestTheVerdictOfAnAttempt(t *testing.T) {
