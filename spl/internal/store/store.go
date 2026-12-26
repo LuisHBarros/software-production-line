@@ -124,6 +124,9 @@ const (
 
 	interventionColumns = "feature, at, kind, source, evidence, ref, sha"
 
+	insertIntervention = "INSERT INTO interventions (" + interventionColumns + ") VALUES (?, ?, ?, ?, ?, ?, ?)" +
+		" ON CONFLICT (feature, kind, ref) DO NOTHING"
+
 	verdictColumns = "attempt_id, valid, reasons, evidence"
 
 	// selectID comes before the columns of a table to read them.
@@ -294,9 +297,7 @@ func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention)
 	if err := intervention.check(); err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO interventions ("+interventionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (feature, kind, ref) DO NOTHING`, intervention.fields()...)
-	if err != nil {
+	if _, err := s.db.ExecContext(ctx, insertIntervention, intervention.fields()...); err != nil {
 		return err
 	}
 	return s.db.QueryRowContext(ctx, "SELECT id FROM interventions WHERE feature = ? AND kind = ? AND ref = ?",
