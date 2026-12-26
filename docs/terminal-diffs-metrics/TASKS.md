@@ -589,7 +589,7 @@ and the quality gates pass.
   that it is imported. The golden files of the exports have the field. Before the fix the imported attempt
   is at the top, and nothing marks it.
 
-- [ ] FIX-006 — Describe spl in the README and in its help
+- [x] FIX-006 — Describe spl in the README and in its help
 
   Finding: R-003
   Severity: P2

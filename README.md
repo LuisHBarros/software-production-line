@@ -15,6 +15,7 @@ New here? [How to use it](How%20to%20use%20it/README.md) goes through one featur
 - [Manual use](#manual-use)
 - [Stages](#stages)
 - [The loop](#the-loop)
+- [The terminal app](#the-terminal-app)
 - [Configuration](#configuration)
 - [Skills](#skills)
 - [Agent adapters](#agent-adapters)
@@ -31,6 +32,8 @@ with Bash 5.3 only. There is nothing to build:
 ```sh
 git clone https://github.com/LuisHBarros/software-production-line.git ~/software-production-line
 ```
+
+[The terminal app](#the-terminal-app) `spl` is optional, and the only part that you build.
 
 Never edit this folder for a project. All that a project needs is in the project.
 
@@ -238,6 +241,89 @@ rejected fix if there is a commit on top. A valid red proves that a test failed,
 the right thing. Use a container for code that you do not trust, and read the commits before you
 merge.
 
+## The terminal app
+
+`spl` shows in a terminal where a feature stands, what it changes, and what the sessions of the loop
+took and cost. It is optional: no stage and no script needs it, and only `spl` needs Go, 1.27 or newer.
+It was tried on Linux only. Build it from your clone into a directory of your `PATH`:
+
+```sh
+go build -C ~/software-production-line/spl -o ~/.local/bin/spl ./cmd/spl
+spl version
+```
+
+Build it again when you update the clone. `spl version` also names the framework whose loop `spl` runs: the
+clone that it was built from. If you moved that clone or want another one, set `SPL_FRAMEWORK_DIR`:
+
+```sh
+export SPL_FRAMEWORK_DIR=~/software-production-line
+```
+
+Run the commands in your project:
+
+- `spl` opens [the app](#the-screens), if you are in a terminal.
+- `spl status [--json] [feature-dir]` prints the next stage or decision, and what blocks it. Without a
+  directory, the name of the branch says which feature.
+- `spl diff <from> <to>` prints what changed between two points: `merge-base`, `reviewed` or `verified` (the
+  commits in `REVIEW.md` and `VERIFICATION.md`), a fix such as `FIX-001`, `head`, `worktree`, or any commit.
+- `spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]` runs
+  [the loop](#the-loop) and records it. The arguments, the output and the exit code are those of `ralph.sh`.
+- `spl import <feature-dir>` adds the sessions and decisions that only the commits of the branch show.
+- `spl metrics [--export json|csv] [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]`
+  prints the figures as text, or exports them with every attempt behind them.
+- `spl version` prints the version and the directory of the framework.
+
+```sh
+spl status
+spl diff merge-base worktree
+spl loop .production-line/features/bookmarks 3
+spl import .production-line/features/bookmarks
+spl metrics --feature .production-line/features/bookmarks
+spl metrics --export csv > metrics.csv
+```
+
+### The screens
+
+`spl` opens with the status of the feature. If the branch names none, choose one from the list.
+
+| Key | Screen | What you see |
+| --- | --- | --- |
+| | Home | The next stage or decision, and what blocks it |
+| `d` | Diff | What the feature changes, or the difference between two other points |
+| `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line |
+| `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
+
+`?` shows all keys of a screen, `esc` goes back and `q` quits. The home screen reads the status again when
+you come back to it, and when you press `r`.
+
+### What it records
+
+**Only `spl loop` records what a session took and cost.** `ralph.sh` alone records nothing, and neither do
+sessions that you start by hand. For those, run `spl import` on the branch of the feature **before you merge
+it**, because commits that the base branch has do not count. It finds them by their trailers.
+
+Git does not say how long an imported session took, which agent it was or what it cost, and a session that
+committed nothing is missing. Two sessions of the same stage can look like one.
+
+The database is `spl/spl.db` in the Git directory of your project, and the logs of the sessions are in
+`spl/logs/` there. All worktrees share them, and Git never commits or pushes them, so another clone does not
+have them. `spl` replaces the secrets that it recognizes with `[redacted]`. It can miss one, so read a log
+before you share it.
+
+### Reading the metrics
+
+- Without `--feature` they are about the whole project. A feature is its directory, such as `docs/tips`, and
+  `--risk ""` finds the attempts whose risk is unknown. The decisions follow only `--feature`.
+- If nothing has the value of a filter, `spl` warns and names the values that there are. The exit code is
+  still 0.
+- "First pass" is the share of finished tasks that needed no second attempt.
+- The app and the exports mark imported attempts. A task that only an import shows is left out of the first
+  pass, and one that is partly imported never counts as passed. The cost per task leaves out every task
+  with an imported session.
+- With a filter for the risk, stage or model, an export can hide the imported session that is the reason
+  why the cost per task leaves a task out.
+- A cost of Claude Code is an estimate, and Codex gives none. A total without all costs is called partial.
+
 ## Configuration
 
 The scripts read these lines of `PROJECT.md`. Lists are separated by commas, and paths are Git
@@ -376,6 +462,7 @@ software-production-line/      the framework, the same for every project
   scripts/                     the loop, the check, the test report and the artifact checks
   scripts/loop/                the parts of the loop, which ralph.sh loads
   adapters/                    one file for each agent
+  spl/                         the terminal app, which nothing else here needs
 
 your project/
   .production-line/

@@ -68,7 +68,7 @@ func usage(stderr io.Writer) int {
 	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
-		"       spl import <feature-dir> (adds the sessions that only the commits of the branch show)\n"+
+		"       spl import <feature-dir> (adds the sessions and decisions that only the commits of the branch show)\n"+
 		"       spl metrics [--export json|csv] [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]\n"+
 		"           (decisions and interventions follow only --feature)\n"+
 		"       spl (in a terminal, to open the app)")
