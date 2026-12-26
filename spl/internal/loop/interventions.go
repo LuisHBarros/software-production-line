@@ -2,6 +2,7 @@ package loop
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,9 +72,10 @@ func cancel(run store.Run, terminal bool) store.Intervention {
 
 // places are where the project keeps the decisions of a person, as they were before the loop started.
 type places struct {
-	root  string
-	base  string // the base branch
-	files []string
+	root     string
+	base     string // the base branch
+	files    []string
+	features string // the directory that has those of the features, or empty
 }
 
 // placesOf is nil if the project cannot say it. Then the loop does not start either.
@@ -97,7 +99,30 @@ func placesOf(root, feature string) *places {
 		files[i] = strings.TrimPrefix(filepath.Clean(file), root+"/")
 	}
 	slices.Sort(files)
-	return &places{root: root, base: base, files: slices.Compact(files)}
+	places := &places{root: root, base: base, files: slices.Compact(files)}
+	if features, err := found.Setting("Features"); err == nil {
+		places.features = strings.TrimPrefix(filepath.Clean(features), root+"/")
+	}
+	return places
+}
+
+// of says where to look and which files count there: those of the feature, of every other one, because a run of
+// one feature can come after a decision about another, and those for all of them.
+func (p places) of(runs []store.Run) (where []string, counts func(file string) bool) {
+	files := map[string]bool{}
+	for _, file := range p.files {
+		files[file] = true
+	}
+	for _, run := range runs { // a feature can be anywhere
+		files[run.Feature+"/PLAN.md"], files[run.Feature+"/REVIEW.md"] = true, true
+	}
+	where = slices.Collect(maps.Keys(files))
+	if p.features != "" {
+		where = append(where, p.features)
+	}
+	return where, func(file string) bool {
+		return files[file] || p.features != "" && isOfAFeature(file) && filepath.Dir(filepath.Dir(file)) == p.features
+	}
 }
 
 // inCommits finds what persons did in the commits before a run: decisions, and other commits between two
@@ -112,35 +137,35 @@ func (p places) inCommits(what earlier) ([]store.Intervention, error) {
 	if err != nil {
 		return nil, err
 	}
+	decided := h.decided(old)
 	var found []store.Intervention
 	for _, one := range slices.Backward(h.order) {
-		// The loop does not take a commit with a trailer for one of a person, whatever the trailer says.
-		if !one.inHead || one.made || one.Trailer != "" || old.has(one) {
-			continue
-		}
-		switch {
-		case len(one.sets) > 0 && !one.unsure:
-			found = append(found, h.decision(one))
-		case one.onLine && !one.before && first != nil && !one.Committed.Before(first.StartedAt.Truncate(time.Second)):
+		if sets := decided[one]; sets != nil {
+			found = append(found, h.decisions(one, sets)...)
+		} else if first != nil && one.isBetweenRuns(*first) && !old.has(one) {
 			found = append(found, h.manual(one))
 		}
 	}
 	return found, nil
 }
 
-func (h *history) decision(one *commit) store.Intervention {
-	var values []string
-	for _, set := range one.sets {
-		values = append(values, fmt.Sprintf("%s:%d %s %s", set.File, set.Line, set.Of, set.Value))
-	}
-	return h.about(one, store.Decision, store.Explicit,
-		fmt.Sprintf("%.10s has no trailer of a session and sets %s", one.SHA, strings.Join(values, ", ")))
+// isOfAPerson says if the run starts with a commit that seems to be a person's. The loop does not take one with
+// a trailer for that, whatever the trailer says.
+func (c *commit) isOfAPerson() bool { return c.inHead && !c.made && c.Trailer == "" }
+
+// isBetweenRuns says if it is a manual commit. A decision is none, also if the database has it already.
+func (c *commit) isBetweenRuns(first store.Run) bool {
+	return c.isOfAPerson() && (len(c.sets) == 0 || c.unsure) && c.onLine && !c.before &&
+		!c.Committed.Before(first.StartedAt.Truncate(time.Second))
 }
+
+// doubt is in the evidence of a commit that nobody can tell from one of a session.
+const doubt = "a session whose end nobody saw can have made it"
 
 func (h *history) manual(one *commit) store.Intervention {
 	evidence := fmt.Sprintf("%.10s has no trailer of a session: %s", one.SHA, one.Subject)
 	if one.unsure {
-		evidence = fmt.Sprintf("%.10s has no trailer, but a session whose end nobody saw can have made it: %s", one.SHA, one.Subject)
+		evidence = fmt.Sprintf("%.10s has no trailer, but %s: %s", one.SHA, doubt, one.Subject)
 	}
 	return h.about(one, store.ManualCommit, store.Inferred, evidence)
 }
@@ -153,6 +178,3 @@ func (h *history) about(one *commit, kind store.InterventionKind, source store.I
 	return store.Intervention{Feature: h.run.Feature, At: at, Kind: kind, Source: source, Evidence: evidence,
 		Ref: one.SHA, SHA: &one.SHA}
 }
-
-// onlyNew leaves out what the database has got in the meantime.
-func onlyNew(_, found []store.Intervention) []store.Intervention { return found }

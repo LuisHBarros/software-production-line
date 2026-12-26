@@ -76,9 +76,9 @@ func seconds(text string) time.Time {
 	return time.Unix(at, 0).UTC()
 }
 
-// Versions has the files at these paths that the commits changed, by the SHA of the commit. Of a merge it has
-// only those that are as in none of its parents.
-func (r Repository) Versions(commits, paths []string, _ func(path string) bool) (map[string][]Version, error) {
+// Versions has the files that the commits changed, by the SHA of the commit: those at these paths, or below them,
+// that also count. Of a merge it has only those that are as in none of its parents.
+func (r Repository) Versions(commits, paths []string, counts func(path string) bool) (map[string][]Version, error) {
 	git, err := r.background()
 	if err != nil {
 		return nil, err
@@ -88,7 +88,7 @@ func (r Repository) Versions(commits, paths []string, _ func(path string) bool) 
 	if len(commits) == 0 || len(local) == 0 {
 		return nil, nil
 	}
-	changes := git.changes(commits, local)
+	changes := git.changes(commits, local, counts)
 	texts := git.texts(changes)
 	found := map[string][]Version{}
 	for _, one := range changes {
@@ -149,7 +149,7 @@ type change struct {
 }
 
 // changes has what diff-tree says about the files, without those that a commit deletes.
-func (r *reader) changes(commits, paths []string) []change {
+func (r *reader) changes(commits, paths []string, counts func(path string) bool) []change {
 	// Of a merge -c has one line with every parent.
 	args := append([]string{diffTree, fromInput, "--root", "-r", "-c", "--raw", "--no-abbrev", "-z", "--"}, paths...)
 	parts := strings.Split(r.run(strings.Join(commits, "\n")+"\n", false, args...), "\x00")
@@ -161,7 +161,7 @@ func (r *reader) changes(commits, paths []string) []change {
 			continue
 		}
 		i++
-		if one := newChange(commit, parts[i-1], parts[i]); one.object != "" {
+		if one := newChange(commit, parts[i-1], parts[i]); one.object != "" && counts(one.path) {
 			found = append(found, one)
 		}
 	}

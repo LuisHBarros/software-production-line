@@ -24,6 +24,7 @@ type commit struct {
 	gitx.Past
 	parents []*commit
 	sets    []artifacts.Decision // what none of its parents had
+	unsets  []artifacts.Decision // what its parent had and it has not
 
 	inHead bool // the run starts with it
 	onLine bool // it is one of the branch itself, and did not come with a merge
@@ -63,10 +64,12 @@ func (p places) read(what earlier) (*history, error) {
 			names = append(names, one.SHA)
 		}
 	}
-	versions, err := repository.Versions(names, p.files, nil)
+	where, counts := p.of(what.runs)
+	versions, err := repository.Versions(names, where, counts)
 	for name, changed := range versions {
 		for _, version := range changed {
-			h.commits[name].sets = append(h.commits[name].sets, setBy(version)...)
+			one := h.commits[name]
+			one.sets, one.unsets = append(one.sets, setBy(version)...), append(one.unsets, unsetBy(version)...)
 		}
 	}
 	return h, err
@@ -115,6 +118,15 @@ func setBy(version gitx.Version) []artifacts.Decision {
 	return found
 }
 
+// unsetBy has the decisions that a commit took out of a file. A merge takes out nothing itself.
+func unsetBy(version gitx.Version) []artifacts.Decision {
+	if len(version.Before) != 1 {
+		return nil
+	}
+	after := artifacts.Decisions(version.Path, version.Text)
+	return slices.DeleteFunc(artifacts.Decisions(version.Path, version.Before[0]), func(one artifacts.Decision) bool { return isIn(after, one) })
+}
+
 // isIn compares without the line, which moves.
 func isIn(decisions []artifacts.Decision, one artifacts.Decision) bool {
 	return slices.ContainsFunc(decisions, func(other artifacts.Decision) bool {
@@ -161,19 +173,22 @@ func (h *history) marksBefore(run store.Run) {
 	}
 }
 
-// marksMade marks what the sessions of a run made, in the same way.
+// marksMade marks what the sessions of a run made, in the same way. Older commits are not from them: a session, or
+// somebody else, can have switched to a branch that has some.
 func (h *history) marksMade(run store.Run) {
 	if run.EndSHA == nil || *run.EndSHA == run.StartSHA {
 		return
 	}
-	if !h.missing[run.StartSHA] && !h.missing[*run.EndSHA] {
-		h.walk(run.StartSHA, *run.EndSHA, func(one *commit) { one.made = true })
+	start := run.StartedAt.Truncate(time.Second) // Git has whole seconds
+	if h.missing[run.StartSHA] || h.missing[*run.EndSHA] {
+		for _, one := range h.order {
+			one.made = one.made || run.EndedAt != nil && !one.Authored.Before(start) && !one.Authored.After(*run.EndedAt)
+		}
 		return
 	}
-	for _, one := range h.order {
-		during := run.EndedAt != nil && !one.Authored.Before(run.StartedAt.Truncate(time.Second)) && !one.Authored.After(*run.EndedAt)
-		one.made = one.made || during
-	}
+	h.walk(run.StartSHA, *run.EndSHA, func(one *commit) {
+		one.made = one.made || !one.Committed.Before(start)
+	})
 }
 
 // walk goes from a commit to all that it has in its history, but not to those that another one has.
@@ -235,7 +250,8 @@ type maker struct {
 
 func (c *commit) maker() maker { return maker{c.Author, c.Authored.Unix()} }
 
-// old has the commits that are not to be counted, or not again.
+// old has the commits that are not to be counted, or not again. What it says about the stored ones is for the
+// manual commits. For decisions there is decided.
 type old struct {
 	stored  map[string]bool                // by their SHA: those that the database has
 	copied  map[*commit]bool               // those that are only another one, written again
@@ -278,7 +294,7 @@ func (h *history) alike(stored map[string]bool) (found map[*commit][]*commit, na
 	found = map[*commit][]*commit{}
 	for _, one := range h.order {
 		for _, other := range left[one.maker()] {
-			if one.inHead && !one.setsMoreThan(other) {
+			if one.inHead && (other.made || len(one.sets) == 0) && !one.setsMoreThan(other) {
 				found[one] = append(found[one], other)
 				names = append(names, one.SHA, other.SHA)
 			}
@@ -290,10 +306,7 @@ func (h *history) alike(stored map[string]bool) (found map[*commit][]*commit, na
 func (o old) has(one *commit) bool {
 	return o.stored[one.SHA] || o.copied[one] ||
 		slices.ContainsFunc(o.removed[one.Authored.Unix()], func(known store.Intervention) bool {
-			if known.Kind == store.Decision || len(one.sets) > 0 {
-				return known.Kind == store.Decision && len(one.sets) > 0
-			}
-			return strings.HasSuffix(known.Evidence, ": "+o.hide(one.Subject))
+			return known.Kind == store.ManualCommit && strings.HasSuffix(known.Evidence, ": "+o.hide(one.Subject))
 		})
 }
 

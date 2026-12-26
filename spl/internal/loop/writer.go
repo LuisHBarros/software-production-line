@@ -240,7 +240,7 @@ func (w *writer) intervene(ctx context.Context, db *store.Store, all ...store.In
 	for i := range all {
 		all[i].Evidence = w.secrets.Text(all[i].Evidence)
 	}
-	return db.AddInterventions(ctx, all)
+	return db.ChooseInterventions(ctx, func(known []store.Intervention) []store.Intervention { return onlyNew(known, all) })
 }
 
 // asJSON keeps where each argument begins and ends.

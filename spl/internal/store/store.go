@@ -315,8 +315,18 @@ func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention)
 
 // AddInterventions adds all of them as AddIntervention does, or none if there is an error.
 func (s *Store) AddInterventions(ctx context.Context, interventions []Intervention) error {
+	return s.ChooseInterventions(ctx, func([]Intervention) []Intervention { return interventions })
+}
+
+// ChooseInterventions does the same with those that are chosen when it is known what the database has. No other
+// program can add one in between.
+func (s *Store) ChooseInterventions(ctx context.Context, choose func(known []Intervention) []Intervention) error {
 	return s.inTransaction(ctx, func(tx *sql.Tx) error {
-		for _, one := range interventions {
+		known, err := interventions(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, one := range choose(known) {
 			if err := one.check(); err != nil {
 				return err
 			}
@@ -328,14 +338,13 @@ func (s *Store) AddInterventions(ctx context.Context, interventions []Interventi
 	})
 }
 
-// ChooseInterventions does the same with those that are chosen when it is known what the database has.
-func (s *Store) ChooseInterventions(context.Context, func(known []Intervention) []Intervention) error {
-	return nil
-}
-
 // Interventions has all interventions, in the order in which they were added.
 func (s *Store) Interventions(ctx context.Context) ([]Intervention, error) {
-	return list(ctx, s.db, func(one *Intervention) []any { return append([]any{&one.ID}, one.fields()...) },
+	return interventions(ctx, s.db)
+}
+
+func interventions(ctx context.Context, db querier) ([]Intervention, error) {
+	return list(ctx, db, func(one *Intervention) []any { return append([]any{&one.ID}, one.fields()...) },
 		selectID+interventionColumns+" FROM interventions ORDER BY id")
 }
 
@@ -385,7 +394,12 @@ func update(ctx context.Context, db executor, id int64, statement string, fields
 	return err
 }
 
-func list[T any](ctx context.Context, db *sql.DB, fields func(*T) []any, query string, args ...any) ([]T, error) {
+// querier is the database or a transaction.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func list[T any](ctx context.Context, db querier, fields func(*T) []any, query string, args ...any) ([]T, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
