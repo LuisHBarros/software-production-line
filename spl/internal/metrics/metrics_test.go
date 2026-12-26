@@ -66,6 +66,7 @@ func maybe(value string) *string {
 // seed adds what each line says, in this order:
 //
 //	<feature> <task> <stage> <outcome> <risk> <model> <duration> <cost: 12r reported, 12e estimated>
+//	import <the same as above>   an attempt that was imported
 //	run <feature> <outcome>      a run without a session
 //
 // Every attempt gets a run of its own.
@@ -77,6 +78,11 @@ func seed(t *testing.T, db *store.Store, rows string) {
 		case len(words) == 0:
 		case words[0] == "run":
 			addRun(t, db, words[1], store.RunOutcome(words[2]))
+		case len(words) == 9 && words[0] == "import":
+			run := addRun(t, db, words[1], "")
+			run.Kind, run.Adapter = store.Import, nil
+			check(t, db.UpdateRun(t.Context(), run))
+			addAttempt(t, db, run, words[2:])
 		case len(words) == 8:
 			addAttempt(t, db, addRun(t, db, words[0], ""), words[1:])
 		default:
@@ -213,9 +219,14 @@ func TestATaskThatALaterRunAccepted(t *testing.T) {
 		"the loop was done before it, and a task came later": {"run docs/tips DONE" + failed, "0 of 0, unknown"},
 		"it was opened again after the next task": {failed + `docs/tips T02 3-build accepted - - 1m -
 			docs/tips T01 3-build failed - - 1m -`, "1 of 1, 1"},
-		"its tests were written again":      {failed + "docs/tips T01 2-test red_valid - - 1m -", "0 of 0, unknown"},
-		"the other task was before it":      {"docs/tips T02 2-test failed - - 1m -\n" + failed, "0 of 0, unknown"},
-		"only its tests are known":          {"docs/tips T01 2-test failed - - 1m -\nrun docs/tips DONE", "0 of 0, unknown"},
+		"its tests were written again": {failed + "docs/tips T01 2-test red_valid - - 1m -", "0 of 0, unknown"},
+		"the other task was before it": {"docs/tips T02 2-test failed - - 1m -\n" + failed, "0 of 0, unknown"},
+		"only its tests are known":     {"docs/tips T01 2-test failed - - 1m -\nrun docs/tips DONE", "0 of 0, unknown"},
+		// It is an earlier one that Git showed later, and nobody knows how it ended.
+		"an import after the next task": {failed + `docs/tips T02 3-build accepted - - 1m -
+			import docs/tips T01 3-build - - - - -`, "1 of 2, 0.5"},
+		"an import after nothing else":      {failed + "import docs/tips T01 3-build - - - - -", "0 of 0, unknown"},
+		"an import before the next task":    {"import docs/tips T01 3-build - - - - -\ndocs/tips T02 2-test - - - - -", "0 of 1, 0"},
 		"the build of the same task failed": {failed + "docs/tips T01 3-build failed - - 1m -", "0 of 0, unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {

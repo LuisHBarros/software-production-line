@@ -2,6 +2,9 @@ package loop
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -273,6 +276,17 @@ func TestImportAddsWhatOnlyLooksKnown(t *testing.T) {
 			s.rebase()
 			s.expect("the import", s.imports(), "T01 3-build 2 unknown")
 		},
+		"one on top of an imported one that Git knows no more": func(s *story) {
+			s.commit("one", trailer)
+			s.wait()
+			s.commit("two", trailer)
+			s.expect("the first import", s.imports(), openCode)
+			s.wait()
+			s.rebase()
+			s.prune()
+			s.commit("three", trailer)
+			s.expect("the import", s.imports(), "T01 3-build 2 unknown")
+		},
 		"the same task of another feature": func(s *story) {
 			s.session("T01", "3-build", store.Accepted, func() { s.commit("one", "Production-Line: other/T01 build") })
 			s.tick("T01", trailer)
@@ -291,6 +305,35 @@ func TestImportAddsWhatOnlyLooksKnown(t *testing.T) {
 		s := newStory(t)
 		t.Run(name, func(t *testing.T) { s.t = t; tell(s) })
 	}
+}
+
+// A loop that ends while an import reads the commits: its session commits for the last time after the import has read
+// the branch, and it holds its lock no more when the import asks for that.
+func TestImportReadsTheEndOfALoopThatEndsMeanwhile(t *testing.T) {
+	s := newStory(t)
+	s.commit("one", fixes+"test")
+	real, err := exec.LookPath("git")
+	s.must(err)
+	directory := t.TempDir()
+	script := fmt.Sprintf(`#!/usr/bin/env bash
+if [[ " $* " == *" status "* && ! -e %[1]s/ended ]]; then
+  touch %[1]s/ended
+  %[2]s commit -q --allow-empty -m fix -m "%[3]sfix"
+fi
+exec %[2]s "$@"
+`, directory, real, fixes)
+	s.must(os.WriteFile(filepath.Join(directory, "git"), []byte(script), 0o755))
+	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	s.expect("the import", s.imports(), "FIX-001 6-fix-execution 1 unknown")
+
+	s.store(func(db *store.Store) {
+		all, err := db.AllAttempts(t.Context())
+		s.must(err)
+		if head := s.git("rev-parse", "HEAD"); len(all) != 1 || *all[0].AfterSHA != head {
+			t.Errorf("the attempts are %+v, and HEAD is %s", all, head)
+		}
+	})
 }
 
 func TestImportStoresNoOddTimeAndNoSecret(t *testing.T) {
