@@ -295,7 +295,7 @@ func TestTheListStaysOnTheScreen(t *testing.T) {
 	for _, larger := range []size{{120, 24}, {120, 30}, sizes[0], {120, 12}} {
 		p.resize(larger)
 		contains(t, p.screen(), "> restart")
-		if last := p.row(p.size.height - 2); last == "" {
+		if p.row(p.size.height-2) == "" {
 			t.Errorf("there are empty rows below the list:\n%s", p.screen())
 		}
 	}

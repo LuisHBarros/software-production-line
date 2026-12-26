@@ -27,7 +27,7 @@ var (
 	endKey       = bind("end", "G")
 	lastFileKey  = bind("left", "h")
 	nextFileKey  = bind("right", "l")
-	lastHunkKey  = bind("shift+tab")
+	lastHunkKey  = bind(lastPartKeys)
 	nextHunkKey  = bind("tab")
 	searchKey    = bind("/")
 	nextMatchKey = bind("n")
@@ -47,6 +47,7 @@ const (
 	pageDownKeys = "pgdn or space"
 	startKeys    = "home or g"
 	endKeys      = "end or G"
+	lastPartKeys = "shift+tab"
 
 	onePageUp   = "one page up"
 	onePageDown = "one page down"
@@ -91,7 +92,7 @@ var metricsHelp = [][2]string{
 	{startKeys, toTheStart},
 	{endKeys, toTheEnd},
 	{"tab", "next list: attempts, decisions, interventions"},
-	{"shift+tab", "start of the list, or the list before"},
+	{lastPartKeys, "start of the list, or the list before"},
 	{"enter", "open the chosen attempt, or take the chosen filter"},
 	{"f", "filter by feature, risk, stage or model"},
 	{"esc", goBack},
@@ -107,7 +108,7 @@ var attemptHelp = [][2]string{
 	{startKeys, toTheStart},
 	{endKeys, toTheEnd},
 	{"tab", "next part: events, Red evidence, log"},
-	{"shift+tab", "part before"},
+	{lastPartKeys, "part before"},
 	{"d", "show what its commits change"},
 	{"esc", goBack},
 	helpOfHelp, helpOfQuit,
@@ -124,7 +125,7 @@ var diffHelp = [][2]string{
 	{"→ or l", "next file"},
 	{"← or h", "start of the file, or the file before"},
 	{"tab", "next hunk"},
-	{"shift+tab", "hunk before"},
+	{lastPartKeys, "hunk before"},
 	{"/", "search. Capitals count if you type one"},
 	{"n", "next match"},
 	{"N", "match before"},
