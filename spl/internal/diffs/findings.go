@@ -43,6 +43,10 @@ func Findings(root, feature string, reviewed, to Point) ([]Finding, error) {
 	r := &review{repository: gitx.Repository{Root: root}, feature: feature, commit: reviewed.SHA,
 		texts: map[string]*fileText{}}
 	if reviewed.Problem == "" {
+		if r.files, err = r.repository.Files(r.commit); err != nil {
+			return nil, err
+		}
+		slices.Sort(r.files)
 		if r.changed, err = Compare(root, reviewed, to, Options{}); err != nil {
 			return nil, err
 		}
@@ -64,6 +68,7 @@ type review struct {
 	feature    string
 	commit     string
 	changed    []File
+	files      []string             // of the reviewed commit, sorted
 	texts      map[string]*fileText // of the reviewed commit, and nil for a file that it does not have
 	err        error
 }
@@ -77,17 +82,29 @@ func (r *review) follow(finding artifacts.Finding) Finding {
 	case len(places) == 0:
 		followed.Stale = "the reviewed commit has no file " + finding.File.Text
 	}
+	worst := unchanged
 	for _, place := range places {
-		stale, isThere := r.fate(place)
-		if followed.Stale == "" {
-			followed.Stale = stale
+		stale, change := r.fate(place)
+		if change > worst {
+			followed.Stale, worst = stale, change
 		}
-		if isThere && followed.Place.Path == "" {
+		if change < missing && followed.Place.Path == "" {
 			followed.Place = place.Place
 		}
 	}
 	return followed
 }
+
+// change is what happened to a place. The reason of a stale finding is about the first of the worst.
+type change int
+
+const (
+	unchanged change = iota
+	elsewhere        // only other lines of the file changed
+	moved
+	different // the lines, or some of them
+	missing   // there is nothing to show
+)
 
 // span is a place with all of its lines.
 type span struct {
@@ -95,54 +112,93 @@ type span struct {
 	last int // the same as Line if there is only one
 }
 
-// withLines is a text up to a line or a range of them: bill.go:8 or bill.go:8-12.
-var withLines = regexp.MustCompile(`(.+?):([0-9]+)(?:[-–]([0-9]+))?`)
+var (
+	// withLines is a text up to a line or a range of them: bill.go:8 or bill.go:8-12.
+	withLines = regexp.MustCompile(`(.+?):([0-9]+)(?:[-–]([0-9]+))?`)
+	// moreLines are lines of the file before the comma: the 20-22 of bill.go:8,20-22. Another word right
+	// after them is part of them only if there is no space after the comma: not in "bill.go:8, 3 times".
+	moreLines = regexp.MustCompile(`^(?:([0-9]+)(?:[-–]([0-9]+))?(?:[\s;()]|\.?$)| +([0-9]+)(?:[-–]([0-9]+))?\s*(?:[;()]|\.?$))`)
+	// fileName is a word that is meant to be a file, also if there is none: a.go or b/a.go.
+	fileName = regexp.MustCompile(`^[^:]*\.[A-Za-z][A-Za-z0-9]*$`)
+)
 
 // places are the ones that a finding names, in its order.
 func (r *review) places(text string) []span {
 	var places []span
 	text = strings.ReplaceAll(text, "`", "")
 	for _, part := range strings.FieldsFunc(text, func(char rune) bool { return char == ',' || char == '\n' }) {
+		starts := true // with a name
+		if match := moreLines.FindStringSubmatch(part); match != nil && len(places) > 0 && places[len(places)-1].Line > 0 {
+			places = append(places, newSpan(places[len(places)-1].Path, match[1]+match[3], match[2]+match[4]))
+			part, starts = part[len(match[0]):], false
+		}
 		end := 0
 		for _, match := range withLines.FindAllStringSubmatchIndex(part, -1) {
-			first, last := number(part[match[4]:match[5]]), 0
-			if match[6] >= 0 {
-				last = number(part[match[6]:match[7]])
-			}
-			places = append(places, r.named(part[match[2]:match[3]], first, max(first, last))...)
-			end = match[1]
+			place := newSpan("", part[match[4]:match[5]], part[max(match[6], 0):max(match[7], 0)])
+			places = append(places, r.named(part[match[2]:match[3]], place, starts)...)
+			end, starts = match[1], false
 		}
-		places = append(places, r.named(part[end:], 0, 0)...)
+		places = append(places, r.named(part[end:], span{}, starts)...)
 	}
 	return places
 }
 
-// marks can be around the name of a file in a sentence.
-const marks = "()[]\"';"
+// newSpan has the first and the last line. Without a last one it is a single line.
+func newSpan(path, first, last string) span {
+	place := span{Place: Place{Path: path, Line: number(first)}}
+	place.last = place.Line
+	if last != "" {
+		place.last = max(place.Line, number(last))
+	}
+	return place
+}
 
-// named has the files in a text. The lines are those of the last one, or 0. The text can be the name of
-// one file, with spaces in it, or have other words, which count only if they look like a path. Without a
-// line such a word can be anything, so it also has to be a file.
-func (r *review) named(text string, first, last int) []span {
+// named has the files in a text. The place has the lines of the last one, or none. The text can be the
+// name of one file, with spaces in it, or a sentence. A word of a sentence counts if it is a file or, with
+// lines, if it has the name of one. A finding starts with a file, so its first word needs no such name.
+func (r *review) named(text string, place span, starts bool) []span {
 	text = strings.TrimSpace(text)
 	if name := r.file(text); r.text(name) != nil {
-		return []span{{Place{Path: name, Line: first}, last}}
+		place.Path = name
+		return []span{place}
 	}
 	var places []span
 	words := strings.Fields(text)
+	if place.Line > 0 && len(words) > 0 {
+		var before int
+		place.Path, before = r.lastFile(words)
+		if r.text(place.Path) != nil || starts && len(words) == 1 || fileName.MatchString(place.Path) {
+			places = []span{place}
+		}
+		words = words[:before]
+	}
+	var others []span
 	for i, word := range words {
-		word = strings.TrimRight(strings.TrimLeft(word, marks), marks+".")
 		if i > 0 && !strings.ContainsAny(word, "./") {
 			continue
 		}
-		name := r.file(word)
-		if i == len(words)-1 && first > 0 {
-			places = append(places, span{Place{Path: name, Line: first}, last})
-		} else if r.text(name) != nil {
-			places = append(places, span{Place{Path: name}, 0})
+		if name := r.file(bare(word)); r.text(name) != nil {
+			others = append(others, span{Place: Place{Path: name}})
 		}
 	}
-	return places
+	return append(others, places...)
+}
+
+// lastFile is the file at the end of a sentence, and how many words are before its name. If there is none,
+// it is the last word.
+func (r *review) lastFile(words []string) (name string, before int) {
+	for before = len(words) - 1; before >= 0; before-- {
+		if name = r.file(bare(strings.Join(words[before:], " "))); r.text(name) != nil {
+			return name, before
+		}
+	}
+	return bare(words[len(words)-1]), len(words) - 1
+}
+
+// bare is a name without what can be around it in a sentence.
+func bare(name string) string {
+	const marks = "()[]\"';"
+	return strings.TrimRight(strings.TrimLeft(name, marks), marks+".")
 }
 
 // file is the path of a file from the root. A review can name a file of its feature, such as PLAN.md,
@@ -162,7 +218,8 @@ func (r *review) text(name string) *fileText {
 		return text
 	}
 	var found *fileText
-	if filepath.IsLocal(name) && r.err == nil {
+	// Most names are only words, and to start Git for each would take long.
+	if _, isThere := slices.BinarySearch(r.files, name); isThere && r.err == nil {
 		text, ok, err := r.repository.File(r.commit, name)
 		if r.err = err; ok {
 			found = newText(text)
@@ -172,53 +229,54 @@ func (r *review) text(name string) *fileText {
 	return found
 }
 
-// fate says why a place is stale, if it is, and if the file is still there and had this line.
-func (r *review) fate(place span) (stale string, isThere bool) {
+// fate says what happened to a place, and why that makes it stale.
+func (r *review) fate(place span) (stale string, what change) {
 	text := r.text(place.Path)
 	if text == nil {
-		return "the reviewed commit has no file " + place.Path, false
+		return "the reviewed commit has no file " + place.Path, missing
 	}
 	if place.Line > len(text.lines) {
-		return fmt.Sprintf("%s has only %d lines in the reviewed commit", place.Path, len(text.lines)), false
+		return fmt.Sprintf("%s has only %d lines in the reviewed commit", place.Path, len(text.lines)), missing
 	}
 	i := indexOf(r.changed, place.Path)
 	if i == none {
-		return "", true
+		return "", unchanged
 	}
 	file := r.changed[i]
-	change := place.Path + " changed"
+	stale = place.Path + " changed"
 	switch {
 	case file.Change == Renamed:
-		change = place.Path + " is now " + file.New
+		stale = place.Path + " is now " + file.New
 	case file.Change == Deleted && !slices.ContainsFunc(r.changed, func(f File) bool { return f.New == place.Path }):
-		return place.Path + " is gone", false
+		return place.Path + " is gone", missing
 	}
 	if place.Line == 0 {
-		return change, true
+		return stale, elsewhere
 	}
-	return change + ", " + file.fate(place.Line, min(place.last, len(text.lines))), true
+	lines, what := file.fate(place.Line, min(place.last, len(text.lines)))
+	return stale + ", " + lines, what
 }
 
 // fate says what became of some lines of the old version.
-func (f File) fate(first, last int) string {
-	are, different := "is", "gone or different"
+func (f File) fate(first, last int) (text string, what change) {
+	are, changed := "is", "gone or different"
 	if last > first {
-		are, different = "are", "different"
+		are, changed = "are", "different"
 	}
 	old := lines(first, last)
-	switch line := f.moved(first, last); line {
+	switch line := f.start(first, last); line {
 	case 0:
-		return fmt.Sprintf("and %s %s %s", old, are, different)
+		return fmt.Sprintf("and %s %s %s", old, are, changed), different
 	case first:
-		return fmt.Sprintf("but %s %s the same", old, are)
+		return fmt.Sprintf("but %s %s the same", old, are), elsewhere
 	default:
-		return fmt.Sprintf("and %s %s now %s", old, are, lines(line, line+last-first))
+		return fmt.Sprintf("and %s %s now %s", old, are, lines(line, line+last-first)), moved
 	}
 }
 
-// moved is where some lines start in the new version, and 0 if they are not all there, one after the
+// start is where some lines start in the new version, and 0 if they are not all there, one after the
 // other.
-func (f File) moved(first, last int) int {
+func (f File) start(first, last int) int {
 	start := f.Line(first)
 	for i := first; i <= last; i++ {
 		if line := f.Line(i); line == 0 || line-start != i-first {

@@ -55,6 +55,10 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	// Git takes <commit>:./<path> in any form, and other paths only as they are in the tree.
+	if rest, ok := strings.CutPrefix(path, "./"); ok {
+		path = filepath.Clean(rest)
+	}
 	sha := git.sha(commit)
 	if sha == "" || !filepath.IsLocal(path) {
 		return "", false, git.err
@@ -72,7 +76,17 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 }
 
 // Files has the paths in a commit, also those of submodules, and none if there is no such commit.
-func (r Repository) Files(commit string) ([]string, error) { return nil, nil }
+func (r Repository) Files(commit string) ([]string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	sha := git.sha(commit)
+	if sha == "" {
+		return nil, git.err
+	}
+	return git.paths("ls-tree", "-r", "--full-tree", "--name-only", "-z", sha), git.err
+}
 
 // Changed has the files that differ between a commit and HEAD. The places are pathspecs.
 func (r Repository) Changed(since string, places []string) ([]string, error) {
