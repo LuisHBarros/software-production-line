@@ -109,6 +109,9 @@ const (
 	attemptMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 	eventColumns = "run_id, attempt_id, at, kind, text"
+
+	// selectID comes before the columns of a table to read them.
+	selectID = "SELECT id, "
 )
 
 // fields are the values of runColumns, to write them or to scan into them.
@@ -149,7 +152,7 @@ func (s *Store) UpdateRun(ctx context.Context, run Run) error {
 // Runs has all runs, in the order in which they were added.
 func (s *Store) Runs(ctx context.Context) ([]Run, error) {
 	return list(ctx, s.db, func(run *Run) []any { return append([]any{&run.ID}, run.fields()...) },
-		"SELECT id, "+runColumns+" FROM runs ORDER BY id")
+		selectID+runColumns+" FROM runs ORDER BY id")
 }
 
 // AddAttempt adds an attempt and sets its ID.
@@ -172,7 +175,7 @@ func (s *Store) UpdateAttempt(ctx context.Context, attempt Attempt) error {
 // Attempts has the attempts of a run, in the order in which they were added.
 func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
 	return list(ctx, s.db, func(attempt *Attempt) []any { return append([]any{&attempt.ID}, attempt.fields()...) },
-		"SELECT id, "+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
+		selectID+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
 }
 
 // AddEvent adds an event and sets its ID.
@@ -183,7 +186,7 @@ func (s *Store) AddEvent(ctx context.Context, event *Event) error {
 // Events has the events of a run, in the order in which they were added.
 func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) {
 	return list(ctx, s.db, func(event *Event) []any { return append([]any{&event.ID}, event.fields()...) },
-		"SELECT id, "+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
+		selectID+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
 }
 
 func (s *Store) add(ctx context.Context, id *int64, insert string, fields []any) error {
