@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	// shortest is the length from which a value is hidden at all. A log without every "a" is of no use,
-	// and says what the value is.
+	// shortest is the length from which a value is hidden at all. So a value of up to three characters is
+	// stored. A log without every "a" is of no use, and says what the value is.
 	shortest = 4
-	// long is the length from which a value is hidden also inside a word.
+	// long is the length from which a value is hidden also inside a word. A shorter one is hidden only as a
+	// whole word and after a flag, as in -phunter2.
 	long = 8
 )
 
@@ -179,7 +180,7 @@ func formsOf(r rune) string {
 // in finds the value in a text.
 func (v value) in(text string) (found spans) {
 	add := func(start, end int) {
-		if len(v.text) >= long || startsWord(text, start) && (end == len(text) || !isLetter(text[end])) {
+		if len(v.text) >= long || (startsWord(text, start) || afterFlag(text, start)) && (end == len(text) || !isLetter(text[end])) {
 			found.add(start, end)
 		}
 	}
@@ -199,6 +200,11 @@ func (v value) in(text string) (found spans) {
 		}
 	}
 	return found
+}
+
+// afterFlag says if a dash and one letter come right before a place, and the dash is not inside a word.
+func afterFlag(text string, at int) bool {
+	return at >= 2 && isLetter(text[at-1]) && text[at-1] > '9' && text[at-2] == '-' && startsWord(text, at-2)
 }
 
 // near is where the text can have the value: around its longest part, because a pattern is slow.
