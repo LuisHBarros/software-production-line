@@ -85,7 +85,7 @@ func expect(t *testing.T, name string, got, want any) {
 // smallRun has only what is always known.
 func smallRun() store.Run {
 	return store.Run{Kind: store.Loop, Feature: "docs/tips", Branch: "feature/x", Worktree: "/work", StartSHA: "a1",
-		Adapter: "stub", StartedAt: started.UTC()}
+		Adapter: new("stub"), StartedAt: started.UTC()}
 }
 
 func smallAttempt(run int64) store.Attempt {
@@ -98,7 +98,7 @@ func TestRunsReadBackAsTheyWereWritten(t *testing.T) {
 	check(t, db.AddRun(t.Context(), &small))
 	full := store.Run{
 		Kind: store.Replay, Feature: "docs/tips", Branch: "feature/x", Worktree: "/work", StartSHA: "a1",
-		EndSHA: new("b2"), FrameworkSHA: new("c3"), Adapter: "stub", Args: new("'; DROP TABLE runs; --\n\"ü\""),
+		EndSHA: new("b2"), FrameworkSHA: new("c3"), Adapter: new("stub"), Args: new("'; DROP TABLE runs; --\n\"ü\""),
 		StartedAt: started, EndedAt: new(started.Add(time.Nanosecond)), Outcome: new(store.RunDone),
 		ResultLine: new("ralph: DONE"), ExitCode: new(0), ParentRunID: new(small.ID),
 	}
@@ -125,6 +125,7 @@ func TestRunsReadBackAsTheyWereWritten(t *testing.T) {
 func TestAttemptsReadBackAsTheyWereWritten(t *testing.T) {
 	db := open(t, testrepo.New(t, "go"))
 	run, other := smallRun(), smallRun()
+	other.Feature = "docs/other"
 	check(t, db.AddRun(t.Context(), &run))
 	check(t, db.AddRun(t.Context(), &other))
 
@@ -133,7 +134,8 @@ func TestAttemptsReadBackAsTheyWereWritten(t *testing.T) {
 		RunID: run.ID, Task: new("T01"), Stage: "2-test", Number: 2, Risk: new("High"), BeforeSHA: "a1",
 		AfterSHA: new("b2"), Tool: new("tool"), Model: new("model"), Effort: new("high"), RouteRule: new("task T01"),
 		StartedAt: started, EndedAt: new(started.Add(time.Hour)), Outcome: new(store.RedValid), Reason: new("why"),
-		TokensIn: new(int64(1) << 40), TokensOut: new(int64(7)), CostUSD: new(0.1), LogPath: new("/logs/1"),
+		TokensIn: new(int64(1) << 40), TokensOut: new(int64(7)), LogPath: new("/logs/1"),
+		CostNanoUSD: new(int64(100_000_001)), CostSource: new(store.Reported),
 	}
 	for _, attempt := range []*store.Attempt{&small, &elsewhere, &full} {
 		check(t, db.AddAttempt(t.Context(), attempt))
@@ -179,7 +181,8 @@ func TestUnknownIsNullAndNotZero(t *testing.T) {
 	run := smallRun()
 	check(t, db.AddRun(t.Context(), &run))
 	unknown, free := smallAttempt(run.ID), smallAttempt(run.ID)
-	free.CostUSD, free.TokensIn, free.TokensOut = new(0.0), new(int64(0)), new(int64(0))
+	free.Number, free.TokensIn, free.TokensOut = 2, new(int64(0)), new(int64(0))
+	free.CostNanoUSD, free.CostSource = new(int64(0)), new(store.Reported)
 	check(t, db.AddAttempt(t.Context(), &unknown))
 	check(t, db.AddAttempt(t.Context(), &free))
 
@@ -188,23 +191,19 @@ func TestUnknownIsNullAndNotZero(t *testing.T) {
 	if len(attempts) != 2 {
 		t.Fatalf("there are %d attempts, want 2", len(attempts))
 	}
-	if cost := attempts[0].CostUSD; cost != nil {
-		t.Errorf("the unknown cost reads back as %v", *cost)
-	}
-	if cost := attempts[1].CostUSD; cost == nil || *cost != 0 {
-		t.Errorf("the cost 0 reads back as %v", cost)
-	}
+	expect(t, "the unknown cost", attempts[0], unknown)
+	expect(t, "the cost of 0", attempts[1], free)
 
 	other := raw(t, file(t, root))
 	for _, column := range []string{"task", "risk", "after_sha", "tool", "model", "effort", "route_rule", "ended_at",
-		"outcome", "reason", "tokens_in", "tokens_out", "cost_usd", "log_path"} {
+		"outcome", "reason", "tokens_in", "tokens_out", "cost_nanousd", "cost_source", "log_path"} {
 		expect(t, column, ask[string](t, other, "SELECT typeof("+column+") FROM attempts WHERE id = 1"), "null")
 	}
 	for _, column := range []string{"end_sha", "framework_sha", "args", "ended_at", "outcome", "result_line",
 		"exit_code", "parent_run_id"} {
 		expect(t, column, ask[string](t, other, "SELECT typeof("+column+") FROM runs"), "null")
 	}
-	expect(t, "what SQL counts", ask[int](t, other, "SELECT count(cost_usd) FROM attempts"), 1)
+	expect(t, "what SQL counts", ask[int](t, other, "SELECT count(cost_nanousd) FROM attempts"), 1)
 }
 
 // Otherwise two fields could change places in both directions, and only SQL would see it.
@@ -212,13 +211,14 @@ func TestEveryValueIsInItsColumn(t *testing.T) {
 	root := testrepo.New(t, "go")
 	db := open(t, root)
 	run := store.Run{Kind: "a", Feature: "b", Branch: "c", Worktree: "d", StartSHA: "e", EndSHA: new("f"),
-		FrameworkSHA: new("g"), Adapter: "h", Args: new("i"), StartedAt: started, EndedAt: new(started.Add(time.Second)),
+		FrameworkSHA: new("g"), Adapter: new("h"), Args: new("i"), StartedAt: started, EndedAt: new(started.Add(time.Second)),
 		Outcome: new(store.RunOutcome("j")), ResultLine: new("k"), ExitCode: new(7), ParentRunID: new(int64(1))}
 	check(t, db.AddRun(t.Context(), &run))
 	attempt := store.Attempt{RunID: run.ID, Task: new("a"), Stage: "b", Number: 7, Risk: new("c"), BeforeSHA: "d",
 		AfterSHA: new("e"), Tool: new("f"), Model: new("g"), Effort: new("h"), RouteRule: new("i"), StartedAt: started,
 		EndedAt: new(started.Add(time.Second)), Outcome: new(store.AttemptOutcome("j")), Reason: new("k"),
-		TokensIn: new(int64(8)), TokensOut: new(int64(9)), CostUSD: new(0.5), LogPath: new("l")}
+		TokensIn: new(int64(8)), TokensOut: new(int64(9)), LogPath: new("l"),
+		CostNanoUSD: new(int64(10)), CostSource: new(store.CostSource("m"))}
 	check(t, db.AddAttempt(t.Context(), &attempt))
 	check(t, db.AddEvent(t.Context(), &store.Event{RunID: 1, AttemptID: new(int64(2)), At: started, Kind: "a", Text: "b"}))
 
@@ -228,10 +228,10 @@ func TestEveryValueIsInItsColumn(t *testing.T) {
 		"runs": {"kind": "a", "feature": "b", "branch": "c", "worktree": "d", "start_sha": "e", "end_sha": "f",
 			"framework_sha": "g", "adapter": "h", "args": "i", "started_at": start, "ended_at": end, "outcome": "j",
 			"result_line": "k", "exit_code": "7", "parent_run_id": "1"},
-		"attempts": {"run_id": "1", "task": "a", "stage": "b", "attempt": "7", "risk": "c", "before_sha": "d",
+		"attempts": {"run_id": "1", "feature": "b", "task": "a", "stage": "b", "attempt": "7", "risk": "c", "before_sha": "d",
 			"after_sha": "e", "tool": "f", "model": "g", "effort": "h", "route_rule": "i", "started_at": start,
-			"ended_at": end, "outcome": "j", "reason": "k", "tokens_in": "8", "tokens_out": "9", "cost_usd": "0.5",
-			"log_path": "l"},
+			"ended_at": end, "outcome": "j", "reason": "k", "tokens_in": "8", "tokens_out": "9", "cost_nanousd": "10",
+			"cost_source": "m", "log_path": "l"},
 		"events": {"run_id": "1", "attempt_id": "2", "at": start, "kind": "a", "text": "b"},
 	} {
 		for column, value := range want {
@@ -290,7 +290,7 @@ func TestWhatMustBeKnownIsNotWrittenWithoutIt(t *testing.T) {
 		err  error
 		want string
 	}{
-		"a run without a start":         {db.AddRun(t.Context(), &store.Run{Kind: store.Loop}), "time is missing"},
+		"a run without a start":         {db.AddRun(t.Context(), &store.Run{Kind: store.Loop, Adapter: new("stub")}), "time is missing"},
 		"a run that ended at no time":   {db.AddRun(t.Context(), &never), "time is missing"},
 		"an attempt without a start":    {db.AddAttempt(t.Context(), &withoutStart), "time is missing"},
 		"an attempt without a number":   {db.AddAttempt(t.Context(), &withoutNumber), "number 0"},

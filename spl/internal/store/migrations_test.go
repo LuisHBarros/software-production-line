@@ -22,7 +22,7 @@ func TestAnOlderDatabaseGetsTheNewMigrationsAndKeepsItsRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := Run{Kind: Loop, StartedAt: time.Now()}
+	run := Run{Kind: Loop, Adapter: new("stub"), StartedAt: time.Now()}
 	if err := old.AddRun(t.Context(), &run); err != nil {
 		t.Fatal(err)
 	}

@@ -33,6 +33,45 @@ CREATE TABLE interventions (id INTEGER PRIMARY KEY, feature TEXT NOT NULL, at TE
   kind TEXT NOT NULL, sha TEXT, note TEXT); -- manual_commit restart decision cancel
 CREATE VIRTUAL TABLE search USING fts5(feature, kind, ref, body);
 PRAGMA user_version = 1;`,
+
+	// Exact costs with their source, interventions with their source and evidence, one attempt for each
+	// number, and runs that were imported. Every run, attempt, event, verdict and intervention stays.
+	//
+	// No spl wrote a cost before. One that is there does not say where it comes from, so it is only
+	// estimated, and what cannot be a cost is unknown. If a number is there twice, the attempts of that
+	// feature, task and stage get new ones in the order in which they started, as StartAttempt gives them.
+	// No spl wrote an intervention before either. One that is there does not say what shows it.
+	`ALTER TABLE runs ALTER COLUMN adapter DROP NOT NULL; -- NULL only for an import
+
+ALTER TABLE attempts ADD COLUMN feature TEXT NOT NULL DEFAULT ''; -- the one of the run
+UPDATE attempts SET feature = coalesce((SELECT runs.feature FROM runs WHERE runs.id = run_id), '');
+
+ALTER TABLE attempts ADD COLUMN cost_nanousd INTEGER CHECK (cost_nanousd >= 0); -- billionths of a US dollar
+ALTER TABLE attempts ADD COLUMN cost_source TEXT -- reported | estimated
+  CHECK ((cost_source IS NULL) = (cost_nanousd IS NULL));
+UPDATE attempts SET cost_nanousd = CAST(round(cost_usd * 1e9) AS INTEGER), cost_source = 'estimated'
+  WHERE typeof(cost_usd) = 'real' AND cost_usd BETWEEN 0 AND 1e9;
+ALTER TABLE attempts DROP COLUMN cost_usd;
+
+UPDATE attempts SET attempt = ordered.number
+  FROM (SELECT id, row_number() OVER (PARTITION BY feature, coalesce(task, ''), stage ORDER BY id) AS number
+    FROM attempts) AS ordered
+  WHERE ordered.id = attempts.id AND (feature, coalesce(task, ''), stage) IN
+    (SELECT feature, coalesce(task, ''), stage FROM attempts
+      GROUP BY feature, coalesce(task, ''), stage, attempt HAVING count(*) > 1);
+CREATE UNIQUE INDEX one_number ON attempts (feature, coalesce(task, ''), stage, attempt);
+
+ALTER TABLE interventions RENAME TO old_interventions;
+CREATE TABLE interventions (id INTEGER PRIMARY KEY, feature TEXT NOT NULL, at TEXT NOT NULL,
+  kind TEXT NOT NULL,        -- manual_commit restart decision cancel
+  source TEXT NOT NULL,      -- explicit | inferred
+  evidence TEXT NOT NULL,    -- what shows it, redacted
+  ref TEXT NOT NULL,         -- the commit, run or decision that it is about
+  sha TEXT, UNIQUE (feature, kind, ref));
+INSERT INTO interventions SELECT id, feature, at, kind, 'inferred', coalesce(note, ''), 'row ' || id, sha
+  FROM old_interventions;
+DROP TABLE old_interventions;
+PRAGMA user_version = 2;`,
 }
 
 // migrate runs the migrations that the database does not have yet: all of them, or none if one fails.

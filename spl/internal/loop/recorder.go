@@ -94,7 +94,7 @@ func NewRecorder(about About) (*Recorder, error) {
 		feature = r.secrets.Text(feature) // anything can be typed there
 	}
 	r.run = store.Run{Kind: store.Loop, Feature: feature, Branch: branch, Worktree: about.Root,
-		StartSHA: head, FrameworkSHA: commitOf(about.Framework), Adapter: about.Adapter}
+		StartSHA: head, FrameworkSHA: commitOf(about.Framework), Adapter: &about.Adapter}
 	return r, nil
 }
 

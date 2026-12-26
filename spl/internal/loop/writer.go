@@ -116,8 +116,8 @@ func (w *writer) updateRun(run store.Run, args []string) {
 }
 
 func (w *writer) hideRun(run store.Run, args []string) store.Run {
-	run.Args, run.Adapter = asJSON(w.secrets.Args(args)), w.secrets.Text(run.Adapter)
-	w.hide(&run.ResultLine)
+	run.Args = asJSON(w.secrets.Args(args))
+	w.hide(&run.Adapter, &run.ResultLine)
 	return run
 }
 
