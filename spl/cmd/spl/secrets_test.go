@@ -92,28 +92,38 @@ echo "nothing to hide"
 			if verdict := run.verdicts[0]; verdict != nil && !strings.Contains(verdict.Evidence+known(verdict.Reasons), mark) {
 				t.Errorf("the verdict is %+v", verdict)
 			}
-			text := logOf(t, project, run.attempts[0])
-			for _, line := range []string{"== T01 2-test", "the token is " + mark, "ralph: a line with " + mark + " in it",
-				"ralph: the password is " + mark, `{"password":"` + mark + `"}`,
-				"curl -H Authorization: Bearer " + mark + " https://example.com\n" + mark + "\nnothing to hide"} {
-				if !strings.Contains(text, line+"\n") {
-					t.Errorf("the log does not have\n%s\nbut\n%s", line, text)
-				}
-			}
+			expectHiddenLines(t, logOf(t, project, run.attempts[0]))
 			if !strings.Contains(run.kinds(), "log ralph: a line with "+mark+" in it\nlog ralph: the password is "+mark) {
 				t.Errorf("the events are\n%s", run.kinds())
 			}
-			// The person sees what the loop prints, and nothing of it is stored.
-			all := stored(t, project)
-			for _, secret := range []string{token, value, bearer, key} {
-				if !strings.Contains(got.stdout, secret) {
-					t.Errorf("%s is not in the output\n%s", secret, got.stdout)
-				}
-				if strings.Contains(all, secret) || strings.Contains(all, secret[:12]) {
-					t.Errorf("%s is stored", secret)
-				}
-			}
+			expectPrintedButNotStored(t, got.stdout, stored(t, project), token, value, bearer, key)
 		})
+	}
+}
+
+// expectHiddenLines looks for the lines of the agent in a log.
+func expectHiddenLines(t *testing.T, text string) {
+	t.Helper()
+	for _, line := range []string{"== T01 2-test", "the token is " + mark, "ralph: a line with " + mark + " in it",
+		"ralph: the password is " + mark, `{"password":"` + mark + `"}`,
+		"curl -H Authorization: Bearer " + mark + " https://example.com\n" + mark + "\nnothing to hide"} {
+		if !strings.Contains(text, line+"\n") {
+			t.Errorf("the log does not have\n%s\nbut\n%s", line, text)
+		}
+	}
+}
+
+// expectPrintedButNotStored checks that the person sees what the loop prints, and that not even the start of
+// a secret is stored.
+func expectPrintedButNotStored(t *testing.T, printed, stored string, secrets ...string) {
+	t.Helper()
+	for _, secret := range secrets {
+		if !strings.Contains(printed, secret) {
+			t.Errorf("%s is not in the output\n%s", secret, printed)
+		}
+		if strings.Contains(stored, secret[:12]) {
+			t.Errorf("%s is stored", secret)
+		}
 	}
 }
 
