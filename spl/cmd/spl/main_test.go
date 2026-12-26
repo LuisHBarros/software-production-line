@@ -263,6 +263,39 @@ func TestLoopWarnsWithNothingThatATerminalObeys(t *testing.T) {
 	expectNothingObeyed(t, got.stderr)
 }
 
+// The path of the usage file is in the Git directory, and in a submodule a cloned repository names that one.
+func TestASessionOfTheLoopWarnsWithNothingThatATerminalObeys(t *testing.T) {
+	program := build(t)
+	project := filepath.Join(t.TempDir(), "red\x1b[31m")
+	if err := os.Rename(quick(t), project); err != nil {
+		t.Fatal(err)
+	}
+	installs(t, "claude", `work; for f in .git/spl/usage-*/usage.jsonl; do rm -r "$f"; mkdir "$f"; done`)
+	got := starts(t, project, program, "loop", "--agent", "claude", tips, "1")
+	const warning = "spl: warning: the tokens and the cost of this session are unknown: open "
+	// The loop prints what its sessions print, also their stderr, on stdout.
+	if got.code != 0 || strings.Count(got.stdout, warning) != 2 || strings.Count(got.stdout, "red?[31m/.git/spl/usage-") != 2 {
+		t.Errorf("exit code %d, stdout %q, want 0 and a warning with the path from both sessions", got.code, got.stdout)
+	}
+	expectNothingObeyed(t, got.stdout)
+}
+
+// Git allows these characters in the name of a branch.
+func TestDiffNamesACommitWithNothingThatATerminalObeys(t *testing.T) {
+	program := build(t)
+	project := testrepo.New(t, "go")
+	const branch = "feature/a\u009bb\u202ec"
+	gitIn(t, project, "branch", branch)
+	for want, args := range map[string][2]string{
+		"Nothing differs between feature/a?b?c and HEAD\n": {branch, "head"},
+		"Nothing differs between HEAD and feature/a?b?c\n": {"head", branch},
+	} {
+		if got := succeeds(t, project, program, "diff", args[0], args[1]); got != want {
+			t.Errorf("stdout is %q, want %q", got, want)
+		}
+	}
+}
+
 // A program that reads the JSON still gets every text as it is.
 func TestStatusInJSONHasNothingThatATerminalObeys(t *testing.T) {
 	const branch, title = "feature/a\u009bb\u202ec", "bill\x7f \x1b[31m é料😀\u2028<&>"

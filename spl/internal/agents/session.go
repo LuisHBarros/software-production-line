@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/visible"
 )
 
 // Session is one session of an agent whose tokens and cost are wanted. The agent prints for a program then, and
@@ -70,9 +72,15 @@ func (s Session) Run() (End, error) {
 	usage.Task, usage.Stage, usage.Tool = unlessEmpty(s.Task), unlessEmpty(s.Stage), &s.Tool
 	// The file can be gone if the loop was killed, and then nobody wants the line.
 	if err := usage.appendTo(s.File); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(s.Stderr, "spl: warning: the tokens and the cost of this session are unknown: %v\n", err)
+		s.say("warning: the tokens and the cost of this session are unknown: %v", err)
 	}
 	return end, nil
+}
+
+// say prints a message of spl itself, and not of the agent. An error quotes a path, which can be from a cloned
+// repository.
+func (s Session) say(format string, args ...any) {
+	fmt.Fprintf(s.Stderr, "spl: %s\n", visible.Lines(fmt.Sprintf(format, args...)))
 }
 
 func unlessEmpty(text string) *string {
@@ -100,7 +108,7 @@ func (s Session) run(command []string, to *screen) (End, error) {
 	cmd, err := s.start(command, its)
 	its.Close()
 	if err != nil {
-		fmt.Fprintf(s.Stderr, "spl: %v\n", err)
+		s.say("%v", err)
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return End{Code: 127}, nil
 		}

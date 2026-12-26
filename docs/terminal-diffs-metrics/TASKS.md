@@ -626,3 +626,46 @@ and the quality gates pass.
   A test in `spl/cmd/spl/main_test.go` that takes each command from the usage text and looks for it in the
   section of `README.md`, and that expects the word decisions in the line of `spl import`. Before the fix the
   section is missing.
+
+- [x] FIX-007 — Print no control character in the last messages of spl
+
+  Finding: R-006
+  Severity: P3
+  Risk: Low
+  Complexity: Low
+  Affected files: `spl/internal/agents/session.go`, `spl/cmd/spl/diff.go`, `spl/internal/app/text.go`, `spl/internal/app/diff.go`, `spl/internal/visible/`, `spl/internal/agents/session_test.go`, `spl/cmd/spl/main_test.go`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `Run` and `run` in `spl/internal/agents/session.go` print two messages of `spl` themselves: that the tokens
+  and the cost of a session are unknown, and that the agent cannot start. Both quote an error with a path as it
+  is. `internal/agents` cannot use `app.Visible`, because `internal/app` imports it. FIX-003 looked for such
+  places only in `spl/cmd/spl`, and missed one there: `diff` prints the label of a point raw when nothing
+  differs, and for a commit that a person names, the label is that name. Git allows U+009B and U+202E in the
+  name of a branch.
+
+  Expected behavior:
+  No output of `spl` itself has a character that a terminal obeys, but the line breaks between its lines. This
+  is what FIX-003 expects too.
+
+  Proposed correction:
+  Move what is behind `app.Visible` and `app.VisibleLines` to a small package of its own,
+  `spl/internal/visible`, which imports nothing of `spl`. `internal/app` keeps both names and calls it, so
+  their callers do not change. `internal/agents` prints its two messages through one function that uses it as
+  `say` in `spl/cmd/spl/main.go` does. `diff` sends the two labels through `app.Visible`. What the loop, an
+  agent or an adapter prints passes through as it is.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - The two messages of a session have the same words as before.
+  - `spl loop` still prints exactly what `ralph.sh` prints, and `spl usage` what the agent prints.
+  - In a clone with a submodule whose name in `.gitmodules` has ESC, the warning has none.
+  - No other place in `spl/` prints a text from outside raw. All of them were read for this task.
+
+  Regression test:
+  In `spl/internal/agents/session_test.go`, a session in a directory with ESC and U+202E in its name, once with
+  a directory in place of the usage file and once with an agent that is not there. In
+  `spl/cmd/spl/main_test.go`, `spl loop` with the real adapter in a project with ESC in its path, whose agent
+  puts a directory in place of the usage file, and `spl diff` with a branch that has U+009B and U+202E in its
+  name and does not differ from HEAD. No message of `spl` has such a character. Before the fix each one has.

@@ -13,6 +13,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/diffs"
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
+	"github.com/LuisHBarros/software-production-line/spl/internal/visible"
 )
 
 // Point is a version of the project that can be compared: a commit or the worktree.
@@ -225,7 +226,7 @@ const tabWidth = 4
 // plain has spaces for the tabs of a line of code, and shows what a terminal would obey as Git and less
 // do: ^[ or <U+202E>.
 func plain(text string) string {
-	if !strings.ContainsFunc(text, func(char rune) bool { return obeyed(char) || char == unicode.ReplacementChar }) {
+	if !strings.ContainsFunc(text, func(char rune) bool { return visible.Obeyed(char) || char == unicode.ReplacementChar }) {
 		return text
 	}
 	var out strings.Builder
@@ -239,7 +240,7 @@ func plain(text string) string {
 			column, start = column+spaces, out.Len()
 		case char < ' ' || char == 0x7f:
 			out.WriteString("^" + string(char^0x40))
-		case obeyed(char):
+		case visible.Obeyed(char):
 			fmt.Fprintf(&out, "<%U>", char)
 		default:
 			out.WriteRune(char) // also for a byte that is not UTF-8
