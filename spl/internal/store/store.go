@@ -276,14 +276,13 @@ func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
 		selectID+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
 }
 
-// Retries has the attempts that repeat one that did not work.
-func (s *Store) Retries(context.Context) ([]Attempt, error) {
-	return nil, errors.New("not implemented")
-}
-
-// AddInterventions adds all of them as AddIntervention does, or none if there is an error.
-func (s *Store) AddInterventions(context.Context, []Intervention) error {
-	return errors.New("not implemented")
+// Retries has the attempts that repeat one that did not work: the one before it, of the same feature, task and
+// stage, did not end accepted, or in stage 2 with a valid Red. An attempt whose end nobody saw did not work.
+func (s *Store) Retries(ctx context.Context) ([]Attempt, error) {
+	return list(ctx, s.db, func(attempt *Attempt) []any { return append([]any{&attempt.ID}, attempt.fields()...) },
+		selectID+attemptColumns+` FROM (SELECT *, lag(attempt) OVER one AS previous, lag(outcome) OVER one AS result
+			FROM attempts WINDOW one AS (PARTITION BY feature, coalesce(task, ''), stage ORDER BY attempt))
+			WHERE previous IS NOT NULL AND coalesce(result, '') NOT IN (?, ?) ORDER BY id`, Accepted, RedValid)
 }
 
 // AddEvent adds an event and sets its ID.
@@ -312,6 +311,21 @@ func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention)
 	}
 	return s.db.QueryRowContext(ctx, "SELECT id FROM interventions WHERE feature = ? AND kind = ? AND ref = ?",
 		intervention.Feature, intervention.Kind, intervention.Ref).Scan(&intervention.ID)
+}
+
+// AddInterventions adds all of them as AddIntervention does, or none if there is an error.
+func (s *Store) AddInterventions(ctx context.Context, interventions []Intervention) error {
+	return s.inTransaction(ctx, func(tx *sql.Tx) error {
+		for _, one := range interventions {
+			if err := one.check(); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, insertIntervention, one.fields()...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Interventions has all interventions, in the order in which they were added.
