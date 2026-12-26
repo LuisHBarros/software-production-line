@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -159,6 +160,7 @@ func (w *writer) done() {
 
 func (w *writer) write(ctx context.Context) error {
 	var db *store.Store
+	var file os.FileInfo // of the database, as it was opened
 	defer func() {
 		if db != nil {
 			db.Close()
@@ -169,7 +171,7 @@ func (w *writer) write(ctx context.Context) error {
 		next, ended := w.next()
 		switch {
 		case next == nil && ended:
-			return nil
+			return stillThere(db, file)
 		case next == nil:
 			select {
 			case <-w.more:
@@ -178,6 +180,9 @@ func (w *writer) write(ctx context.Context) error {
 			continue
 		}
 		err := w.try(ctx, &db, next)
+		if file == nil && db != nil {
+			file, _ = os.Stat(db.Path())
+		}
 		if err == nil {
 			w.done()
 			continue
@@ -206,6 +211,18 @@ func (w *writer) try(ctx context.Context, db **store.Store, next step) error {
 	}
 	if err := next(ctx, *db); err != nil {
 		return fmt.Errorf("the database %s: %w", (*db).Path(), err)
+	}
+	return nil
+}
+
+// stillThere is an error if the file is not the one that was written, because somebody deleted it. SQLite
+// does not notice that.
+func stillThere(db *store.Store, file os.FileInfo) error {
+	if db == nil {
+		return nil
+	}
+	if now, err := os.Stat(db.Path()); err != nil || !os.SameFile(file, now) {
+		return fmt.Errorf("the database %s was deleted in the meantime", db.Path())
 	}
 	return nil
 }

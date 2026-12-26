@@ -15,16 +15,22 @@ import (
 type output struct {
 	ours, loops *os.File
 	to          *os.File
-	resized     func()            // for when the terminal of spl gets another size, or nil
-	hear        func(line string) // gets each line, or is nil
+	resized     func() // for when the terminal of spl gets another size, or nil
+	hear        hearer
+	printer     *printer
 
 	line []byte // what came after the last line break
+	late bool   // a line may be heard long after the loop printed it
 	left bool   // something that outlived the loop can still print
 }
 
+// hearer gets each line of a stream, or is nil. It must not take long, because the files of the loop that
+// belong to a line are soon gone. If the line is late, they can be gone already.
+type hearer func(line string, late bool)
+
 // newOutput makes a terminal if spl prints to one, because many programs look for that: for colors, and
 // to print a line as soon as it is there. Where that does not work, and otherwise, it is a pipe.
-func newOutput(to *os.File, hear func(string)) (*output, error) {
+func newOutput(to *os.File, hear hearer) (*output, error) {
 	out := &output{to: to, hear: hear}
 	if term.IsTerminal(int(to.Fd())) && out.openTerminal() == nil {
 		return out, nil
@@ -37,14 +43,12 @@ func (o *output) openPipe() (err error) {
 	return err
 }
 
-// copies prints what comes, until nothing can come any more or stop was called.
+// copies hears what comes and gives it to the printer, until nothing can come any more or stop was called.
 func (o *output) copies() {
 	buffer := make([]byte, 32<<10)
 	for {
 		n, err := o.ours.Read(buffer)
-		if !o.passes(buffer[:n]) {
-			return
-		}
+		o.passes(buffer[:n])
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			o.rest(buffer)
 			break
@@ -87,23 +91,20 @@ func (o *output) rest(buffer []byte) {
 		case problem == syscall.EAGAIN:
 			o.left = true
 			return
-		case problem != nil || n <= 0 || !o.passes(buffer[:n]):
+		case problem != nil || n <= 0:
 			return
 		}
+		o.passes(buffer[:n])
 		copied += n
 	}
 	o.left = true
 }
 
-// passes hears and prints a piece of the output. If it cannot be printed, the loop gets the same error
-// the next time that it prints, as it would without spl.
-func (o *output) passes(piece []byte) bool {
-	o.split(piece) // first, because the terminal can make spl wait
-	if _, err := o.to.Write(piece); err != nil {
-		o.ours.Close()
-		return false
-	}
-	return true
+// passes hears a piece of the output before it is printed.
+func (o *output) passes(piece []byte) {
+	o.split(piece)
+	// From then on, because nobody can tell when the loop printed what comes next.
+	o.late = o.printer.add(piece) > time.Second || o.late
 }
 
 // longest is how much of a line is kept. The reasons of a failure can name thousands of tests.
@@ -129,7 +130,7 @@ func (o *output) split(piece []byte) {
 
 func (o *output) hears(line string) {
 	if o.hear != nil {
-		o.hear(line)
+		o.hear(line, o.late)
 	}
 }
 

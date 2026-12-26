@@ -26,9 +26,9 @@ type Loop struct {
 // could not start.
 func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	var outputs [2]*output
-	hear := [2]func(string){}
+	hear := [2]hearer{}
 	if recorder != nil {
-		hear = [2]func(string){recorder.output, recorder.problem}
+		hear = [2]hearer{recorder.output, recorder.problem}
 	}
 	for i, to := range []*os.File{l.Stdout, l.Stderr} {
 		if outputs[i], err = newOutput(to, hear[i]); err != nil {
@@ -61,6 +61,7 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	var copies sync.WaitGroup
 	for _, out := range outputs {
 		out.loops.Close()
+		out.printer = newPrinter(out.to, func() { out.ours.Close() })
 		copies.Go(out.copies)
 	}
 	// The exit code says all that the error does.
@@ -69,17 +70,24 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 		out.stop()
 	}
 	copies.Wait()
-	for _, out := range outputs {
-		out.handOver()
-	}
 	state := cmd.ProcessState.Sys().(syscall.WaitStatus)
 	code = state.ExitStatus()
 	if state.Signaled() {
 		code = 128 + int(state.Signal())
 	}
-	if recorder != nil {
-		missed = recorder.ended(state, code)
+	// At the same time, because a terminal can still be paused.
+	recorded := make(chan error, 1)
+	go func() {
+		if recorder != nil {
+			recorded <- recorder.ended(state, code)
+		}
+		close(recorded)
+	}()
+	for _, out := range outputs {
+		out.printer.end()
+		out.handOver()
 	}
+	missed = <-recorded
 	return code, missed, nil
 }
 
