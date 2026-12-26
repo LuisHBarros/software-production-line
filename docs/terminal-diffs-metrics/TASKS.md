@@ -399,7 +399,7 @@ and the quality gates pass.
      comes after FIX-002, because both change metricsview.go. FIX-006 is the last one, because it
      describes what the others change. -->
 
-- [ ] FIX-001 — Read the status again on the home screen
+- [x] FIX-001 — Read the status again on the home screen
 
   Finding: R-001
   Severity: P2
