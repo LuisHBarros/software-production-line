@@ -337,8 +337,21 @@ with a slash is the path of your own.
 | Arguments | What follows `--`, for example the model |
 | `PL_ALLOWED_COMMANDS` | The commands the session may run, one per line |
 | `PL_TASK`, `PL_STAGE` | For example `T01` and `2-test` |
+| `PL_USAGE_FILE` | Only from `spl loop`: a file for the tokens and the cost of the session |
+| `PL_USAGE_READER` | With it: the path of `spl`, which reads them from what the agent prints |
 
 It ends with exit code 0 if the session ended normally.
+
+With `PL_USAGE_FILE` the adapter appends one line of JSON for each session. Your own adapter can do the
+same, and `null` is for what it does not know:
+
+```json
+{"task":"T01","stage":"2-test","tool":"claude","model":"claude-opus-5","tokens_in":35009,"tokens_out":850,"cost_usd":0.1234,"cost_source":"estimated"}
+```
+
+`tokens_in` has the tokens from a cache too. `cost_source` is `reported` if the provider says that it charged
+the cost, and `estimated` if it was worked out from tokens and prices. Claude Code estimates the cost itself,
+and Codex gives none. Without `PL_USAGE_FILE` nothing changes.
 
 ```sh
 ralph.sh .production-line/features/bookmarks 3 -- --model opus
