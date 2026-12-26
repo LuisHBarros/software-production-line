@@ -55,23 +55,23 @@ func home(stderr io.Writer) int {
 }
 
 func version(stdout, stderr io.Writer) int {
-	fmt.Fprintf(stdout, "spl %s\n", app.Version())
+	show(stdout, "spl %s\n", app.Version())
 	directory, err := app.FrameworkDir()
 	if err != nil {
 		return failed(stderr, err)
 	}
-	fmt.Fprintf(stdout, "framework %s\n", app.Visible(directory))
+	show(stdout, "framework %s\n", app.Visible(directory))
 	return 0
 }
 
 func usage(stderr io.Writer) int {
-	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]\n"+
+	show(stderr, "%s", "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
 		"       spl import <feature-dir> (adds the sessions and decisions that only the commits of the branch show)\n"+
 		"       spl metrics [--export json|csv] [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]\n"+
 		"           (decisions and interventions follow only --feature)\n"+
-		"       spl (in a terminal, to open the app)")
+		"       spl (in a terminal, to open the app)\n")
 	return 2
 }
 
@@ -80,7 +80,20 @@ func failed(stderr io.Writer, err error) int {
 	return 1
 }
 
-// say prints an error or a warning of spl. They quote files and names of Git, so nothing else may print them.
+// say prints an error or a warning of spl.
 func say(stderr io.Writer, format string, args ...any) {
-	fmt.Fprintf(stderr, "spl: %s\n", app.VisibleLines(fmt.Sprintf(format, args...)))
+	show(stderr, "spl: %s\n", fmt.Sprintf(format, args...))
+}
+
+// show prints a text of spl. It can quote files and names of Git, which can have any character, so this makes it safe
+// and nothing else may print one. A test reads the code for that.
+func show(to io.Writer, format string, args ...any) error {
+	_, err := io.WriteString(to, app.VisibleLines(fmt.Sprintf(format, args...)))
+	return err
+}
+
+// pass prints what a program reads, JSON or CSV, as it is. Its texts are safe already.
+func pass(stdout io.Writer, out []byte) error {
+	_, err := stdout.Write(out)
+	return err
 }

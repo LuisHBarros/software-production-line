@@ -28,11 +28,7 @@ func metrics(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	out, err := printed(found, format)
-	if err == nil {
-		_, err = stdout.Write(out)
-	}
-	if err != nil {
+	if err := printFigures(stdout, found, format); err != nil {
 		return failed(stderr, err)
 	}
 	for _, warning := range app.FilterWarnings(found) {
@@ -41,12 +37,16 @@ func metrics(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// printed is what spl metrics prints on stdout: an export in this format, or the figures as text if that is nil.
-func printed(found *app.Metrics, format *string) ([]byte, error) {
-	if format != nil {
-		return app.Export(found, *format)
+// printFigures prints an export in this format, or the figures as text if that is nil.
+func printFigures(stdout io.Writer, found *app.Metrics, format *string) error {
+	if format == nil {
+		return show(stdout, "%s", figures(app.Figures(found)))
 	}
-	return []byte(figures(app.Figures(found))), nil
+	out, err := app.Export(found, *format)
+	if err != nil {
+		return err
+	}
+	return pass(stdout, out)
 }
 
 // figures has a column with the names, and one with what is known.
