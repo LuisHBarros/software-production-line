@@ -478,8 +478,8 @@ two places still did.
 `show` in `spl/cmd/spl/main.go` makes every text safe that `spl` prints, and `say` uses it. `pass` prints JSON and
 CSV for a program. The test reads every Go file of `spl/` that is not a test. It fails for any other call that
 writes to stdout or stderr, or that gives one of them to a library, such as an encoder of JSON, and names the file
-and the line. An `io.Writer` that a function gets counts as one of the two. A second test runs the rule on the seven
-original places, on similar ones and on code that is right.
+and the line. An `io.Writer` that a function gets counts as one of the two, also in a function inside another one. A
+second test runs the rule on the seven original places, on similar ones and on code that is right.
 
 The exceptions are six functions, each with its reason: `show`, `pass`, `say` of a session, and three in
 `spl/internal/agents/session.go` that pass on what an agent prints. One that does not print any more fails too.
@@ -488,6 +488,8 @@ The exceptions are six functions, each with its reason: `show`, `pass`, `say` of
 
 - Ran the test on the code of `spl` at the reviewed commit. It named all seven places. After FIX-003 it named the
   three that were left.
+- The review found two ways to print that the rule missed: a method of an expression without a name, and an
+  `io.Writer` that a function literal gets. Both are in the second test now, which failed on them before.
 - With the current code all Go tests passed. The whole gate runs in the check of the pull request.
 
 ### Effectiveness
