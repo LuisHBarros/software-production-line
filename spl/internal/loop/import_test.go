@@ -312,7 +312,7 @@ func TestImportAddsWhatOnlyLooksKnown(t *testing.T) {
 func TestImportReadsTheEndOfALoopThatEndsMeanwhile(t *testing.T) {
 	s := newStory(t)
 	s.commit("one", fixes+"test")
-	real, err := exec.LookPath("git")
+	git, err := exec.LookPath("git")
 	s.must(err)
 	directory := t.TempDir()
 	script := fmt.Sprintf(`#!/usr/bin/env bash
@@ -321,7 +321,7 @@ if [[ " $* " == *" status "* && ! -e %[1]s/ended ]]; then
   %[2]s commit -q --allow-empty -m fix -m "%[3]sfix"
 fi
 exec %[2]s "$@"
-`, directory, real, fixes)
+`, directory, git, fixes)
 	s.must(os.WriteFile(filepath.Join(directory, "git"), []byte(script), 0o755))
 	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
 

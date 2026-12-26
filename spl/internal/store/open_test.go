@@ -163,8 +163,12 @@ func TestADatabaseThatCannotBeUsedIsAnError(t *testing.T) {
 			path := file(t, root)
 			check(t, os.Mkdir(filepath.Dir(path), 0o700))
 			test.prepare(t, path)
-			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-			defer cancel()
+			ctx := t.Context()
+			if test.want == "" { // another program has it, and only the end of the context ends the wait
+				short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+				defer cancel()
+				ctx = short
+			}
 			begin := time.Now()
 			db, err := store.Open(ctx, root)
 			if err == nil {
