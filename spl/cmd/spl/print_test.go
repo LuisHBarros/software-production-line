@@ -80,6 +80,8 @@ func TestPrintsFindsEachWayToPrint(t *testing.T) {
 		`options.SetOutput(stderr)`:                   "options.SetOutput",
 		`bufio.NewWriter(os.Stdout)`:                  "bufio.NewWriter",
 		`io.WriteString(to, text)`:                    "io.WriteString",
+		`strings.NewReader(text).WriteTo(stdout)`:     ".WriteTo",
+		`func(out io.Writer) { out.Write(nil) }(nil)`: "out.Write",
 		`show(stdout, "%s", text)`:                    "",
 		`app.RunLoop(stdout, stderr)`:                 "",
 		`term.IsTerminal(int(os.Stdout.Fd()))`:        "",
@@ -88,7 +90,11 @@ func TestPrintsFindsEachWayToPrint(t *testing.T) {
 		`cmd.Stdout = stdout`:                         "",
 		`other.Println(text); log := x; _ = log.Path`: "",
 	} {
-		source := "package x\n\nimport (\n\"fmt\"\n\"log\"\n\"" + module + "internal/app\"\n)\n\nfunc (s session) f(to io.Writer) { " + code + " }\n"
+		function := "func f(to io.Writer) { "
+		if strings.HasPrefix(code, "s.startAs") {
+			function = "func (s session) f(to io.Writer) { "
+		}
+		source := "package x\n\nimport (\n\"fmt\"\n\"log\"\n\"" + module + "internal/app\"\n)\n\n" + function + code + " }\n"
 		found, err := prints("x.go", source)
 		if err != nil {
 			t.Fatal(err)
@@ -132,11 +138,16 @@ func prints(path string, source any) ([]printed, error) {
 		function := "a variable"
 		if one, ok := declaration.(*ast.FuncDecl); ok {
 			function = one.Name.Name
-			in.add(one)
+			in.addReceiver(one)
 		}
 		ast.Inspect(declaration, func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr); ok && in.printing(call) {
-				found = append(found, printed{files.Position(call.Pos()).Line, function, nameOf(call.Fun)})
+			switch one := node.(type) {
+			case *ast.FuncType: // of the function, or of one inside it
+				in.addWriters(one)
+			case *ast.CallExpr:
+				if in.printing(one) {
+					found = append(found, printed{files.Position(one.Pos()).Line, function, nameOf(one.Fun)})
+				}
 			}
 			return true
 		})
@@ -151,11 +162,14 @@ type scope struct {
 	writers  []string // the parameters that are an io.Writer: each can be stdout
 }
 
-func (s *scope) add(function *ast.FuncDecl) {
+func (s *scope) addReceiver(function *ast.FuncDecl) {
 	if function.Recv != nil && len(function.Recv.List[0].Names) > 0 {
 		s.receiver = function.Recv.List[0].Names[0].Name
 	}
-	for _, parameter := range function.Type.Params.List {
+}
+
+func (s *scope) addWriters(function *ast.FuncType) {
+	for _, parameter := range function.Params.List {
 		if nameOf(parameter.Type) == "io.Writer" {
 			for _, name := range parameter.Names {
 				s.writers = append(s.writers, name.Name)
@@ -174,7 +188,7 @@ func (s *scope) printing(call *ast.CallExpr) bool {
 	switch path := s.imported[of]; {
 	case path == "log", path == "fmt" && strings.HasPrefix(method, "Print"):
 		return true
-	case strings.HasPrefix(path, module), of == s.receiver:
+	case strings.HasPrefix(path, module), of != "" && of == s.receiver:
 		return false
 	}
 	return s.isStream(of) && method != "Fd" ||
