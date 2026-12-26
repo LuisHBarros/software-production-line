@@ -55,16 +55,37 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
+	// Git takes <commit>:./<path> in any form, and other paths only as they are in the tree.
+	if rest, ok := strings.CutPrefix(path, "./"); ok {
+		path = filepath.Clean(rest)
+	}
+	sha := git.sha(commit)
+	if sha == "" || !filepath.IsLocal(path) {
+		return "", false, git.err
+	}
+	git.env = append(git.env, "GIT_LITERAL_PATHSPECS=1")
+	// The object of a submodule is not in this repository, so Git can only say here what it is.
+	entry, _, _ := strings.Cut(git.run("", false, "ls-tree", "--full-tree", "-z", sha, "--", path), "\x00")
+	about, name, _ := strings.Cut(entry, "\t") // "<mode> <type> <object>", and the path
+	fields := strings.Fields(about)
+	if len(fields) != 3 || fields[1] != "blob" || name != path {
+		return "", false, git.err
+	}
+	text := git.run("", false, "cat-file", "blob", fields[2])
+	return text, git.err == nil, git.err
+}
+
+// Files has the paths in a commit, also those of submodules, and none if there is no such commit.
+func (r Repository) Files(commit string) ([]string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
 	sha := git.sha(commit)
 	if sha == "" {
-		return "", false, git.err
+		return nil, git.err
 	}
-	blob := git.answer(revParse, "-q", "--verify", sha+":"+path)
-	if blob == "" || git.line("cat-file", "-t", blob) != "blob" {
-		return "", false, git.err
-	}
-	text := git.run("", false, "cat-file", "blob", blob)
-	return text, git.err == nil, git.err
+	return git.paths("ls-tree", "-r", "--full-tree", "--name-only", "-z", sha), git.err
 }
 
 // Changed has the files that differ between a commit and HEAD. The places are pathspecs.

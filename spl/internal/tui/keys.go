@@ -37,33 +37,42 @@ var (
 
 func bind(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys...)) }
 
+// These are the same in the help of every screen.
+const (
+	upKeys   = "↑ or k"
+	downKeys = "↓ or j"
+)
+
+var (
+	helpOfHelp = [2]string{"?", "open or close the help"}
+	helpOfQuit = [2]string{"q or ctrl+c", "quit"}
+)
+
 // homeHelp is the text of the help on the home screen: every key, and what it does.
 var homeHelp = [][2]string{
-	{"↑ or k", "scroll up, or choose the feature above"},
-	{"↓ or j", "scroll down, or choose the feature below"},
+	{upKeys, "scroll up, or choose the feature above"},
+	{downKeys, "scroll down, or choose the feature below"},
 	{"enter", "open the chosen feature"},
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
 	{"esc", "close the help, or go back to the features"},
-	{"?", "open or close the help"},
-	{"q or ctrl+c", "quit"},
+	helpOfHelp, helpOfQuit,
 }
 
 // findingsHelp is the same for the screen with the findings.
 var findingsHelp = [][2]string{
-	{"↑ or k", "scroll up, or choose the finding or point above"},
-	{"↓ or j", "scroll down, or choose the finding or point below"},
+	{upKeys, "scroll up, or choose the finding or point above"},
+	{downKeys, "scroll down, or choose the finding or point below"},
 	{"enter", "open the diff at the line of the finding, or take the chosen point"},
 	{"p", "choose the point to compare the reviewed commit with"},
 	{"esc", "go back"},
-	{"?", "open or close the help"},
-	{"q or ctrl+c", "quit"},
+	helpOfHelp, helpOfQuit,
 }
 
 // diffHelp is the same for the screen with the diff.
 var diffHelp = [][2]string{
-	{"↑ or k", "scroll up, or choose the point above"},
-	{"↓ or j", "scroll down, or choose the point below"},
+	{upKeys, "scroll up, or choose the point above"},
+	{downKeys, "scroll down, or choose the point below"},
 	{"pgup or b", "one page up"},
 	{"pgdn or space", "one page down"},
 	{"home or g", "go to the start"},
@@ -80,8 +89,7 @@ var diffHelp = [][2]string{
 	{"p", "choose the two points to compare"},
 	{"enter", "take the chosen point"},
 	{"esc", "go back"},
-	{"?", "open or close the help"},
-	{"q or ctrl+c", "quit"},
+	helpOfHelp, helpOfQuit,
 }
 
 // hint is a key in the footer.

@@ -228,6 +228,28 @@ func TestStatusFindsTheFeatureByEveryPath(t *testing.T) {
 	}
 }
 
+// The loop asks Git for this path as it is, so that spl has to say the same as Git.
+func TestStatusWithTheDirectoryOfTheProject(t *testing.T) {
+	for directory, committed := range map[string]bool{
+		".production-line": true, "./.production-line/": true, ".production-line/../.production-line": false,
+	} {
+		t.Run(directory, func(t *testing.T) {
+			r := newRepo(t)
+			t.Setenv("PRODUCTION_LINE_DIR", directory)
+			cmd, err := gitx.Command(r.root, "cat-file", "-e", "HEAD:"+strings.TrimSuffix(directory, "/")+"/PROJECT.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if git := cmd.Run() == nil; git != committed {
+				t.Fatalf("Git finds the file: %t, want %t", git, committed)
+			}
+			if got := len(read(t, r.root, tips).Next.Blockers) == 0; got != committed {
+				t.Errorf("without a blocker: %t, want %t", got, committed)
+			}
+		})
+	}
+}
+
 // The setting Features can lead through a link too.
 func TestStatusPicksAFeatureBehindALink(t *testing.T) {
 	r := newRepo(t)
