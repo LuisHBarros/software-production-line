@@ -180,6 +180,10 @@ func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
 
 // AddEvent adds an event and sets its ID.
 func (s *Store) AddEvent(ctx context.Context, event *Event) error {
+	// The schema does not refuse it, and no list would have the event.
+	if event.RunID < 1 {
+		return fmt.Errorf("an event cannot belong to run %d", event.RunID)
+	}
 	return s.add(ctx, &event.ID, "INSERT INTO events ("+eventColumns+") VALUES (?, ?, ?, ?, ?)", event.fields())
 }
 

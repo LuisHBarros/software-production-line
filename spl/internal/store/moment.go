@@ -18,7 +18,12 @@ func (m moment) Value() (driver.Value, error) {
 	if m.at.IsZero() {
 		return nil, errors.New("a time is missing")
 	}
-	return m.at.UTC().Format(layout), nil
+	at := m.at.UTC()
+	// Another year has no four digits, and could not be read again.
+	if at.Year() < 0 || at.Year() > 9999 {
+		return nil, fmt.Errorf("a time has the year %d", at.Year())
+	}
+	return at.Format(layout), nil
 }
 
 func (m moment) Scan(value any) error {

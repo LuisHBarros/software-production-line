@@ -67,6 +67,9 @@ func schemaVersion(ctx context.Context, db interface {
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return 0, err
 	}
+	if version < 0 {
+		return 0, fmt.Errorf("it is damaged: it has the schema %d", version)
+	}
 	if version > len(migrations) {
 		return 0, fmt.Errorf("a newer spl made it: it has the schema %d, and this spl knows %d", version, len(migrations))
 	}
