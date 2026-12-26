@@ -24,24 +24,27 @@ func metrics(args []string, stdout, stderr io.Writer) int {
 	if options.Parse(args) != nil || options.NArg() > 0 || format != nil && *format != "json" && *format != "csv" {
 		return usage(stderr)
 	}
-	out, err := measured(filter, format)
+	found, err := app.ReadMetrics(context.Background(), ".", filter)
+	if err != nil {
+		return failed(stderr, err)
+	}
+	out, err := printed(found, format)
 	if err == nil {
 		_, err = stdout.Write(out)
 	}
 	if err != nil {
 		return failed(stderr, err)
 	}
+	for _, warning := range app.FilterWarnings(found) {
+		say(stderr, "warning: %s", warning)
+	}
 	return 0
 }
 
-// measured is what spl metrics prints: an export in this format, or the figures as text if that is nil.
-func measured(filter app.MetricsFilter, format *string) ([]byte, error) {
+// printed is what spl metrics prints on stdout: an export in this format, or the figures as text if that is nil.
+func printed(found *app.Metrics, format *string) ([]byte, error) {
 	if format != nil {
-		return app.ExportMetrics(context.Background(), ".", filter, *format)
-	}
-	found, err := app.ReadMetrics(context.Background(), ".", filter)
-	if err != nil {
-		return nil, err
+		return app.Export(found, *format)
 	}
 	return []byte(figures(app.Figures(found))), nil
 }

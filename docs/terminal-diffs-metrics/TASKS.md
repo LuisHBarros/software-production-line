@@ -516,7 +516,7 @@ and the quality gates pass.
   output has such a character, and the JSON still gives the name of the branch. Before the fix each case has
   one.
 
-- [ ] FIX-004 — Warn about a filter value that nothing has
+- [x] FIX-004 — Warn about a filter value that nothing has
 
   Finding: R-005
   Severity: P3
