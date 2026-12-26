@@ -40,7 +40,7 @@ func reviewed(t *testing.T, places ...string) string {
 	t.Helper()
 	root := testrepo.New(t, "go")
 	for _, name := range []string{"same.txt", "above.txt", "below.txt", "moved.txt", "mode.sh", "retyped.txt",
-		"with space.txt", "spaces.txt"} {
+		"with space.txt", "spaces.txt", "a (new) dir/a.txt"} {
 		write(t, root, name, numbered(40, nil))
 	}
 	write(t, root, "gone.txt", strings.Repeat("another text, or Git finds a new name for it\n", 9))
@@ -106,11 +106,32 @@ func TestFindings(t *testing.T) {
 		{"PLAN.md, Requirements", diffs.Place{Path: feature + "/PLAN.md"}, ""},
 		{"PLAN.md section Requirements", diffs.Place{Path: feature + "/PLAN.md"}, ""},
 		{"PLAN.md:3", diffs.Place{Path: feature + "/PLAN.md", Line: 3}, ""},
+		{"same.txt:8:14, seen at 12:30", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"a (new) dir/a.txt:8", diffs.Place{Path: "a (new) dir/a.txt", Line: 8}, ""},
+
+		// All lines of a range count, and the first one is shown.
+		{"same.txt:8-12", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"above.txt:28-32", diffs.Place{Path: "above.txt", Line: 28}, "above.txt changed, and lines 28 to 32 are different"},
+		{"above.txt:4-6", diffs.Place{Path: "above.txt", Line: 4}, "above.txt changed, and lines 4 to 6 are different"},
+		{"above.txt:20–22", diffs.Place{Path: "above.txt", Line: 20}, "above.txt changed, and lines 20 to 22 are now lines 22 to 24"},
+		{"below.txt:8-12", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, but lines 8 to 12 are the same"},
+		{"below.txt:8-8", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, but line 8 is the same"},
+		{"below.txt:12-8", diffs.Place{Path: "below.txt", Line: 12}, "below.txt changed, but line 12 is the same"},
+		{"below.txt:38-99", diffs.Place{Path: "below.txt", Line: 38}, "below.txt changed, and lines 38 to 40 are different"},
 
 		// More than one: the first that is there is shown, and each can make the finding stale.
 		{"same.txt:8, same.txt:9", diffs.Place{Path: "same.txt", Line: 8}, ""},
 		{"same.txt:8, below.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed, but line 9 is the same"},
 		{"gone.txt:8, below.txt:9", diffs.Place{Path: "below.txt", Line: 9}, "gone.txt is gone"},
+		{"same.txt:1 and above.txt:5", diffs.Place{Path: "same.txt", Line: 1}, "above.txt changed, and line 5 is now line 7"},
+		{"same.txt:8; below.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed, but line 9 is the same"},
+		{"same.txt:8;below.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed, but line 9 is the same"},
+		{"same.txt:8 (called from below.txt:9).", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed, but line 9 is the same"},
+		{"same.txt:8 (also below.txt).", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed"},
+		{"same.txt and below.txt", diffs.Place{Path: "same.txt"}, "below.txt changed"},
+		{"same.txt and below.txt:9", diffs.Place{Path: "same.txt"}, "below.txt changed, but line 9 is the same"},
+		{"same.txt:8 and never.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "the reviewed commit has no file never.txt"},
+		{"the lines in below.txt:9", diffs.Place{Path: "below.txt", Line: 9}, "below.txt changed, but line 9 is the same"},
 		{"same.txt:8\n- File: below.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed, but line 9 is the same"},
 	}
 	var places []string
@@ -152,6 +173,23 @@ func TestFindingsOfACommitThatIsGone(t *testing.T) {
 	found := findings(t, root, diffs.Head)
 	if len(found) != 1 || found[0].Place != (diffs.Place{}) || found[0].Stale != "there is no reviewed commit to compare with" {
 		t.Errorf("the findings are %+v", found)
+	}
+}
+
+// Git knows only the commit of a submodule, and this repository does not have it.
+func TestAFindingThatNamesASubmodule(t *testing.T) {
+	root := testrepo.New(t, "go")
+	git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+noCommit+",sub")
+	git(t, root, "commit", "-qm", "chore: a submodule")
+	write(t, root, review, reviewText("HEAD", "sub", "sub:3", "bill.go:8"))
+	found := findings(t, root, diffs.Head)
+	var stale []string
+	for _, finding := range found {
+		stale = append(stale, finding.Stale)
+	}
+	const missing = "the reviewed commit has no file sub"
+	if want := []string{missing, missing, ""}; !slices.Equal(stale, want) {
+		t.Errorf("the findings are stale because of %q, want %q", stale, want)
 	}
 }
 

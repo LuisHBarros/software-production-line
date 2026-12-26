@@ -58,9 +58,10 @@ func TestFileOfACommit(t *testing.T) {
 	const odd = "ünusual (1)*.txt"
 	write(t, root, odd, "one\n\n")
 	git(t, root, "add", "-A")
+	git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+noCommit+",sub")
 	first := commit(t, root, "one")
 	write(t, root, odd, "two")
-	git(t, root, "commit", "-qam", "two")
+	git(t, root, "commit", "-qam", "two") // and without the submodule
 	write(t, root, odd, "three")
 
 	for name, test := range map[string]struct {
@@ -72,6 +73,9 @@ func TestFileOfACommit(t *testing.T) {
 		"before the file":     {"main", odd, "", false},
 		"another file":        {"HEAD", "none.txt", "", false},
 		"a directory":         {"HEAD", ".production-line", "", false},
+		"a submodule":         {first, "sub", "", false},
+		"in a submodule":      {first, "sub/x", "", false},
+		"a pattern":           {"HEAD", "ünusual*", "", false},
 		"no commit":           {noCommit, odd, "", false},
 		"outside the project": {"HEAD", filepath.Join(t.TempDir(), "x"), "", false},
 	} {
