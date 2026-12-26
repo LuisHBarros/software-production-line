@@ -80,7 +80,7 @@ type Attempt struct {
 	TokensIn  *int64
 	TokensOut *int64
 	CostUSD   *float64
-	LogPath   *string
+	LogPath   *string // of a file without secrets, from the Directory of the store
 }
 
 // RedVerdict says if the tests of an attempt failed as they should before the code was there.

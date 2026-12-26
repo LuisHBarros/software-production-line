@@ -221,7 +221,7 @@ and the quality gates pass.
   - Integration tests with `tests/fixtures/agent.sh` on the Go fixture for DONE, LIMIT, FAILED
     after a missing build, a rejected Red, a usage error and a killed loop.
 
-- [ ] T13 — Redact secrets in stored logs and arguments
+- [x] T13 — Redact secrets in stored logs and arguments
 
   Requirements: AC-06
   Depends on: T12
