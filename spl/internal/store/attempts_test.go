@@ -109,3 +109,21 @@ func TestTheVerdictOfAnAttempt(t *testing.T) {
 		t.Error("a verdict of attempt 0 is no error")
 	}
 }
+
+func TestAllAttemptsAreThoseOfEveryRun(t *testing.T) {
+	db := open(t, testrepo.New(t, "go"))
+	var want []store.Attempt
+	first, second := smallRun(), smallRun()
+	second.Feature = "docs/other"
+	check(t, db.AddRun(t.Context(), &first))
+	check(t, db.AddRun(t.Context(), &second))
+	for _, run := range []int64{second.ID, first.ID, second.ID} {
+		attempt := store.Attempt{RunID: run, Task: new("T01"), Stage: "3-build", BeforeSHA: "a1", StartedAt: started.UTC(),
+			Model: new("opus"), CostNanoUSD: new(run), CostSource: new(store.Estimated)}
+		check(t, db.StartAttempt(t.Context(), &attempt))
+		want = append(want, attempt)
+	}
+	got, err := db.AllAttempts(t.Context())
+	check(t, err)
+	expect(t, "the attempts", got, want)
+}

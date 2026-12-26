@@ -276,6 +276,11 @@ func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
 		selectID+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
 }
 
+// AllAttempts has the attempts of all runs, in the order in which they were added.
+func (s *Store) AllAttempts(ctx context.Context) ([]Attempt, error) {
+	return nil, nil
+}
+
 // Retries has the attempts that repeat one that did not work: the one before it, of the same feature, task and
 // stage, did not end accepted, or in stage 2 with a valid Red. An attempt whose end nobody saw did not work.
 func (s *Store) Retries(ctx context.Context) ([]Attempt, error) {
