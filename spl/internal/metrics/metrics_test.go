@@ -291,8 +291,17 @@ func TestTasksWithImportedSessions(t *testing.T) {
 			"1 of 2, 0.5, 1 partly imported, 0 left out", "35 for each of 1, 1 left out, 0 unknown"},
 		"an earlier session that an import finds later": {whole + "import docs/tips T01 3-build - - - - -", metrics.Filter{},
 			"0 of 1, 0, 1 partly imported, 0 left out", "unknown for each of 0, 1 left out, 0 unknown"},
+		// Its costs belong to the total, as those of every task that is not finished, and nobody knows them.
 		"one that nobody finished": {whole + "import docs/tips T05 2-test red_valid - - - -", metrics.Filter{},
-			"1 of 1, 1, 0 partly imported, 0 left out", "30 for each of 1, 0 left out, 0 unknown"},
+			"1 of 1, 1, 0 partly imported, 0 left out", "30 for each of 1, 0 left out, 1 unknown partial"},
+		"one that nobody finished, with a recorded session": {whole + `
+			import docs/tips T05 2-test  red_valid - -    -  -
+			docs/tips        T05 3-build failed    - opus 1m 5r`, metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 0 left out", "35 for each of 1, 0 left out, 1 unknown partial"},
+		"one that nobody finished beside one that is left out": {whole + imported + "import docs/tips T05 2-test red_valid - - - -", metrics.Filter{},
+			"1 of 1, 1, 0 partly imported, 1 left out", "30 for each of 1, 1 left out, 1 unknown partial"},
+		"a filter that finishes it": {whole + "import docs/tips T05 2-test red_valid - - - -", metrics.Filter{Stage: new("2-test")},
+			"1 of 1, 1, 0 partly imported, 1 left out", "10 for each of 1, 1 left out, 0 unknown"},
 		"the same name in another feature": {whole + "import docs/other T01 3-build accepted - - - -", metrics.Filter{},
 			"1 of 1, 1, 0 partly imported, 1 left out", "30 for each of 1, 1 left out, 0 unknown"},
 		"a recorded attempt without a cost": {whole + imported + "docs/tips T01 3-build failed - opus 1m -", metrics.Filter{},
