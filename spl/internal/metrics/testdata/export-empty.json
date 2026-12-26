@@ -1,0 +1,47 @@
+{
+  "filter": {},
+  "figures": {
+    "attempts": 0,
+    "outcomes": {
+      "accepted": 0,
+      "expected_red": 0,
+      "rejected_red": 0,
+      "failed": 0,
+      "timed_out": 0,
+      "cancelled": 0,
+      "unknown": 0
+    },
+    "retries": 0,
+    "first_pass": {
+      "passed_tasks": 0,
+      "finished_tasks": 0,
+      "rate": null
+    },
+    "duration_seconds": {
+      "median": null,
+      "p95": null,
+      "attempts": 0,
+      "unknown_attempts": 0
+    },
+    "cost_usd": {
+      "total": null,
+      "partial": false,
+      "attempts": 0,
+      "unknown_attempts": 0,
+      "reported": {
+        "total": null,
+        "attempts": 0
+      },
+      "estimated": {
+        "total": null,
+        "attempts": 0
+      },
+      "per_finished_task": null,
+      "finished_tasks": 0
+    },
+    "explicit_decisions": 0,
+    "inferred_interventions": 0
+  },
+  "attempts": [],
+  "interventions": []
+}

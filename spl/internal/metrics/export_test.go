@@ -1,0 +1,243 @@
+package metrics_test
+
+import (
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/metrics"
+	"github.com/LuisHBarros/software-production-line/spl/internal/store"
+)
+
+func export(t *testing.T, db *store.Store, filter metrics.Filter, format metrics.Format) string {
+	t.Helper()
+	out, err := read(t, db, filter).Export(format)
+	check(t, err)
+	return string(out)
+}
+
+// table has the rows of an export to CSV, each with its fields by the names of the columns.
+func table(t *testing.T, text string) []map[string]string {
+	t.Helper()
+	lines, err := csv.NewReader(strings.NewReader(text)).ReadAll()
+	check(t, err)
+	if len(lines) == 0 {
+		t.Fatal("the table is empty")
+	}
+	var rows []map[string]string
+	for _, line := range lines[1:] {
+		row := map[string]string{}
+		for i, name := range lines[0] {
+			row[name] = line[i]
+		}
+		if len(row) != len(line) {
+			t.Fatalf("two columns have the same name: %q", lines[0])
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// recordsOf are the rows of one kind.
+func recordsOf(rows []map[string]string, kind string) []map[string]string {
+	var found []map[string]string
+	for _, row := range rows {
+		if row["record"] == kind {
+			found = append(found, row)
+		}
+	}
+	return found
+}
+
+// object reads an export to JSON, with the numbers as they stand there.
+func object(t *testing.T, text string) map[string]any {
+	t.Helper()
+	var found map[string]any
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.UseNumber()
+	check(t, decoder.Decode(&found))
+	return found
+}
+
+// at follows the names into an object.
+func at(t *testing.T, value any, names ...string) any {
+	t.Helper()
+	for _, name := range names {
+		inside, ok := value.(map[string]any)
+		if !ok {
+			t.Fatalf("there is no %s in %v", name, value)
+		}
+		if value, ok = inside[name]; !ok {
+			t.Fatalf("there is no %s in %v", name, inside)
+		}
+	}
+	return value
+}
+
+// seedExport has a finished task, one that is not, both kinds of costs, one that nobody knows, and texts that are
+// not easy to write.
+func seedExport(t *testing.T, db *store.Store) {
+	t.Helper()
+	seed(t, db, `
+		docs/tips  T01 2-test  red_valid    Low - 90s   12345678901r
+		docs/tips  T01 3-build failed       Low - 2m    100000000e
+		docs/other T01 2-test  red_rejected -   - 500ms -
+		docs/other T01 2-test  -            -   - -     -`)
+	run := addRun(t, db, "docs/tips", store.RunDone)
+	check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Task: new("T01"), Stage: "3-build", Risk: new("Low"),
+		BeforeSHA: "b2", AfterSHA: new("c3"), Tool: new("claude"), Model: new("=opus"), Effort: new("high"),
+		StartedAt: begin.Add(time.Hour), EndedAt: new(begin.Add(time.Hour + 1500*time.Millisecond)), Outcome: new(store.Accepted),
+		Reason: new("it says \"yes\", twice\nand \x1b[31mred\u202e ends <here>"), TokensIn: new(int64(35009)), TokensOut: new(int64(0)),
+		CostNanoUSD: new(int64(1)), CostSource: new(store.Estimated), LogPath: new("logs/5.log")}))
+	for _, one := range []store.Intervention{
+		{Feature: "docs/tips", Kind: store.Restart, Source: store.Inferred, Ref: "2", Evidence: "run 5 started after run 2 had FAILED"},
+		{Feature: "docs/tips", Kind: store.Decision, Source: store.Explicit, Ref: "d4", SHA: new("d4"),
+			Evidence: "d4 has no trailer of a session and sets docs/tips/PLAN.md:3 Status APPROVED"},
+		{Feature: "docs/other", Kind: store.ManualCommit, Source: store.Inferred, Ref: "e5", SHA: new("e5"), Evidence: "e5, by hand"},
+	} {
+		one.At = begin.Add(30 * time.Minute)
+		check(t, db.AddIntervention(t.Context(), &one))
+	}
+}
+
+func TestExport(t *testing.T) {
+	seeded, empty := open(t), open(t)
+	seedExport(t, seeded)
+	for name, test := range map[string]struct {
+		db     *store.Store
+		filter metrics.Filter
+	}{
+		"export":          {seeded, metrics.Filter{}},
+		"export-filtered": {seeded, metrics.Filter{Feature: new("docs/other"), Risk: new("")}},
+		"export-empty":    {empty, metrics.Filter{}},
+	} {
+		for _, format := range []metrics.Format{metrics.JSON, metrics.CSV} {
+			file := name + "." + string(format)
+			t.Run(file, func(t *testing.T) {
+				want, err := os.ReadFile(filepath.Join("testdata", file))
+				check(t, err)
+				if got := export(t, test.db, test.filter, format); got != string(want) {
+					t.Errorf("the export is\n%s\nwant\n%s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// A field of an attempt is in both formats under the same name, and what is null in one is empty in the other.
+func TestBothExportsSayTheSame(t *testing.T) {
+	db := open(t)
+	seedExport(t, db)
+	fromJSON := object(t, export(t, db, metrics.Filter{}, metrics.JSON))
+	rows := table(t, export(t, db, metrics.Filter{}, metrics.CSV))
+	for kind, name := range map[string]string{"attempt": "attempts", "intervention": "interventions"} {
+		objects, fromCSV := at(t, fromJSON, name).([]any), recordsOf(rows, kind)
+		if len(objects) != len(fromCSV) || len(objects) == 0 {
+			t.Fatalf("there are %d %s in JSON and %d in CSV", len(objects), name, len(fromCSV))
+		}
+		for i, one := range objects {
+			for field, value := range one.(map[string]any) {
+				if field == "reason" || field == "model" {
+					continue // their texts are not easy, see TestTextsInAnExport
+				}
+				want := ""
+				if value != nil {
+					want = fmt.Sprint(value)
+				}
+				expect(t, fmt.Sprintf("the %s of %s %d", field, kind, i+1), fromCSV[i][field], want)
+			}
+		}
+	}
+	figures := map[string]string{}
+	for _, row := range recordsOf(rows, "figure") {
+		figures[row["name"]] = strings.Join([]string{row["value"], row["sample"], row["unknown"], row["partial"]}, "|")
+	}
+	total, perTask := at(t, fromJSON, "figures", "cost_usd", "total"), at(t, fromJSON, "figures", "cost_usd", "per_finished_task")
+	expect(t, "the total", figures["total_cost_usd"], fmt.Sprintf("%v|3|2|true", total))
+	expect(t, "the cost for each task", figures["cost_per_finished_task_usd"], fmt.Sprintf("%v|1|2|true", perTask))
+	expect(t, "the rate", figures["first_pass_rate"], fmt.Sprintf("%v|1||", at(t, fromJSON, "figures", "first_pass", "rate")))
+}
+
+func TestTextsInAnExport(t *testing.T) {
+	for text, inCSV := range map[string]string{
+		"plain":                    "plain",
+		"a, \"b\"; c\td":           "a, \"b\"; c?d",
+		"two\nlines":               "two\nlines",
+		"two\r\nlines\r":           "two\nlines?",
+		"=1+1":                     "'=1+1",
+		"+1":                       "'+1",
+		"-1":                       "'-1",
+		"@SUM(A1)":                 "'@SUM(A1)",
+		"＝1+1":                     "'＝1+1",
+		"\n=1+1":                   "'\n=1+1",
+		"\t=1+1":                   "?=1+1",
+		"1+1=2":                    "1+1=2",
+		" leading and trailing ":   " leading and trailing ",
+		"\x00\x1b[2J\x7f\u009b1m":  "??[2J??1m",
+		"abc\u202edcba\u2066":      "abc?dcba?",
+		"<a href=\"x\">&</a>":      "<a href=\"x\">&</a>",
+		"não, 料金 \U0001f600\u2028": "não, 料金 \U0001f600\u2028",
+		`\.`:                       `\.`,
+		`a \u001b that is text`:    `a \u001b that is text`,
+	} {
+		t.Run(fmt.Sprintf("%q", text), func(t *testing.T) {
+			db := open(t)
+			run := addRun(t, db, "docs/tips", "")
+			check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Stage: "3-build", BeforeSHA: "a1", StartedAt: begin, Reason: &text}))
+
+			asJSON := export(t, db, metrics.Filter{}, metrics.JSON)
+			expect(t, "the text in JSON", at(t, at(t, object(t, asJSON), "attempts").([]any)[0], "reason"), any(text))
+			for _, char := range asJSON {
+				if char != '\n' && (char < ' ' || char >= 0x7f && char < 0xa0 || char >= 0x202a && char <= 0x202e || char >= 0x2066 && char <= 0x2069) {
+					t.Errorf("the JSON has %U, which a terminal can obey", char)
+				}
+			}
+			expect(t, "the text in CSV", recordsOf(table(t, export(t, db, metrics.Filter{}, metrics.CSV)), "attempt")[0]["reason"], inCSV)
+		})
+	}
+	t.Run("bytes that are no text", func(t *testing.T) {
+		db := open(t)
+		run := addRun(t, db, "docs/tips", "")
+		check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Stage: "3-build", BeforeSHA: "a1", StartedAt: begin, Reason: new("a\xffb")}))
+		for _, format := range []metrics.Format{metrics.JSON, metrics.CSV} {
+			if got := export(t, db, metrics.Filter{}, format); !strings.Contains(got, "a\ufffdb") || !bytes.Equal([]byte(got), bytes.ToValidUTF8([]byte(got), nil)) {
+				t.Errorf("the export to %s is\n%q", format, got)
+			}
+		}
+	})
+}
+
+func TestCostsInAnExportAreExact(t *testing.T) {
+	for nano, want := range map[int64]string{0: "0", 1: "0.000000001", 100: "0.0000001", 1_000_000_000: "1",
+		10_000_000_000: "10", 1_230_000_000: "1.23", 123_456_789_012: "123.456789012", math.MaxInt64: "9223372036.854775807"} {
+		db := open(t)
+		seed(t, db, fmt.Sprintf("docs/tips T01 3-build accepted - - 1m %dr", nano))
+		fromJSON, rows := object(t, export(t, db, metrics.Filter{}, metrics.JSON)), table(t, export(t, db, metrics.Filter{}, metrics.CSV))
+		attempt := at(t, fromJSON, "attempts").([]any)[0]
+		for name, got := range map[string]any{
+			"the total in JSON":     at(t, fromJSON, "figures", "cost_usd", "total"),
+			"what was reported":     at(t, fromJSON, "figures", "cost_usd", "reported", "total"),
+			"for each task in JSON": at(t, fromJSON, "figures", "cost_usd", "per_finished_task"),
+			"an attempt in JSON":    at(t, attempt, "cost_usd"),
+			"an attempt in CSV":     recordsOf(rows, "attempt")[0]["cost_usd"],
+		} {
+			expect(t, name, fmt.Sprint(got), want)
+		}
+		expect(t, "the source", at(t, attempt, "cost_source"), any("reported"))
+		expect(t, "what was estimated", at(t, fromJSON, "figures", "cost_usd", "estimated", "total"), nil)
+	}
+}
+
+func TestThereIsNoOtherExport(t *testing.T) {
+	out, err := read(t, open(t), metrics.Filter{}).Export("xml")
+	if out != nil || err == nil || !strings.Contains(err.Error(), `"xml"`) {
+		t.Errorf("the export is %q, %v", out, err)
+	}
+}
