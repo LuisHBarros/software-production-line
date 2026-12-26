@@ -223,6 +223,36 @@ func TestTheFiguresOfAFeature(t *testing.T) {
 	lacks(t, p.screen(), "archive", "$0 ")
 }
 
+// Git hides the sessions that failed, so tasks that an import shows are not in the rate as if nothing had failed.
+func TestTheFiguresSayWhichTasksAnImportLeavesOut(t *testing.T) {
+	project := ready(t)
+	h := historyOf(t, project)
+	imported := func(task, stage string, outcome store.AttemptOutcome) {
+		t.Helper()
+		run := store.Run{Kind: store.Import, Feature: tips, Worktree: project, StartSHA: "a1", StartedAt: h.at, EndedAt: &h.at}
+		attempts := []store.Attempt{{Task: &task, Stage: stage, BeforeSHA: "a1", StartedAt: h.at, Outcome: &outcome}}
+		all, err := h.db.AllAttempts(t.Context())
+		h.check(err)
+		h.check(h.db.AddImport(t.Context(), &run, attempts, int64(len(all))))
+	}
+	imported("T01", buildStage, store.Accepted)
+	p := measure(t, project, sizes[1])
+	contains(t, p.screen(), "First pass unknown · 1 imported task, left out ",
+		"Per task   unknown cost · 0 tasks · 1 task with an imported session, left out ")
+
+	imported("T02", buildStage, store.Accepted)
+	imported("T03", redStage, store.RedValid)
+	h.add(tips, "T03", buildStage, all(ended(store.Accepted, time.Minute), costs(1_000_000_000, store.Reported)))
+	h.add(tips, "T04", buildStage, all(ended(store.Accepted, time.Minute), costs(2_000_000_000, store.Reported)))
+	p = measure(t, project, sizes[1])
+	contains(t, p.screen(), "First pass 50% · 1 of 2 finished tasks · 1 partly imported, so not passed · 2 imported tasks, left out ",
+		"Per task   $3.00 · 1 task · 3 tasks with an imported session, left out ", "Cost       $3.00 · partial · 2 of 5 attempts ")
+
+	h.add(tips, "T04", buildStage, ended(store.Failed, time.Minute))
+	p = measure(t, project, sizes[0])
+	contains(t, p.screen(), "First pass 50% · 1 of 2 finished tasks · 1 partly", "Per task   $3.00 · partial · 1 task · 3 tasks with")
+}
+
 // Without a feature they are about the whole project. Then each line says which feature it is about.
 func TestTheFiguresOfAProject(t *testing.T) {
 	project := measured(t)

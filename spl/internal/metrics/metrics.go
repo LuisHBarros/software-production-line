@@ -47,6 +47,7 @@ type Attempt struct {
 	Feature  string
 	Worked   bool           // it was accepted, or its tests failed as they should
 	Retry    bool           // the one before it did not work
+	Imported bool           // read from the commits, which do not show what it cost or if another one failed before it
 	Duration *time.Duration // nil without an end, or if the clock was turned back in between
 }
 
@@ -67,10 +68,17 @@ type Outcomes struct {
 // an earlier run without a new attempt, for example after a person corrected it. That task counts as finished too,
 // but it did not pass at first. It passed at first if the first attempt of each of its stages worked. Only the
 // attempts that the filter lets through count.
+//
+// The rate is about the tasks of which spl recorded a session. One that only an import shows is left out, because
+// Git hides the sessions that failed. One that an import shows in part counts, but never as passed at first, so a
+// session that nobody saw cannot make the rate look better than it was. This is so for every filter, also for one that
+// leaves out the imported sessions of the task.
 type FirstPass struct {
-	Passed   int
-	Finished int
-	Rate     *float64 // from 0 to 1, and nil if no task is finished
+	Passed         int
+	Finished       int
+	PartlyImported int      // those of the finished ones that an import has a session of
+	Imported       int      // finished tasks that are left out, because only imported sessions show them
+	Rate           *float64 // from 0 to 1, and nil if no task is finished
 }
 
 // Durations is about the time from the start of an attempt to its end, however it ended.
@@ -86,11 +94,19 @@ type Cost struct {
 	Total     *int64 // nil if no attempt has a cost, or if it is too large for the type
 	Reported  Amount
 	Estimated Amount
-	Attempts  int    // those with a cost
-	Unknown   int    // those without one
-	Partial   bool   // there is a total, and at least one attempt without a cost, so it was more than this
-	Tasks     int    // those that are finished. See FirstPass
-	PerTask   *int64 // the total for each of them, rounded half up, and nil without a total or a task
+	Attempts  int  // those with a cost
+	Unknown   int  // those without one
+	Partial   bool // there is a total, and at least one attempt without a cost, so it was more than this
+
+	// PerTask is the total for each finished task that spl recorded from start to end, rounded half up, and nil without
+	// a total or such a task. Nobody knows all costs of a task with an imported session, so it is not one of them. What
+	// spl recorded of its costs is still in the total, as for a task that is not finished, so the figure is never too low
+	// because of an import.
+	PerTask        *int64
+	Tasks          int  // those that it is for
+	Imported       int  // finished tasks that are left out, because an import has at least one of their sessions
+	PerTaskUnknown int  // attempts that spl recorded without a cost
+	PerTaskPartial bool // there is a total, and at least one such attempt, so it was more than this
 }
 
 // Amount is the sum of the costs from one source. It is nil if no attempt has one, or if it is too large.

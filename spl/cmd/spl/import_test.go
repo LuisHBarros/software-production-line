@@ -129,6 +129,37 @@ func TestImportOfAHistoryThatIsPartlyRecorded(t *testing.T) {
 	}
 }
 
+// Once the branch is merged, no later run finds what a person decided after the last one.
+func TestImportRecordsTheDecisionsOfAPerson(t *testing.T) {
+	program := build(t)
+	project, agent := quick(t), player(t, "work")
+	starts(t, project, program, "loop", "--agent", agent, tips, "1")
+	deferred := changes(t, project, reviewFile, "Decision: APPROVED", "Decision: DEFERRED", "not now")
+	first := deferred + " has no trailer of a session and sets " + reviewFile + ":29 R-001 DEFERRED"
+
+	expect(t, "what it prints", succeeds(t, project, program, "import", tips),
+		tips+": no session to add, the database has every one that feature/x shows\n"+
+			"1 decision of a person added from the commits on feature/x\n  "+first+"\n")
+
+	want := []string{"decision explicit: " + first}
+	expect(t, "the interventions", interventions(t, project), want)
+	expectNothingNew(t, project, program)
+	starts(t, project, program, "loop", "--agent", agent, tips)
+	expect(t, "the interventions after another run", interventions(t, project), want)
+
+	changes(t, project, planFile, "APPROVED", "PROPOSED", "think again")
+	approved := changes(t, project, planFile, "PROPOSED", "APPROVED", "yes")
+	ralph(t, project, agent)
+	again := changes(t, project, reviewFile, "Decision: DEFERRED", "Decision: APPROVED", "do it")
+	const sets = " has no trailer of a session and sets "
+	got := succeeds(t, project, program, "import", tips)
+	if end := "2 decisions of a person added from the commits on feature/x\n  " + approved + sets + planFile + ":3 Status APPROVED\n  " +
+		again + sets + reviewFile + ":29 R-001 APPROVED\n"; !strings.HasSuffix(got, end) {
+		t.Errorf("it prints\n%s\nwant at the end\n%s", got, end)
+	}
+	expectNothingNew(t, project, program)
+}
+
 // Git shows what a session committed, but not that the loop refused it. The state file of the loop does.
 func TestImportDoesNotAcceptWhatTheLoopRefused(t *testing.T) {
 	program := build(t)

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
@@ -73,8 +75,11 @@ func (s *story) imports() (lines []string) {
 	}
 	again, err := Import(s.t.Context(), s.root, feature)
 	s.must(err)
-	if len(again.Attempts) > 0 || again.Commits != found.Commits {
-		s.t.Errorf("the next import adds %+v, and finds %d commits after %d", again.Attempts, again.Commits, found.Commits)
+	if len(again.Attempts) > 0 || len(again.Decisions) > 0 || again.Commits != found.Commits {
+		s.t.Errorf("the next import adds %+v and %+v, and finds %d commits after %d", again.Attempts, again.Decisions, again.Commits, found.Commits)
+	}
+	for _, one := range found.Decisions {
+		lines = append(lines, string(one.Kind)+" "+s.git("log", "-1", "--format=%s", one.Ref)+" of "+filepath.Base(one.Feature))
 	}
 	return lines
 }
@@ -363,4 +368,158 @@ func TestImportStoresNoOddTimeAndNoSecret(t *testing.T) {
 			t.Errorf("the risk is %s", risk)
 		}
 	})
+}
+
+// loops is a run of the loop that spl recorded. Before its session it stores what is new in the commits, as the
+// recorder does, and it returns that.
+func (s *story) loops(work func()) (found []string) {
+	s.t.Helper()
+	run := store.Run{Kind: store.Loop, Feature: feature, Branch: s.git("branch", "--show-current"), Worktree: s.root,
+		StartSHA: s.git("rev-parse", "HEAD"), Adapter: new("stub"), StartedAt: time.Now()}
+	s.store(func(db *store.Store) {
+		s.must(db.AddRun(s.t.Context(), &run))
+		what := earlier{run: run, left: s.left, hide: redact.New(nil).Text}
+		var err error
+		what.runs, err = db.Runs(s.t.Context())
+		s.must(err)
+		what.known, err = db.Interventions(s.t.Context())
+		s.must(err)
+		all, err := placesOf(s.root, feature).inCommits(what)
+		s.must(err)
+		s.must(db.AddInterventions(s.t.Context(), all))
+		for _, one := range all {
+			found = append(found, string(one.Kind)+" "+s.git("log", "-1", "--format=%s", one.Ref))
+		}
+		if work != nil {
+			work()
+		}
+		run.Outcome, run.EndedAt, run.EndSHA = new(store.RunFailed), new(time.Now()), new(s.git("rev-parse", "HEAD"))
+		s.must(db.UpdateRun(s.t.Context(), run))
+	})
+	return found
+}
+
+func (s *story) interventions() (all []store.Intervention) {
+	s.t.Helper()
+	s.store(func(db *store.Store) {
+		var err error
+		all, err = db.Interventions(s.t.Context())
+		s.must(err)
+	})
+	return all
+}
+
+// No later run finds them once the branch is merged.
+func TestImportRecordsTheDecisionsAfterTheLastRun(t *testing.T) {
+	const approved, deferred = "decision APPROVED of tips", "decision DEFERRED of tips"
+	approve := func(s *story) { s.decide(plan, "APPROVED", "PROPOSED"); s.decide(plan, "PROPOSED", "APPROVED") }
+	for name, tell := range map[string]func(s *story){
+		"without a session to add, and without a manual commit": func(s *story) {
+			s.loops(nil)
+			s.commit("by hand")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the import", s.imports(), deferred)
+			s.store(func(db *store.Store) {
+				runs, err := db.Runs(s.t.Context())
+				s.must(err)
+				if len(runs) != 1 {
+					s.t.Errorf("there are %d runs, want only the one of the loop", len(runs))
+				}
+			})
+			s.expect("the next run", s.loops(nil), "manual_commit by hand")
+			s.expect("the import after it", s.imports())
+		},
+		"together with a session": func(s *story) {
+			approve(s)
+			s.tick("T01", trailer)
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the import", s.imports(), code, approved, deferred)
+			s.expect("the first run", s.loops(nil))
+		},
+		"none that a run has stored": func(s *story) {
+			approve(s)
+			s.expect("the run", s.loops(nil), "decision APPROVED")
+			s.expect("the import", s.imports())
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the import after one more", s.imports(), deferred)
+		},
+		"about another feature": func(s *story) {
+			s.loops(nil)
+			other := s.other(".production-line/features/other")
+			s.decide(other+"/PLAN.md", "PROPOSED", "APPROVED")
+			s.expect("the import", s.imports(), "decision APPROVED of other")
+		},
+		"none of a session": func(s *story) {
+			s.loops(func() { s.decide(review, "APPROVED", "DEFERRED") })
+			s.decide(review, "DEFERRED", "REJECTED", "Production-Line: other/T01 build")
+			s.expect("the import", s.imports())
+		},
+		"none of a session that the loop has not accepted": func(s *story) {
+			before := s.git("rev-parse", "HEAD")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.commit("one", trailer)
+			file, err := gitx.Repository{Root: s.root}.SessionFile("feature/x", feature)
+			s.must(err)
+			s.must(os.WriteFile(file, fmt.Appendf(nil, "task=T01\x00stage=3-build\x00before=%s\x00ended=%s\x00", before, s.git("rev-parse", "HEAD")), 0o644))
+			s.expect("the import", s.imports(), openCode)
+		},
+		"once, also after a rebase": func(s *story) {
+			s.loops(nil)
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the import", s.imports(), deferred)
+			s.wait()
+			s.rebase()
+			s.expect("the import after a rebase", s.imports())
+			s.prune()
+			s.expect("the import after that", s.imports())
+			s.expect("the run after that", s.loops(nil))
+		},
+		"again if a person decided it again": func(s *story) {
+			approve(s)
+			s.expect("the import", s.imports(), approved)
+			s.wait()
+			approve(s)
+			s.expect("the import of the second one", s.imports(), approved)
+		},
+		"none in the base branch": func(s *story) {
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.git("switch", "-q", "main")
+			s.git("merge", "-q", "--no-ff", "-m", "merge", "feature/x")
+			s.expect("the import", s.imports())
+		},
+	} {
+		s := newStory(t)
+		t.Run(name, func(t *testing.T) { s.t = t; tell(s) })
+	}
+}
+
+func TestADecisionOfAnImport(t *testing.T) {
+	s := newStory(t)
+	const secret = "made-up-secret-value"
+	t.Setenv("SOME_API_KEY", secret)
+	other := s.other(".production-line/features/" + secret)
+	t.Setenv("GIT_AUTHOR_DATE", "@1700000000 +0000")
+	s.decide(other+"/PLAN.md", "PROPOSED", "APPROVED")
+	sha := s.git("rev-parse", "HEAD")
+
+	found, err := Import(t.Context(), s.root, feature)
+
+	s.must(err)
+	all := s.interventions()
+	if len(all) != 1 || len(found.Decisions) != 1 {
+		t.Fatalf("the import has %+v, and the database %+v", found.Decisions, all)
+	}
+	one := all[0]
+	if one.Kind != store.Decision || one.Source != store.Explicit || one.Feature != other || one.At.Unix() != 1700000000 ||
+		one.Ref != sha || one.SHA == nil || *one.SHA != sha {
+		t.Errorf("the decision is %+v", one)
+	}
+	const end = "/PLAN.md:3 Status APPROVED"
+	if strings.Contains(one.Evidence, secret) || !strings.HasPrefix(one.Evidence, sha[:10]+" ") || !strings.HasSuffix(one.Evidence, end) {
+		t.Errorf("the evidence is %s", one.Evidence)
+	}
+	if found.Decisions[0].Evidence != one.Evidence {
+		t.Errorf("the import says %s", found.Decisions[0].Evidence)
+	}
+	s.expect("the next import", s.imports())
 }

@@ -175,6 +175,35 @@ func TestBothExportsSayTheSame(t *testing.T) {
 	expect(t, "the rate", figures["first_pass_rate"], fmt.Sprintf("%v|1||", at(t, fromJSON, "figures", "first_pass", "rate")))
 }
 
+func TestAnExportSaysWhichTasksAnImportLeavesOut(t *testing.T) {
+	db := open(t)
+	seed(t, db, `
+		docs/tips        T01 3-build accepted  - - 1m 10000000000r
+		docs/tips        T01 3-build failed    - - 1m -
+		import docs/tips T02 3-build accepted  - - -  -
+		import docs/tips T03 3-build accepted  - - -  -
+		import docs/tips T04 2-test  red_valid - - -  -
+		docs/tips        T04 3-build accepted  - - 1m 2000000000r`)
+	fromJSON := object(t, export(t, db, metrics.Filter{}, metrics.JSON))
+	expect(t, "the first pass in JSON", at(t, fromJSON, "figures", "first_pass"), any(map[string]any{"passed_tasks": json.Number("1"),
+		"finished_tasks": json.Number("2"), "partly_imported_tasks": json.Number("1"), "imported_tasks_left_out": json.Number("2"),
+		"rate": json.Number("0.5")}))
+	for name, want := range map[string]any{"unknown_attempts": json.Number("4"), "partial": true, "per_finished_task": json.Number("12"),
+		"finished_tasks": json.Number("1"), "imported_tasks_left_out": json.Number("3"), "per_finished_task_unknown_attempts": json.Number("1"),
+		"per_finished_task_partial": true} {
+		expect(t, name+" of the cost in JSON", at(t, fromJSON, "figures", "cost_usd", name), want)
+	}
+	figures := map[string]string{}
+	for _, row := range recordsOf(table(t, export(t, db, metrics.Filter{}, metrics.CSV)), "figure") {
+		figures[row["name"]] = strings.Join([]string{row["value"], row["sample"], row["unknown"], row["partial"]}, "|")
+	}
+	for name, want := range map[string]string{"finished_tasks": "2|||", "first_pass_tasks": "1|2||", "first_pass_rate": "0.5|2||",
+		"partly_imported_tasks": "1|2||", "imported_tasks_left_out": "2|||", "total_cost_usd": "12|2|4|true",
+		"cost_per_finished_task_usd": "12|1|1|true", "cost_imported_tasks_left_out": "3|||"} {
+		expect(t, name+" in CSV", figures[name], want)
+	}
+}
+
 func TestTextsInAnExport(t *testing.T) {
 	for text, inCSV := range map[string]string{
 		"plain":                    "plain",

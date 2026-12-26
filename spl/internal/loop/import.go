@@ -26,6 +26,10 @@ type Imported struct {
 	Base     string          // the base branch, whose commits do not count
 	Commits  int             // those with a trailer of the feature, also if the database had their sessions
 	Attempts []store.Attempt // those that were added, the oldest first
+
+	// Decisions are those that were added, the oldest first: what a person decided in commits that no run has read yet,
+	// also about another feature. See places.inCommits.
+	Decisions []store.Intervention
 }
 
 // Import adds the attempts that the commits of a branch show and the database does not have. The feature is its
