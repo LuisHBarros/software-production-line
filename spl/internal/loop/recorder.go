@@ -26,7 +26,6 @@ type About struct {
 	Adapter   string
 	Args      []string // all of them, as they were typed
 	AgentArgs []string // those for the agent
-	Terminal  bool     // spl gets its input from a terminal
 }
 
 // Recorder turns the lines of the loop into a run, its attempts and their events.
@@ -44,8 +43,6 @@ type Recorder struct {
 	secrets     *redact.Secrets
 	model       *string
 	effort      *string
-	places      *places           // or nil
-	left        map[string]string // the state file, as it was before the loop
 
 	mutex   sync.Mutex // the output has two streams
 	out     *writer
@@ -56,6 +53,11 @@ type Recorder struct {
 	unknown error    // why something could not be read, or a session has no log
 	usage   string   // the problem with the arguments
 	begun   bool     // the loop took its arguments
+
+	// For what persons did before the run.
+	places   *places           // or nil
+	left     map[string]string // the state file, as it was before the loop
+	terminal bool              // spl gets its input from one
 }
 
 type session struct {
@@ -175,7 +177,7 @@ func (r *Recorder) begins(alone bool) {
 			return r.places.inCommits(what)
 		}
 	}
-	r.out.addEarlier(r.run, r.about.Terminal, look)
+	r.out.addEarlier(r.run, r.terminal, look)
 }
 
 // log adds a line to the log of the last session. What comes before the first one has no log.
@@ -336,7 +338,7 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 		r.begins(false) // it was killed before its first line
 	}
 	if outcome == store.RunCancelled {
-		r.out.addCancel(r.run, r.about.Terminal)
+		r.out.addCancel(r.run, r.terminal)
 	}
 	if err := r.out.finish(); err != nil {
 		return err

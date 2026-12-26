@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/term"
-
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/loop"
 )
@@ -19,7 +17,7 @@ func RunLoop(directory string, args []string, stdin, stdout, stderr *os.File) (c
 	if err != nil {
 		return 0, nil, err
 	}
-	recorder, unknown := newRecorder(directory, framework, args, term.IsTerminal(int(stdin.Fd())))
+	recorder, unknown := newRecorder(directory, framework, args)
 	started := loop.Loop{Script: filepath.Join(framework, "scripts", "ralph.sh"), Directory: directory, Args: args,
 		Stdin: stdin, Stdout: stdout, Stderr: stderr}
 	code, missed, err = started.Run(recorder)
@@ -29,12 +27,12 @@ func RunLoop(directory string, args []string, stdin, stdout, stderr *os.File) (c
 	return code, missed, err
 }
 
-func newRecorder(directory, framework string, args []string, terminal bool) (*loop.Recorder, error) {
+func newRecorder(directory, framework string, args []string) (*loop.Recorder, error) {
 	root, err := git(directory, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, err
 	}
-	about := loop.About{Root: root, Framework: framework, Args: args, Terminal: terminal}
+	about := loop.About{Root: root, Framework: framework, Args: args}
 	about.Feature, about.Adapter, about.AgentArgs = loopArguments(args)
 	if feature, err := inside(root, about.Feature); err == nil {
 		about.Feature = feature // otherwise the loop refuses it
