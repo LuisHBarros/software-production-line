@@ -161,21 +161,37 @@ func (r record) kinds() string {
 }
 
 const (
-	redValid  = "T01 2-test 1 red_valid"
-	built     = redValid + "\nT01 3-build 1 accepted"
-	allDone   = built + "\nFIX-001 6-fix-execution 1 accepted"
-	doneLine  = "ralph: DONE: no open tasks"
-	isDone    = "DONE 0 " + doneLine
-	noRedLine = "red is not valid: these new tests pass: TestMore"
+	redValid = "T01 2-test 1 red_valid"
+	built    = redValid + "\nT01 3-build 1 accepted"
+	allDone  = built + "\nFIX-001 6-fix-execution 1 accepted"
+	doneLine = "ralph: DONE: no open tasks"
+	isDone   = "DONE 0 " + doneLine
 )
 
 // killTheLoop is Bash for an agent: its parent is timeout, which the loop started.
 const killTheLoop = `kill -9 "$(ps -o ppid= -p $PPID | tr -d ' ')"` + "\n"
 
+// fixture is the Go project, its patches, and an adapter that runs this Bash and then plays the agent.
+func fixture(t *testing.T, change func(patches string), before string) (project, patches, agent string) {
+	t.Helper()
+	fixtures := clone(t, "tests", "fixtures")
+	project, patches, agent = testrepo.New(t, "go"), t.TempDir(), filepath.Join(t.TempDir(), "agent.sh")
+	if err := os.CopyFS(patches, os.DirFS(filepath.Join(fixtures, "go", "patches"))); err != nil {
+		t.Fatal(err)
+	}
+	if change != nil {
+		change(patches)
+	}
+	script := "#!/usr/bin/env bash\n" + before + `exec "` + filepath.Join(fixtures, "agent.sh") + `" "$@"` + "\n"
+	if err := os.WriteFile(agent, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return project, patches, agent
+}
+
 // The six ends that the plan names, with the real check of the Go fixture.
 func TestLoopRecordsHowARunEnds(t *testing.T) {
 	program := build(t)
-	fixtures := clone(t, "tests", "fixtures")
 	const more = "diff --git a/more_test.go b/more_test.go\nnew file mode 100644\n--- /dev/null\n+++ b/more_test.go\n" +
 		"@@ -0,0 +1,5 @@\n+package bill\n+\n+import \"testing\"\n+\n+func TestMore(t *testing.T) { Split(900, 3) }\n"
 	for name, test := range map[string]struct {
@@ -205,17 +221,7 @@ func TestLoopRecordsHowARunEnds(t *testing.T) {
 			ending:   "UNKNOWN 137 unknown",
 			attempts: redValid + "\nT01 3-build 1 failed: no result line"},
 	} {
-		project, patches, agent := testrepo.New(t, "go"), t.TempDir(), filepath.Join(t.TempDir(), "agent.sh")
-		if err := os.CopyFS(patches, os.DirFS(filepath.Join(fixtures, "go", "patches"))); err != nil {
-			t.Fatal(err)
-		}
-		if test.change != nil {
-			test.change(patches)
-		}
-		script := "#!/usr/bin/env bash\n" + test.before + `exec "` + filepath.Join(fixtures, "agent.sh") + `" "$@"` + "\n"
-		if err := os.WriteFile(agent, []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		project, patches, agent := fixture(t, test.change, test.before)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			start := git(t, "-C", project, "rev-parse", "HEAD")
@@ -238,21 +244,26 @@ func TestLoopRecordsHowARunEnds(t *testing.T) {
 				t.Errorf("the line %s is not in the output\n%s", *run.ResultLine, got.stdout)
 			}
 
-			// What every run has.
-			typed, err := json.Marshal(args[1:])
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := store.Run{ID: run.ID, Kind: store.Loop, Feature: test.args[0], Branch: "feature/x", Worktree: project,
-				StartSHA: start, EndSHA: new(git(t, "-C", project, "rev-parse", "HEAD")), FrameworkSHA: new(git(t, "rev-parse", "HEAD")),
-				Adapter: agent, Args: new(string(typed)), StartedAt: run.StartedAt, EndedAt: run.EndedAt,
-				Outcome: run.Outcome, ResultLine: run.ResultLine, ExitCode: run.ExitCode}
-			expect(t, "the run", run.Run, want)
-			if run.EndedAt == nil || run.StartedAt.Before(begin) || run.EndedAt.Before(run.StartedAt) || run.EndedAt.After(time.Now()) {
-				t.Errorf("the run is from %v to %v, and it began after %v", run.StartedAt, run.EndedAt, begin)
-			}
+			expectRun(t, project, run, begin, store.Run{Feature: test.args[0], StartSHA: start, Adapter: agent}, args[1:])
 			expectChain(t, project, run)
 		})
+	}
+}
+
+// expectRun checks what every run has. The times and the end have checks of their own.
+func expectRun(t *testing.T, project string, run record, begin time.Time, want store.Run, args []string) {
+	t.Helper()
+	typed, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want.ID, want.Kind, want.Branch, want.Worktree, want.Args = run.ID, store.Loop, "feature/x", project, new(string(typed))
+	want.EndSHA, want.FrameworkSHA = new(git(t, "-C", project, "rev-parse", "HEAD")), new(git(t, "rev-parse", "HEAD"))
+	want.StartedAt, want.EndedAt = run.StartedAt, run.EndedAt
+	want.Outcome, want.ResultLine, want.ExitCode = run.Outcome, run.ResultLine, run.ExitCode
+	expect(t, "the run", run.Run, want)
+	if run.EndedAt == nil || run.StartedAt.Before(begin) || run.EndedAt.Before(run.StartedAt) || run.EndedAt.After(time.Now()) {
+		t.Errorf("the run is from %v to %v, and it began after %v", run.StartedAt, run.EndedAt, begin)
 	}
 }
 
@@ -279,40 +290,48 @@ func expectChain(t *testing.T, project string, run record) {
 	t.Helper()
 	commits := strings.Fields(run.StartSHA + "\n" + git(t, "-C", project, "rev-list", "--reverse", run.StartSHA+"..HEAD"))
 	ends := map[string]int{"2-test": 1, "3-build": 2, "6-fix-execution": 4} // the last commit of each stage
-	from := run.StartSHA
+	from, earliest := run.StartSHA, run.StartedAt
 	for i, attempt := range run.attempts {
 		name := *attempt.Task + " " + attempt.Stage
 		expect(t, name+": the commit before", attempt.BeforeSHA, from)
 		expect(t, name+": the risk", known(attempt.Risk), "Low")
 		expect(t, name+": the tool", known(attempt.Tool), "agent")
-		unknown := []any{attempt.Model, attempt.Effort, attempt.RouteRule, attempt.TokensIn, attempt.TokensOut, attempt.CostUSD, attempt.LogPath}
-		for _, value := range unknown {
-			if !reflect.ValueOf(value).IsNil() {
-				t.Errorf("%s: something is known that nobody said: %+v", name, attempt)
-			}
-		}
+		expectNothingElse(t, name, attempt)
 		if known(attempt.Reason) == "no result line" {
 			expect(t, name+": the commit after", known(attempt.AfterSHA), "unknown") // nobody checked what it did
 		} else {
 			from = commits[ends[attempt.Stage]]
 			expect(t, name+": the commit after", known(attempt.AfterSHA), from)
 		}
-		if attempt.EndedAt == nil || !attempt.EndedAt.After(attempt.StartedAt) || attempt.StartedAt.Before(run.StartedAt) ||
-			attempt.EndedAt.After(*run.EndedAt) || i > 0 && attempt.StartedAt.Before(*run.attempts[i-1].EndedAt) {
-			t.Errorf("%s is from %v to %v", name, attempt.StartedAt, known(attempt.EndedAt))
+		if attempt.EndedAt == nil || !attempt.EndedAt.After(attempt.StartedAt) || attempt.StartedAt.Before(earliest) ||
+			attempt.EndedAt.After(*run.EndedAt) {
+			t.Fatalf("%s is from %v to %v", name, attempt.StartedAt, known(attempt.EndedAt))
 		}
-		verdict := run.verdicts[i]
-		if attempt.Stage == "3-build" {
-			if verdict != nil {
-				t.Errorf("%s has a verdict: %+v", name, verdict)
-			}
-			continue
+		earliest = *attempt.EndedAt
+		expectEvidence(t, project, name, attempt, run.verdicts[i])
+	}
+}
+
+// expectNothingElse checks that what nobody said is unknown.
+func expectNothingElse(t *testing.T, name string, attempt store.Attempt) {
+	t.Helper()
+	for _, value := range []any{attempt.Model, attempt.Effort, attempt.RouteRule, attempt.TokensIn, attempt.TokensOut,
+		attempt.CostUSD, attempt.LogPath} {
+		if !reflect.ValueOf(value).IsNil() {
+			t.Errorf("%s: something is known that nobody said: %+v", name, attempt)
 		}
-		if verdict == nil {
-			t.Errorf("%s has no verdict", name)
-			continue
-		}
-		expect(t, name+": the evidence", verdict.Evidence, read(t, filepath.Join(project, ".git", "production-line-red", "tips-"+*attempt.Task)))
+	}
+}
+
+// expectEvidence compares the copy with the file of the loop. Only stage 3 has no verdict.
+func expectEvidence(t *testing.T, project, name string, attempt store.Attempt, verdict *store.RedVerdict) {
+	t.Helper()
+	if (verdict == nil) != (attempt.Stage == "3-build") {
+		t.Errorf("%s has the verdict %+v", name, verdict)
+	}
+	if verdict != nil {
+		file := filepath.Join(project, ".git", "production-line-red", "tips-"+*attempt.Task)
+		expect(t, name+": the evidence", verdict.Evidence, read(t, file))
 	}
 }
 

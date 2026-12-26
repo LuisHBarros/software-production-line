@@ -15,7 +15,7 @@ import (
 
 // inTerminal runs spl as a person does. It does something once the output has a text, and returns all
 // output and the exit code.
-func inTerminal(t *testing.T, project, program string, when string, do func(person *os.File, spl *os.Process), args ...string) (string, int) {
+func inTerminal(t *testing.T, project, program, when string, do func(person *os.File, spl *os.Process), args ...string) (string, int) {
 	t.Helper()
 	person, terminal := terminal(t)
 	cmd := exec.CommandContext(t.Context(), program, args...)
