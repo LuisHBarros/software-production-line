@@ -115,3 +115,60 @@ func TestTheLoopIgnoresWhatSplWasToldToIgnore(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Ctrl+S stops the terminal, but not what the loop does. The record has the times and commits of the loop,
+// and nothing that it printed is lost.
+func TestTheRecordDoesNotWaitForAPausedTerminal(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	agent := player(t, `echo "$PL_STAGE of $PL_TASK"; work`)
+	out, code := inTerminal(t, project, program, "== T01 2-test", func(person *os.File, _ *os.Process) {
+		person.WriteString("\x13")
+		waitFor(t, filepath.Join(project, "src", "FIX-001"))
+		time.Sleep(time.Second)
+		person.WriteString("\x11")
+	}, "loop", "--agent", agent, tips)
+	if code != 0 || lastLine(out) != doneLine {
+		t.Errorf("exit code %d, it prints\n%s", code, out)
+	}
+	for _, line := range []string{"2-test of T01\n", "\n== T01 3-build\n3-build of T01\n", "\n6-fix-execution of FIX-001\n"} {
+		if strings.Count(out, line) != 1 {
+			t.Errorf("the output does not have %q once:\n%s", line, out)
+		}
+	}
+	run := onlyRecord(t, project)
+	expect(t, "the attempts", run.summary(), allDone)
+	for i := range len(run.attempts) - 1 {
+		expect(t, "the commit after an attempt", known(run.attempts[i].AfterSHA), run.attempts[i+1].BeforeSHA)
+	}
+}
+
+// waitFor waits until something else has made a file.
+func waitFor(t *testing.T, file string) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(file); err == nil {
+			return
+		}
+		if time.Now().After(end) {
+			t.Errorf("there is no %s", file)
+			return
+		}
+	}
+}
+
+// The loop ends as after Ctrl+C, and says so where nobody can read it any more.
+func TestClosingTheTerminalInterruptsTheLoop(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	// It does not end at once, and so prints to a terminal that is gone.
+	agent := player(t, `trap "" TERM HUP; for i in {1..600}; do echo "still $i" || true; sleep 0.05; done`)
+	_, code := inTerminal(t, project, program, "still 3", func(person *os.File, _ *os.Process) { person.Close() },
+		"loop", "--agent", agent, tips)
+	if code != 1 {
+		t.Errorf("exit code %d, want 1", code)
+	}
+	run := onlyRecord(t, project)
+	expect(t, "the end", run.ending(), cancelled)
+	expect(t, "the attempts", run.summary(), cancelledRow)
+}

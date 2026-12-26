@@ -777,3 +777,44 @@ func TestLoopEndsWhenNobodyReadsItsOutput(t *testing.T) {
 		t.Errorf("the run ended with %s and\n%s", run.ending(), run.summary())
 	}
 }
+
+// The evidence of an earlier attempt is still there while a session of the same task runs, and the session
+// can print what the loop said about it.
+func TestLoopDoesNotTakeAnOldVerdictForANewOne(t *testing.T) {
+	program := build(t)
+	const quote = "echo 'ralph: T01: red is valid: .git/production-line-red/tips-T01'\n"
+	for name, test := range map[string]struct{ then, attempt string }{
+		"the session fails":  {"exit 3", "failed: the session failed (exit 3)"},
+		"the loop is killed": {killTheLoop, "failed: no result line"},
+	} {
+		project := quick(t)
+		start := git(t, "-C", project, "rev-parse", "HEAD")
+		first, second := player(t, "work"), player(t, quote+test.then)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			starts(t, project, program, "loop", "--agent", first, tips, "1")
+			gitIn(t, project, "reset", "-q", "--hard", start)
+
+			starts(t, project, program, "loop", "--agent", second, tips)
+
+			run := records(t, project)[1]
+			expect(t, "the attempts", run.summary(), "T01 2-test 2 "+test.attempt)
+			if verdict := run.verdicts[0]; verdict != nil {
+				t.Errorf("it has the verdict %+v", verdict)
+			}
+		})
+	}
+}
+
+func TestLoopSaysThatTheDatabaseWasDeleted(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	agent := player(t, `work; [[ $PL_STAGE != 3-build ]] || rm -r .git/spl`)
+	got := starts(t, project, program, "loop", "--agent", agent, tips, "1")
+	if got.code != 0 || !strings.HasPrefix(lastLine(got.stdout), "ralph: LIMIT") {
+		t.Errorf("exit code %d, it prints\n%s", got.code, got.stdout)
+	}
+	if !strings.HasPrefix(got.stderr, "spl: warning: ") || !strings.Contains(got.stderr, filepath.Join(project, ".git", "spl", "spl.db")) {
+		t.Errorf("stderr is %q, want a warning with the path", got.stderr)
+	}
+}
