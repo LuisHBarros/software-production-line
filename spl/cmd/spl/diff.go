@@ -27,7 +27,7 @@ func diff(args []string, stdout, stderr io.Writer) int {
 	if len(files) == 0 {
 		text = fmt.Sprintf("Nothing differs between %s and %s\n", app.Visible(from.Label), app.Visible(to.Label))
 	}
-	if _, err := io.WriteString(stdout, text); err != nil {
+	if err := show(stdout, "%s", text); err != nil {
 		return failed(stderr, err)
 	}
 	return 0
