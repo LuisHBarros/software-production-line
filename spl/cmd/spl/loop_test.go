@@ -244,7 +244,7 @@ func TestLoopRecordsHowARunEnds(t *testing.T) {
 				t.Errorf("the line %s is not in the output\n%s", *run.ResultLine, got.stdout)
 			}
 
-			expectRun(t, project, run, begin, store.Run{Feature: test.args[0], StartSHA: start, Adapter: agent}, args[1:])
+			expectRun(t, project, run, begin, store.Run{Feature: test.args[0], StartSHA: start, Adapter: new(agent)}, args[1:])
 			expectChain(t, project, run)
 		})
 	}
@@ -316,7 +316,7 @@ func expectChain(t *testing.T, project string, run record) {
 func expectNothingElse(t *testing.T, name string, attempt store.Attempt) {
 	t.Helper()
 	for _, value := range []any{attempt.Model, attempt.Effort, attempt.RouteRule, attempt.TokensIn, attempt.TokensOut,
-		attempt.CostUSD} {
+		attempt.CostNanoUSD, attempt.CostSource} {
 		if !reflect.ValueOf(value).IsNil() {
 			t.Errorf("%s: something is known that nobody said: %+v", name, attempt)
 		}
@@ -609,7 +609,7 @@ func TestLoopRecordsAWorktreeAndTheDefaultAdapter(t *testing.T) {
 	starts(t, worktree, program, "loop", filepath.Join(worktree, tips)+"/", "1")
 
 	run := onlyRecord(t, project)
-	expect(t, "the run", []string{run.Feature, run.Branch, run.Worktree, run.Adapter}, []string{tips, "other", worktree, agent})
+	expect(t, "the run", []string{run.Feature, run.Branch, run.Worktree, known(run.Adapter)}, []string{tips, "other", worktree, agent})
 	expect(t, "the attempts", run.summary(), built)
 	if verdict := run.verdicts[0]; verdict == nil || !strings.HasPrefix(verdict.Evidence, tips+" T01: red is valid\n") {
 		t.Errorf("the verdict is %+v", verdict)

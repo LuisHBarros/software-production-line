@@ -13,6 +13,7 @@ const (
 	Stage  RunKind = "stage" // one stage without the loop
 	Eval   RunKind = "eval"
 	Replay RunKind = "replay"
+	Import RunKind = "import" // read from the commits later, without a session
 )
 
 // RunOutcome is how a run ended.
@@ -39,6 +40,32 @@ const (
 	TimedOut    AttemptOutcome = "timeout"
 )
 
+// CostSource is where a cost comes from.
+type CostSource string
+
+const (
+	Reported  CostSource = "reported"  // the provider says that it charged this
+	Estimated CostSource = "estimated" // worked out from tokens and prices, also if the tool did that
+)
+
+// InterventionKind is what a person did, or seems to have done.
+type InterventionKind string
+
+const (
+	ManualCommit InterventionKind = "manual_commit"
+	Restart      InterventionKind = "restart"
+	Decision     InterventionKind = "decision"
+	Cancel       InterventionKind = "cancel"
+)
+
+// InterventionSource is how sure it is that a person did it.
+type InterventionSource string
+
+const (
+	Explicit InterventionSource = "explicit" // only a person may do this
+	Inferred InterventionSource = "inferred" // a program can have done it too
+)
+
 // Run is one start of the loop, or of something else that starts sessions.
 type Run struct {
 	ID           int64 // AddRun sets it
@@ -49,7 +76,7 @@ type Run struct {
 	StartSHA     string
 	EndSHA       *string
 	FrameworkSHA *string
-	Adapter      string
+	Adapter      *string // nil only for an import
 	Args         *string // without secrets
 	StartedAt    time.Time
 	EndedAt      *time.Time
@@ -80,7 +107,10 @@ type Attempt struct {
 	TokensIn  *int64
 	TokensOut *int64
 	CostUSD   *float64
-	LogPath   *string // of a file without secrets, from the Directory of the store
+	// Billionths of a US dollar, so that sums are exact. It is known only together with its source.
+	CostNanoUSD *int64
+	CostSource  *CostSource
+	LogPath     *string // of a file without secrets, from the Directory of the store
 }
 
 // RedVerdict says if the tests of an attempt failed as they should before the code was there.
@@ -99,4 +129,17 @@ type Event struct {
 	At        time.Time
 	Kind      string
 	Text      string
+}
+
+// Intervention is something that a person did to a feature between or during its sessions. The database has
+// one for each Feature, Kind and Ref.
+type Intervention struct {
+	ID       int64 // AddIntervention sets it
+	Feature  string
+	At       time.Time
+	Kind     InterventionKind
+	Source   InterventionSource
+	Evidence string  // what shows it, without secrets
+	Ref      string  // the commit, run or decision that it is about
+	SHA      *string // nil if it is about no commit
 }

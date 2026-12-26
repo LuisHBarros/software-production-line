@@ -46,15 +46,16 @@ func TestTheSchemaIsTheOneOfThePlan(t *testing.T) {
 	// Each column with its type, "!" if it cannot be NULL, and "key" for the primary key.
 	for table, want := range map[string]string{
 		"runs": "id INTEGER key, kind TEXT!, feature TEXT!, branch TEXT!, worktree TEXT!, start_sha TEXT!, end_sha TEXT, " +
-			"framework_sha TEXT, adapter TEXT!, args TEXT, started_at TEXT!, ended_at TEXT, outcome TEXT, " +
+			"framework_sha TEXT, adapter TEXT, args TEXT, started_at TEXT!, ended_at TEXT, outcome TEXT, " +
 			"result_line TEXT, exit_code INTEGER, parent_run_id INTEGER",
 		"attempts": "id INTEGER key, run_id INTEGER!, task TEXT, stage TEXT!, attempt INTEGER!, risk TEXT, " +
 			"before_sha TEXT!, after_sha TEXT, tool TEXT, model TEXT, effort TEXT, route_rule TEXT, " +
 			"started_at TEXT!, ended_at TEXT, outcome TEXT, reason TEXT, tokens_in INTEGER, tokens_out INTEGER, " +
-			"cost_usd REAL, log_path TEXT",
-		"events":        "id INTEGER key, run_id INTEGER!, attempt_id INTEGER, at TEXT!, kind TEXT!, text TEXT!",
-		"red_verdicts":  "attempt_id INTEGER key, valid INTEGER!, reasons TEXT, evidence TEXT!",
-		"interventions": "id INTEGER key, feature TEXT!, at TEXT!, kind TEXT!, sha TEXT, note TEXT",
+			"log_path TEXT, feature TEXT!, cost_nanousd INTEGER, cost_source TEXT",
+		"events":       "id INTEGER key, run_id INTEGER!, attempt_id INTEGER, at TEXT!, kind TEXT!, text TEXT!",
+		"red_verdicts": "attempt_id INTEGER key, valid INTEGER!, reasons TEXT, evidence TEXT!",
+		"interventions": "id INTEGER key, feature TEXT!, at TEXT!, kind TEXT!, source TEXT!, evidence TEXT!, " +
+			"ref TEXT!, sha TEXT",
 	} {
 		got := ask[string](t, db, `SELECT group_concat(name || ' ' || type || iif("notnull", '!', '') || iif(pk, ' key', ''), ', ')
 			FROM pragma_table_info('`+table+`')`)

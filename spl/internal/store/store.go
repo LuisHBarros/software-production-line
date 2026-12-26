@@ -249,6 +249,16 @@ func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) {
 		selectID+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
 }
 
+// AddIntervention adds an intervention, unless the database has it already, and sets its ID.
+func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention) error {
+	return errors.New("not written yet")
+}
+
+// Interventions has all interventions, in the order in which they were added.
+func (s *Store) Interventions(ctx context.Context) ([]Intervention, error) {
+	return nil, errors.New("not written yet")
+}
+
 func (v *RedVerdict) fields() []any { return []any{&v.AttemptID, &v.Valid, &v.Reasons, &v.Evidence} }
 
 func (s *Store) add(ctx context.Context, id *int64, statement string, fields []any) error {
