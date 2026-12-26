@@ -101,6 +101,11 @@ func (r Repository) Versions(commits, paths []string, counts func(path string) b
 	return found, git.err
 }
 
+// Texts has a file as each of these commits has it, by the SHA of the commit. Those without the file are left out.
+func (r Repository) Texts(commits []string, path string) (map[string]string, error) {
+	return nil, nil
+}
+
 // Missing has those of these commits that Git has removed, as it does after a while with what no branch has.
 func (r Repository) Missing(commits []string) (map[string]bool, error) {
 	git, err := r.background()

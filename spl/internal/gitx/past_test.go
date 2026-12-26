@@ -113,3 +113,32 @@ func TestVersionsWithoutTheObjectIsAnError(t *testing.T) {
 		t.Errorf("it has %+v and the error %v, want one with the object", found, err)
 	}
 }
+
+func TestTextsHasAFileAsEachCommitHasIt(t *testing.T) {
+	root := testrepo.New(t, "go")
+	start := git(t, root, "rev-parse", "HEAD")
+	const odd = "docs/a *.md"
+	write(t, root, odd, "one\n\n")
+	git(t, root, "add", "-A")
+	first := commit(t, root, "first")
+	same := commit(t, root, "same")
+	write(t, root, odd, "")
+	git(t, root, "add", "-A")
+	empty := commit(t, root, "empty")
+
+	found, err := gitx.Repository{Root: root}.Texts([]string{first, start, same, noCommit, empty, first}, odd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{first: "one\n\n", same: "one\n\n", empty: ""}; !reflect.DeepEqual(found, want) {
+		t.Errorf("it has %q, want %q", found, want)
+	}
+	for name, test := range map[string]struct {
+		commits []string
+		path    string
+	}{"no commit": {path: odd}, "a directory": {commits: []string{first}, path: "docs"}} {
+		if found, err := (gitx.Repository{Root: root}).Texts(test.commits, test.path); err != nil || len(found) != 0 {
+			t.Errorf("%s: it has %q, %v", name, found, err)
+		}
+	}
+}

@@ -241,6 +241,16 @@ func (s *Store) StartAttempt(ctx context.Context, attempt *Attempt) error {
 	return nil
 }
 
+// ErrChanged says that somebody added an attempt after the last one that the caller knows.
+var ErrChanged = errors.New("the database has got another attempt in the meantime")
+
+// AddImport adds a run with its attempts, and sets their IDs and numbers: all of them, or nothing if there is an
+// error. The caller chose the attempts by what the database had, up to the one with the ID last. If it has a newer
+// one, the error is ErrChanged.
+func (s *Store) AddImport(ctx context.Context, run *Run, attempts []Attempt, last int64) error {
+	return nil
+}
+
 // SetRedVerdict writes the verdict of an attempt, in place of an earlier one.
 func (s *Store) SetRedVerdict(ctx context.Context, verdict RedVerdict) error {
 	// The schema does not refuse it, and no attempt would have the verdict.
