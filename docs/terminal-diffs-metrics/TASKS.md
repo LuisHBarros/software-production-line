@@ -238,10 +238,34 @@ and the quality gates pass.
   Verification:
   - A test whose stub adapter prints each kind, and that finds none in the database or the log.
 
+- [ ] T20 — Bring the database to the schema of the plan
+
+  Requirements: AC-05, AC-06
+  Depends on: T12
+  Risk: Medium
+  May change: none
+  Red exceptions: none
+
+  Expected behavior:
+  - Migration 2 brings a database of migration 1 to the schema of the plan and keeps its runs,
+    attempts, events and verdicts. It is the only new migration of T14 to T20.
+  - The Go types follow: a cost in billionths of a dollar with its source, the run kind `import`, an
+    adapter that only an import may leave out, and interventions, which are added once for each
+    feature, kind and ref.
+  - The database refuses a second attempt with the same feature, task, stage and number.
+    `StartAttempt` still gives the next free number.
+
+  Verification:
+  - A test that migrates a database with rows of each table and compares them, and one where two
+    programs migrate at the same time.
+  - Tests that a repeated number, a cost without a source and a loop without an adapter are errors,
+    that a cost of 0 and an unknown cost read back as they were written, and that an intervention
+    added twice is there once.
+
 - [ ] T14 — Let adapters report tokens and cost
 
   Requirements: AC-06
-  Depends on: T12
+  Depends on: T20
   Risk: Medium
   May change: none
   Red exceptions: none
@@ -251,27 +275,39 @@ and the quality gates pass.
     the tool does not say. Without it, the adapters run exactly as before.
   - `internal/agents/<tool>` turns the tool's own output into that line; `spl loop` sets the
     variable and joins the lines to the attempts by task and stage.
+  - Each cost has the source that the plan defines. A price that the tool works out itself is
+    `estimated`. No price table is added in this phase.
+  - A cost of 0 from a session that crashed is unknown.
 
   Verification:
   - `tests/adapters_test.sh` with stubs that print recorded outputs of each tool, and one without
     usage, which must store NULL and not 0.
+  - Tests of the decimals that a tool can print, with an exponent, with more than nine places and
+    with a known zero.
 
 - [ ] T15 — Record retries and human interventions
 
   Requirements: AC-06
-  Depends on: T12
+  Depends on: T20
   Risk: Medium
   May change: none
   Red exceptions: none
 
   Expected behavior:
   - A retry is an attempt of a task and stage after an earlier one that did not end accepted.
-  - An intervention is a commit on the feature branch without a trailer between two runs, a
-    restart after FAILED, or a cancel.
+  - An inferred intervention is a commit on the feature branch without a trailer between two runs, a
+    restart after FAILED, or a cancel. For a restart and a cancel the evidence also says if spl ran in
+    a terminal.
+  - An explicit one is a decision: a commit without a trailer that sets a status or a finding to
+    APPROVED, REJECTED or DEFERRED. The evidence names the file, the line and the value. That commit is
+    not also a manual commit.
+  - Reading the same runs and commits again adds nothing.
 
   Verification:
-  - Tests that make a failure, a manual commit and a restart, then count one retry and two
+  - Tests that make a failure, a manual commit and a restart, then count one retry and two inferred
     interventions.
+  - Tests of a restart without a terminal, of an explicit approval, of a session that sets such a
+    value, which is no decision, and of reading everything twice.
 
 - [ ] T16 — Compute the metrics
 
@@ -285,11 +321,15 @@ and the quality gates pass.
   - Filters by feature, risk, stage and model; every figure comes with its sample size.
   - First-pass rate: tasks accepted at attempt 1 over tasks finished. Median and p95 duration of
     attempts. Cost per accepted task: all attempt costs over accepted tasks, and how many
-    attempts had no cost.
+    attempts had no cost. With one or more of those, the figure is marked as partial.
+  - Costs are added in billionths of a dollar. The figures say how much was reported and how much
+    estimated. If no attempt has a cost, the figure is unknown and not 0.
+  - Explicit decisions and inferred interventions are two figures, never one sum.
   - An expected Red, a stage 2 attempt with red_valid, counts as a success, not as a failed run.
 
   Verification:
-  - Table tests on a seeded database, with ties, a sample of one, and costs partly unknown.
+  - Table tests on a seeded database, with ties, a sample of one, costs partly unknown, and
+    thousands of small costs whose total has to be exact.
 
 - [ ] T17 — Show the metrics in the TUI with drill-down
 
@@ -300,7 +340,9 @@ and the quality gates pass.
   Red exceptions: none
 
   Expected behavior:
-  - A metrics screen with the filters, the figures and the list of attempts behind them.
+  - A metrics screen with the filters, the figures and the list of attempts behind them. It marks
+    partial and estimated costs, and shows explicit decisions apart from inferred interventions, with
+    their evidence.
   - Enter on an attempt shows its events, its Red evidence, its log and the diff of its commits.
 
   Verification:
@@ -317,9 +359,14 @@ and the quality gates pass.
   Expected behavior:
   - `spl metrics --export json|csv` with the same filters writes the attempts and the figures.
     Unknown is null in JSON and an empty field in CSV.
+  - Costs are exact dollars, with up to nine decimals, and have their source. The interventions have
+    their source and evidence. A partial total says so.
 
   Verification:
   - Golden tests of both formats on the seeded database.
+  - A test that the figures of the exports, rounded as on the screen, are those of the screen.
+  - A test that a run whose adapter prints a made-up secret and fails leaves nothing of it in either
+    format.
 
 - [ ] T19 — Import the history of a feature from Git
 
@@ -333,6 +380,8 @@ and the quality gates pass.
   - `spl import <feature-dir>` adds attempts for the trailers on the branch that the database
     does not have, with times from the commits and NULL where Git says nothing. A second import
     adds nothing.
+  - The run has the kind `import` and no adapter, because Git does not know it. An imported attempt
+    gets the next free number of its feature, task and stage.
 
   Verification:
   - A test on a fixture run by the fake agent without `spl`, imported twice.
