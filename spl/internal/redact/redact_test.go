@@ -103,12 +103,31 @@ func TestAValueInAnotherForm(t *testing.T) {
 			expect(t, name, got, want)
 		}
 	}
+	quoted := redact.New([]string{"A_KEY=it's\tmade 'up' é"})
+	for name, form := range map[string]string{
+		"as it is":            "it's\tmade 'up' é",
+		"set -x":              `'it'\''s	made '\''up'\'' é'`,
+		"set -x in JSON":      `'it'\\''s\tmade '\\''up'\\'' é'`,
+		"printf %q":           `$'it\'s\tmade \'up\' é'`,
+		"printf %q without é": `$'it\'s\tmade \'up\' \303\251'`,
+		"shlex of Python":     `'it'"'"'s	made '"'"'up'"'"' é'`,
+		"shlex in JSON":       `'it'\"'\"'s\tmade '\"'\"'up'\"'\"' é'`,
+		"ascii of Python":     `"it's\tmade 'up' \xe9"`,
+		"bytes of Python":     `b"it's\tmade 'up' \xc3\xa9"`,
+		"SQL":                 `'it''s	made ''up'' é'`,
+	} {
+		got := quoted.Text("+ x " + form + " y")
+		if strings.Contains(got, "made") || strings.Contains(got, "up") || !strings.HasPrefix(got, "+ x ") || !strings.HasSuffix(got, " y") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	expect(t, "Go beyond the first plane", redact.New([]string{"KEY=made 😀 up"}).Text(fmt.Sprintf("%+q", "made 😀 up")), `"[redacted]"`)
 	expect(t, "bytes that are no text", redact.New([]string{"KEY=made\xffup\xfe 1"}).Text("a made\xffup\xfe 1 b"), "a [redacted] b")
 }
 
 // Some variables have a whole file.
 func TestAVeryLongValue(t *testing.T) {
-	value := strings.Repeat(`{"made":"up & <é>"},`, 5000)
+	value := strings.Repeat(`{"made":"it's up & <é>"},`, 5000)
 	hidden := redact.New([]string{"A_KEY=" + value})
 	inJSON, err := json.Marshal(map[string]string{"key": value})
 	if err != nil {
@@ -124,6 +143,7 @@ func TestAVeryLongValue(t *testing.T) {
 	expect(t, "in JSON", hidden.Text(string(inJSON)), `{"key":"[redacted]"}`)
 	expect(t, "in JSON without HTML", hidden.Text(plain.String()), `"[redacted]"`+"\n")
 	expect(t, "in a query", hidden.Text("key="+url.QueryEscape(value)+"&b=1"), "key=[redacted]&b=1")
+	expect(t, "set -x", hidden.Text("+ x '"+strings.ReplaceAll(value, "'", `'\''`)+"'"), "+ x '[redacted]'")
 }
 
 func TestValuesThatOverlap(t *testing.T) {
@@ -159,7 +179,7 @@ func TestKeysWithAKnownPrefix(t *testing.T) {
 		madeUp("AKIA", 16), madeUp("ASIA", 16), madeUp("AIza", 35), madeUp("GOCSPX-", 28), madeUp("ya29.", 60),
 		madeUp("xoxb-", 40), madeUp("xoxp-", 40), madeUp("xapp-", 40), madeUp("sk_live_", 24), madeUp("sk_test_", 24),
 		madeUp("rk_live_", 24), madeUp("whsec_", 32), madeUp("npm_", 36), madeUp("pypi-", 60), madeUp("hf_", 34), madeUp("gsk_", 50),
-		madeUp("SG.", 22) + "." + madeUp("", 43), madeUp("dop_v1_", 64), madeUp("shpat_", 32), madeUp("squ_", 40), madeUp("sqp_", 40),
+		madeUp("SG.", 22) + "." + madeUp("", 43), madeUp("dop_v1_", 64), madeUp("shpat_", 32), madeUp("squ_", 40), madeUp("sqp_", 40), madeUp("sqa_", 40), madeUp("dckr_pat_", 27),
 		madeUp("lin_api_", 40), madeUp("ntn_", 40), madeUp("xai-", 60), madeUp("hvs.", 24),
 		madeUp("eyJ", 20) + "." + madeUp("eyJ", 40) + "." + madeUp("", 43),
 	} {
@@ -180,6 +200,12 @@ func TestBearerTokens(t *testing.T) {
 		"auth=Bearer%20" + token[:30] + "&a=1":                  "auth=Bearer%20[redacted]&a=1",
 		"auth=Bearer+" + token[:30] + "&a=1":                    "auth=Bearer+[redacted]&a=1",
 		`"{\"Authorization\": \"Bearer ` + token + `\"}"`:       `"{\"Authorization\": \"Bearer [redacted]\"}"`,
+		"Authorization: Bearer 12|" + token + " x":              "Authorization: Bearer [redacted] x",
+		"Authorization: Bearer a:b!c@d#e, x":                    "Authorization: Bearer [redacted] x",
+		`"authorization": "Bearer 12|made\/up\u003d\nnext"`:     `"authorization": "Bearer [redacted]\nnext"`,
+		`Authorization:\ Bearer\ 12\|` + token[:20] + ` x`:      `Authorization:\ Bearer\ [redacted] x`,
+		"Bearer sess:" + token + " x":                           "Bearer [redacted] x",
+		"\x1b[1mBearer " + token[:30] + "\x1b[0m":               "\x1b[1mBearer [redacted]\x1b[0m",
 		"the header is Bearer made0up1, then":                   "the header is Bearer [redacted], then",
 		"Authorization: Bearer letters\nnext":                   "Authorization: Bearer [redacted]\nnext",
 		"Bearer " + token + " and Bearer " + token:              "Bearer [redacted] and Bearer [redacted]",
@@ -207,6 +233,8 @@ func TestPrivateKeyBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other := "commit 0123456789abcdef0123456789abcdef01234567\nok  \tgithub.com/example/spl/internal/redact\t0.1s\n" +
+		"spl/internal/redact/anotherverylongnameofadirectory/values.go\nT01 3-build: PASS\n"
 	for name, test := range map[string][2]string{
 		"PKCS #8":         {"a\n" + block + "\nb", "a\n[redacted]\nb"},
 		"RSA":             {key("RSA "+private, 3), "[redacted]"},
@@ -224,8 +252,24 @@ func TestPrivateKeyBlocks(t *testing.T) {
 		"cut in JSON":            {strings.ReplaceAll(cut, "\n", `\n`) + ` and "more"`, `[redacted] and "more"`},
 		"encrypted, without its end": {"-----BEGIN RSA " + private + "-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0\n\n" +
 			madeUp("", 64) + "\n" + madeUp("", 20) + "\n\nthe checks start now", "[redacted]\n\nthe checks start now"},
-		"only its name": {"it begins with -----BEGIN " + private + "----- and more\nthe next line", "it begins with [redacted] and more\nthe next line"},
-		"a public key":  {key("PUBLIC KEY", 2), key("PUBLIC KEY", 2)},
+		"with colors, without its end": {"\x1b[32m" + strings.ReplaceAll(cut, "\n", "\x1b[0m\n\x1b[32m") + "\x1b[0m\nb",
+			"\x1b[32m[redacted]\x1b[0m\n" + strings.Repeat("\x1b[32m[redacted]\x1b[0m\n", 5) + "b"},
+		"removed in a diff, without its end": {"-" + strings.ReplaceAll(cut, "\n", "\n-") + "\n b", strings.Repeat("-[redacted]\n", 6) + " b"},
+		"with a name and numbers, cut in a line": {"k.pem:9:" + strings.Join([]string{strings.Split(cut, "\n")[0], madeUp("", 64), madeUp("", 9)}, "\nk.pem:10:") + "\nb",
+			"k.pem:9:[redacted]\nk.pem:10:[redacted]\nk.pem:10:[redacted]\nb"},
+		"with ends of lines": {strings.ReplaceAll(cut, "\n", "$\n") + "$\nb", strings.Repeat("[redacted]$\n", 6) + "b"},
+		"in a program": {`"` + strings.ReplaceAll(cut, "\n", "\\n\" +\n\"") + `\n"` + "\nb",
+			strings.Repeat(`"[redacted]\n" +`+"\n", 5) + `"[redacted]\n"` + "\nb"},
+		"cut in a line":               {cut + "\n" + madeUp("", 9) + "\nthe checks start now", "[redacted]\nthe checks start now"},
+		"cut before the loop goes on": {cut + "\n" + madeUp("", 20) + "ralph: FAILED T01 2-test: a b", "[redacted]: FAILED T01 2-test: a b"},
+		"cut in its first line":       {"-----BEGIN " + private + "-----\n" + madeUp("", 20) + "\nb c", "[redacted]\nb c"},
+		"cut in JSON in a line":       {strings.ReplaceAll(cut, "\n", `\n`) + `\n` + madeUp("", 9) + `","b":1`, `[redacted]","b":1`},
+		"with other lines in between, without its end": {strings.Replace(cut, "\nMADE", "\nthe checks start now\nand go on\nMADE", 1),
+			"[redacted]\nthe checks start now\nand go on\n[redacted]"},
+		// The lines after a name are those of any log.
+		"a name in a log": {"-----BEGIN " + private + "-----\n" + other, "[redacted]\n" + other},
+		"only its name":   {"it begins with -----BEGIN " + private + "----- and more\nthe next line", "it begins with [redacted] and more\nthe next line"},
+		"a public key":    {key("PUBLIC KEY", 2), key("PUBLIC KEY", 2)},
 	} {
 		expect(t, name, hidden.Text(test[0]), test[1])
 	}
@@ -294,6 +338,27 @@ func TestASecretInSeveralWrites(t *testing.T) {
 		lines = append(lines, line)
 	}
 	expect(t, "many lines", written(t, hidden, lines...), filler+want+"\n"+filler+want+"\n"+filler)
+}
+
+// The end of the block does not come, and the text goes on for longer than the writer waits for it.
+func TestAnOpenKeyInSeveralWrites(t *testing.T) {
+	hidden := redact.New([]string{"A_KEY=" + plain})
+	filler := strings.Repeat("the checks go on and on\n", 1000) // 24 KB
+	begin := "-----BEGIN " + private + "-----\n"
+	text := strings.Join([]string{begin, begin, "", begin, ""}, filler+madeUp("", 64)+"\n"+plain+"\n") + strings.Repeat(filler, 8)
+	want := hidden.Text(text)
+	if strings.Contains(want, "MADE") || strings.Count(want, "checks") != 12*1000 {
+		t.Fatalf("a part of the key is left, or a line is gone")
+	}
+	for _, size := range []int{700, 5000, 33000} {
+		var pieces []string
+		for from := 0; from < len(text); from += size {
+			pieces = append(pieces, text[from:min(len(text), from+size)])
+		}
+		if got := written(t, hidden, pieces...); got != want {
+			t.Errorf("in pieces of %d bytes it is not the same: %d bytes, want %d", size, len(got), len(want))
+		}
+	}
 }
 
 // refuses is a file that can take no more.

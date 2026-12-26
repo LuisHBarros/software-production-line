@@ -143,8 +143,8 @@ func TestLoopStoresNoSecretInsteadOfAFeature(t *testing.T) {
 	}
 }
 
-// Together the logs have everything from the first session on. A line belongs to the session that it starts,
-// also if the one before did not end its last line.
+// Together the logs have everything from the first session on. The words of the loop always begin a line,
+// also if the session before did not end its last one.
 func TestEachSessionHasALog(t *testing.T) {
 	program := build(t)
 	project := quick(t)
@@ -159,14 +159,34 @@ func TestEachSessionHasALog(t *testing.T) {
 	all := ""
 	for _, attempt := range run.attempts {
 		text := logOf(t, project, attempt)
-		first, rest, _ := strings.Cut(text, "\n")
-		if !strings.HasSuffix(first, "== "+*attempt.Task+" "+attempt.Stage) || !strings.HasPrefix(rest, attempt.Stage+" of ") {
+		if start := "== " + *attempt.Task + " " + attempt.Stage + "\n" + attempt.Stage + " of "; !strings.HasPrefix(text, start) {
 			t.Errorf("the log of %s begins with %.50q", attempt.Stage, text)
 		}
 		all += text
 	}
-	expect(t, "the logs", all, got.stdout[strings.Index(got.stdout, "== T01 2-test"):])
+	printed := got.stdout[strings.Index(got.stdout, "== T01 2-test"):]
+	expect(t, "the logs", all, strings.NewReplacer("no end==", "no end\n==", "no endralph: ", "no end\nralph: ").Replace(printed))
 	expect(t, "what Git sees in the worktree", git(t, "-C", worktree, "status", "--porcelain", "--ignored"), "")
+}
+
+// A key that is cut off by the end of its session has no last line. Then the next session starts.
+func TestLoopStoresNoPartOfACutKey(t *testing.T) {
+	program := build(t)
+	line := func(name string) string { return strings.Repeat("MADEUP0"+name, 8) }
+	agent := player(t, `[[ $PL_STAGE != 2-test ]] || echo '-----BEGIN RSA PRIVATE `+`KEY-----'
+if [[ $PL_STAGE == 2-test ]]; then echo `+line("a")+`; echo -n `+line("b")[:40]+`; work; exit; fi
+echo '-----BEGIN RSA PRIVATE `+`KEY-----'; echo `+line("c")+`; echo -n `+line("d")[:12]+`; exit 3`)
+	project := quick(t)
+
+	got := starts(t, project, program, "loop", "--agent", agent, tips)
+
+	expect(t, "the attempts", onlyRecord(t, project).summary(), redValid+"\nT01 3-build 1 failed: the session failed (exit 3)")
+	if !strings.Contains(got.stdout, line("a")) || !strings.Contains(got.stdout, line("d")[:12]) {
+		t.Errorf("the key is not in the output\n%s", got.stdout)
+	}
+	if all := stored(t, project); strings.Contains(all, "MADEUP0") {
+		t.Errorf("a part of the key is stored:\n%s", all[strings.Index(all, "/logs/"):])
+	}
 }
 
 func TestLoopGoesOnWithoutALog(t *testing.T) {
