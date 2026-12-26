@@ -422,6 +422,305 @@ func TestATinyTerminal(t *testing.T) {
 	contains(t, s.quit(), "Status", "Next action", "Blockers")
 }
 
+// settled is a feature with a review that leaves nothing to do, until a person opens a decision again.
+func settled(t *testing.T) string {
+	t.Helper()
+	project := ready(t)
+	if err := os.RemoveAll(filepath.Join(project, filepath.Dir(reviewFile))); err != nil {
+		t.Fatal(err)
+	}
+	decide(t, project, "REJECTED")
+	commit(t, project, "docs: review")
+	return project
+}
+
+func decide(t *testing.T, project, decision string) {
+	t.Helper()
+	write(t, project, reviewFile, "# Review\n\n- Reviewed commit: HEAD\n\n## Findings\n"+
+		finding(1, "Split loses cents", "- Severity: P2", "- File: bill.go:8", "- Decision: "+decision))
+}
+
+// hide takes the project away, so that nothing can be read. The function it returns brings it back.
+func hide(t *testing.T, project string) (show func()) {
+	t.Helper()
+	move := func(from, to string) {
+		t.Helper()
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move(project, project+"-hidden")
+	return func() { t.Helper(); move(project+"-hidden", project) }
+}
+
+// start presses a key, and returns what the app then does in the background instead of waiting for it.
+func (p *person) start(key tea.KeyPressMsg) tea.Cmd {
+	p.Helper()
+	app, cmd := p.app.Update(key)
+	if p.app = app; cmd == nil {
+		p.Fatalf("%s asks for nothing", key)
+	}
+	return cmd
+}
+
+const (
+	nothingLeft = "Nothing is left"
+	toDecide    = "│ decide "
+)
+
+func TestTheWayBackReadsTheStatusAgain(t *testing.T) {
+	for name, screen := range map[string]rune{"findings": 'f', "metrics": 'm', "diff": 'd'} {
+		t.Run(name, func(t *testing.T) {
+			project := settled(t)
+			p := use(t, project, sizes[0])
+			contains(t, p.screen(), nothingLeft)
+			p.press(letter(screen))
+			decide(t, project, "PENDING")
+			p.press(escape)
+			contains(t, p.screen(), toDecide)
+			lacks(t, p.screen(), nothingLeft)
+		})
+	}
+}
+
+// The diff of a finding is over the findings, so its way back is not the one to the home screen.
+func TestTheWayBackFollowsTheBranch(t *testing.T) {
+	project := reviewed(t)
+	p := use(t, project, sizes[0])
+	p.press(letter('f'), enter)
+	git(t, project, "switch", "-q", "--detach")
+	p.press(escape)
+	contains(t, p.screen(), "> R-001")
+	p.press(enter, escape, escape)
+	contains(t, p.screen(), "none, HEAD is detached")
+}
+
+func TestReadTheStatusAgain(t *testing.T) {
+	project := settled(t)
+	p := use(t, project, sizes[0])
+	decide(t, project, "PENDING")
+	contains(t, p.screen(), nothingLeft)
+	reading := p.start(letter('r'))
+	contains(t, p.screen(), nothingLeft) // until the new one is there
+	p.run(reading)
+	contains(t, p.screen(), toDecide)
+	lacks(t, p.screen(), nothingLeft)
+}
+
+func TestReadTheStatusAgainAfterAnError(t *testing.T) {
+	project := settled(t)
+	show := hide(t, project)
+	p := use(t, project, sizes[0])
+	contains(t, p.screen(), "Error", "r refresh")
+	p.press(letter('r'))
+	contains(t, p.screen(), "Error")
+	show()
+	p.press(letter('r'))
+	contains(t, p.screen(), nothingLeft)
+	lacks(t, p.screen(), "Error")
+
+	// The error can also come later.
+	show = hide(t, project)
+	p.press(letter('r'))
+	contains(t, p.screen(), "Error", "r refresh")
+	lacks(t, p.screen(), nothingLeft)
+	show()
+	decide(t, project, "PENDING")
+	p.press(letter('r'))
+	contains(t, p.screen(), toDecide)
+	lacks(t, p.screen(), "Error")
+}
+
+func TestTheChosenFeatureStaysChosen(t *testing.T) {
+	project := several("archive", "search")(t)
+	p := use(t, project, sizes[1])
+	p.press(down, enter)
+	contains(t, p.screen(), "Feature docs/search")
+	p.press(letter('r'))
+	contains(t, p.screen(), "Feature docs/search")
+	p.press(letter('m'), escape)
+	contains(t, p.screen(), "Feature docs/search")
+
+	show := hide(t, project)
+	p.press(letter('r'))
+	contains(t, p.screen(), "Error", "esc features")
+	show()
+	p.press(letter('r'))
+	contains(t, p.screen(), "Feature docs/search")
+}
+
+// The answer comes after the person went on to another screen, which stays as it is.
+func TestTheStatusDoesNotDisturbAnotherScreen(t *testing.T) {
+	for name, screen := range map[string]rune{"findings": 'f', "metrics": 'm', "diff": 'd', "help": '?'} {
+		for _, fails := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, error %v", name, fails), func(t *testing.T) {
+				project := settled(t)
+				p := use(t, project, size{60, 8})
+				reading := p.start(letter('r'))
+				p.press(letter(screen), down)
+				before := p.colored()
+				show := func() {}
+				if fails {
+					show = hide(t, project)
+				} else {
+					decide(t, project, "PENDING")
+				}
+				p.run(reading)
+				if after := p.colored(); after != before {
+					t.Errorf("the screen was\n%s\nand is\n%s", before, after)
+				}
+				show()
+				p.press(escape)
+				if screen != '?' { // which does not read it again
+					contains(t, p.screen(), "Next action")
+				}
+			})
+		}
+	}
+}
+
+// The branch names no feature by now, but the findings are still the ones of theirs.
+func TestTheFindingsKeepTheirFeature(t *testing.T) {
+	project := reviewed(t)
+	p := use(t, project, sizes[0])
+	reading := p.start(letter('r'))
+	p.press(letter('f'))
+	git(t, project, "switch", "-q", "--detach")
+	p.run(reading)
+	p.press(enter)
+	p.expectRow(viewRow, "── R-001 stale")
+	p.press(letter('p'))
+	contains(t, p.screen(), "Compare from", "Reviewed commit")
+}
+
+func TestAnEarlierStatusChangesNothing(t *testing.T) {
+	project := settled(t)
+	p := use(t, project, sizes[0])
+	early := p.start(letter('r'))()
+	show := hide(t, project)
+	failed := p.start(letter('r'))()
+	show()
+	decide(t, project, "PENDING")
+	p.press(letter('r'))
+	contains(t, p.screen(), toDecide)
+	for _, late := range []tea.Msg{early, failed} {
+		p.send(late)
+		contains(t, p.screen(), toDecide)
+	}
+}
+
+// An answer about the list must not close the feature that was chosen since then.
+func TestAnEarlierListChangesNothing(t *testing.T) {
+	p := use(t, several("archive")(t), sizes[1])
+	list := p.start(letter('r'))()
+	p.press(enter)
+	p.send(list)
+	contains(t, p.screen(), "Feature docs/archive")
+
+	feature := p.start(letter('r'))()
+	p.press(escape)
+	p.send(feature)
+	contains(t, p.screen(), "Choose one")
+}
+
+func TestThePlaceInTheListStays(t *testing.T) {
+	project := several("archive", "search")(t)
+	remove := func(name string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(project, "docs", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := use(t, project, sizes[0])
+	p.press(down, letter('r'))
+	contains(t, p.screen(), "> docs/search")
+	p.press(letter('m'), escape)
+	contains(t, p.screen(), "> docs/search")
+	write(t, project, "docs/billing/PLAN.md", "# billing\n")
+	p.press(letter('r'))
+	contains(t, p.screen(), "docs/billing", "> docs/search")
+
+	// The way back from a feature reads the list too.
+	p.press(enter)
+	remove("archive")
+	p.press(escape)
+	contains(t, p.screen(), "> docs/search")
+	lacks(t, p.screen(), "docs/archive", "esc")
+
+	// Without the chosen one, another one is chosen.
+	p.press(down)
+	contains(t, p.screen(), "> docs/unique-slugs")
+	remove("unique-slugs")
+	p.press(letter('r'))
+	contains(t, p.screen(), "> docs/search")
+}
+
+// The branch can name a feature by now.
+func TestTheWayBackToTheListFollowsTheBranch(t *testing.T) {
+	project := several("archive", "search")(t)
+	p := use(t, project, sizes[1])
+	p.press(enter)
+	git(t, project, "switch", "-q", "-c", "feature/search")
+	p.press(escape)
+	contains(t, p.screen(), "Feature docs/search")
+	lacks(t, p.screen(), "Choose one", "esc")
+}
+
+// The error is over the list, so the keys for the list do nothing.
+func TestAnErrorHidesTheList(t *testing.T) {
+	project := several("archive", "search")(t)
+	p := use(t, project, sizes[0])
+	show := hide(t, project)
+	p.press(letter('r'))
+	contains(t, p.screen(), "Error")
+	lacks(t, p.screen(), "enter", "esc")
+	p.press(down, enter)
+	contains(t, p.screen(), "Error")
+	show()
+	p.press(letter('r'))
+	contains(t, p.screen(), "> docs/archive")
+}
+
+func TestTheScrolledLinesStay(t *testing.T) {
+	project := blocked(t)
+	p := use(t, project, sizes[0])
+	p.press(down, down, down)
+	before := p.screen()
+	p.press(letter('r'))
+	if after := p.screen(); after != before {
+		t.Errorf("the screen was\n%s\nand is\n%s", before, after)
+	}
+
+	// Fewer lines are left. A screen with something else starts at its top.
+	p.resize(size{60, 4})
+	p.press(slices.Repeat([]tea.KeyPressMsg{down}, 50)...)
+	git(t, project, "reset", "-q", "--hard")
+	p.press(letter('r'))
+	p.expectRow(p.size.height-2, "╰")
+	lacks(t, p.screen(), "─ Status ─")
+	show := hide(t, project)
+	p.press(letter('r'))
+	contains(t, p.screen(), "─ Error ─")
+	p.press(slices.Repeat([]tea.KeyPressMsg{down}, 50)...)
+	show()
+	p.press(letter('r'))
+	contains(t, p.screen(), "─ Status ─")
+}
+
+// The footer has room for one more key only on a wide screen, or beside an error.
+func TestTheKeyToReadAgainInTheFooter(t *testing.T) {
+	project := several("archive")(t)
+	p := use(t, project, size{99, 7})
+	p.press(enter)
+	lacks(t, p.screen(), "refresh")
+	p.resize(size{100, 7})
+	contains(t, p.screen(), "↑/↓ scroll • d diff • f findings • m metrics • r refresh • esc features • ? help • q quit")
+	hide(t, project)
+	p.press(letter('r'))
+	p.resize(sizes[0])
+	contains(t, p.screen(), "r refresh • esc back • ? help • q quit")
+}
+
 // The rules of the workflow stay in the services, which app calls for every interface.
 func TestTheTUICallsOnlyApp(t *testing.T) {
 	const internal = "github.com/LuisHBarros/software-production-line/spl/internal/"
