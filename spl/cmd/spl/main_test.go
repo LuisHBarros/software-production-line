@@ -1,11 +1,16 @@
 package main_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
 )
 
 const variable = "SPL_FRAMEWORK_DIR"
@@ -135,6 +140,103 @@ func TestRefusesOtherArguments(t *testing.T) {
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "usage: spl version") {
 			t.Errorf("spl %q: exit code %d, stdout %q, stderr %q, want 2 and the usage on stderr",
 				args, code, stdout, stderr)
+		}
+	}
+}
+
+// A file of a project that somebody cloned must not change the terminal, or hide a part of a message there.
+func TestPrintsNothingThatATerminalObeys(t *testing.T) {
+	program := build(t)
+	for name, test := range map[string]struct {
+		change func(t *testing.T, project string)
+		args   []string
+		want   string // on stderr
+	}{
+		"the reviewed commit": {
+			change: func(t *testing.T, project string) {
+				gitIn(t, project, "switch", "-q", "-c", "feature/tips")
+				write(t, project, tips+"/REVIEW.md", "# Review\n\n- Reviewed commit: \x1b[31mred\n")
+			},
+			args: []string{"diff", "reviewed", "head"},
+			want: "spl: " + tips + "/REVIEW.md:3: there is no commit ?[31mred\n",
+		},
+		"the base branch": {
+			change: func(t *testing.T, project string) {
+				const file = ".production-line/PROJECT.md"
+				text := read(t, filepath.Join(project, file))
+				write(t, project, file, strings.Replace(text, "Base branch: main", "Base branch: \x1b[31mred", 1))
+			},
+			args: []string{"status", tips},
+			want: "spl: there is no base branch ?[31mred, here or in origin\n",
+		},
+		"an error with several lines": {
+			args: []string{"status", "one\r\n\ttwo\u202e"},
+			want: "spl: there is no directory one?\n    two? (path from the root of the repository)\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := testrepo.New(t, "go")
+			if test.change != nil {
+				test.change(t, project)
+			}
+			stdout, stderr, code := runIn(t, project, program, "", test.args...)
+			if code != 1 || stdout != "" || stderr != test.want {
+				t.Errorf("exit code %d, stdout %q, stderr %q, want 1 and %q on stderr", code, stdout, stderr, test.want)
+			}
+		})
+	}
+}
+
+func TestVersionPrintsNothingThatATerminalObeys(t *testing.T) {
+	program := build(t)
+	directory := filepath.Join(t.TempDir(), "red\x1b[31m\nline")
+	if err := os.Rename(framework(t), directory); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, code := run(t, program, directory, "version")
+	if want := "/red?[31m?line\n"; code != 0 || stderr != "" || !strings.HasSuffix(stdout, want) {
+		t.Errorf("exit code %d, stdout %q, stderr %q, want 0 and %q at the end", code, stdout, stderr, want)
+	}
+}
+
+func TestLoopWarnsWithNothingThatATerminalObeys(t *testing.T) {
+	program := build(t)
+	project := filepath.Join(t.TempDir(), "red\x1b[31m")
+	if err := os.Rename(quick(t), project); err != nil {
+		t.Fatal(err)
+	}
+	write(t, project, ".git/spl", "") // so spl cannot make its directory
+	got := starts(t, project, program, "loop", "--agent", player(t, "work"), tips)
+	if got.code != 0 || !strings.HasPrefix(got.stderr, "spl: warning: ") || !strings.Contains(got.stderr, "red?[31m/.git/spl") {
+		t.Errorf("exit code %d, stderr %q, want 0 and a warning with the path", got.code, got.stderr)
+	}
+	expectNothingObeyed(t, got.stderr)
+}
+
+// A program that reads the JSON still gets every text as it is.
+func TestStatusInJSONHasNothingThatATerminalObeys(t *testing.T) {
+	const branch, title = "feature/a\u009bb\u202ec", "bill\x7f \x1b[31m é料😀\u2028<&>"
+	program := build(t)
+	project := testrepo.New(t, "go")
+	gitIn(t, project, "switch", "-q", "-c", branch)
+	write(t, project, ".production-line/PROJECT.md", "# Project — "+title+"\n\n- Status: PROPOSED\n")
+	out := succeeds(t, project, program, "status", "--json")
+	expectNothingObeyed(t, out)
+	var status app.Status
+	if err := json.Unmarshal([]byte(out), &status); err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	expect(t, "branch", status.Branch, branch)
+	expect(t, "project", status.Project, title)
+}
+
+// expectNothingObeyed allows only the line breaks.
+func expectNothingObeyed(t *testing.T, printed string) {
+	t.Helper()
+	for _, char := range printed {
+		if char != '\n' && (unicode.IsControl(char) || unicode.Is(unicode.Bidi_Control, char)) {
+			t.Errorf("it prints %U in %q", char, printed)
+			return
 		}
 	}
 }

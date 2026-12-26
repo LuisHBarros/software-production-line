@@ -60,7 +60,7 @@ func version(stdout, stderr io.Writer) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	fmt.Fprintf(stdout, "framework %s\n", directory)
+	fmt.Fprintf(stdout, "framework %s\n", app.Visible(directory))
 	return 0
 }
 
@@ -76,6 +76,11 @@ func usage(stderr io.Writer) int {
 }
 
 func failed(stderr io.Writer, err error) int {
-	fmt.Fprintf(stderr, "spl: %v\n", err)
+	say(stderr, "%v", err)
 	return 1
+}
+
+// say prints an error or a warning of spl. They quote files and names of Git, so nothing else may print them.
+func say(stderr io.Writer, format string, args ...any) {
+	fmt.Fprintf(stderr, "spl: %s\n", app.VisibleLines(fmt.Sprintf(format, args...)))
 }

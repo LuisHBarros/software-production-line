@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
@@ -19,7 +18,7 @@ func loop(args []string, stdout, stderr *os.File) int {
 		return failed(stderr, err)
 	}
 	if missed != nil {
-		fmt.Fprintf(stderr, "spl: warning: this run is not recorded, or not all of it: %v\n", missed)
+		say(stderr, "warning: this run is not recorded, or not all of it: %v", missed)
 	}
 	return code
 }
