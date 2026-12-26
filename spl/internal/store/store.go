@@ -21,7 +21,13 @@ import (
 
 // Store is the open database of a repository. Several goroutines may use it, and several programs may
 // have the same database open.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	path string
+}
+
+// Path is the file of the database.
+func (s *Store) Path() string { return s.path }
 
 // Directory is where spl keeps its files about a repository, which all its worktrees share. It is in
 // the Git directory, so nothing there can be committed.
@@ -68,7 +74,7 @@ func open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := &Store{db: sql.OpenDB(connector)}
+	store := &Store{db: sql.OpenDB(connector), path: path}
 	if err = useWAL(ctx, store.db); err == nil {
 		err = migrate(ctx, store.db)
 	}
@@ -108,7 +114,11 @@ const (
 		route_rule, started_at, ended_at, outcome, reason, tokens_in, tokens_out, cost_usd, log_path`
 	attemptMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
+	insertAttempt = "INSERT INTO attempts (" + attemptColumns + ") VALUES " + attemptMarks
+
 	eventColumns = "run_id, attempt_id, at, kind, text"
+
+	verdictColumns = "attempt_id, valid, reasons, evidence"
 
 	// selectID comes before the columns of a table to read them.
 	selectID = "SELECT id, "
@@ -160,23 +170,53 @@ func (s *Store) AddAttempt(ctx context.Context, attempt *Attempt) error {
 	if err := attempt.check(); err != nil {
 		return err
 	}
-	return s.add(ctx, &attempt.ID, "INSERT INTO attempts ("+attemptColumns+") VALUES "+attemptMarks, attempt.fields())
+	return s.add(ctx, &attempt.ID, insertAttempt, attempt.fields())
 }
 
 // StartAttempt adds an attempt and sets its ID and its number: one more than the attempts of the same
 // task and stage that the feature has in all its runs.
 func (s *Store) StartAttempt(ctx context.Context, attempt *Attempt) error {
-	return errors.New("not written yet")
+	// One transaction, so that no other program starts one with the same number in between.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // does nothing after the commit
+	started := *attempt
+	row := tx.QueryRowContext(ctx, `SELECT 1 + count(*) FROM attempts JOIN runs ON runs.id = run_id
+		WHERE feature = (SELECT feature FROM runs WHERE id = ?) AND task IS ? AND stage = ?`,
+		started.RunID, started.Task, started.Stage)
+	if err := row.Scan(&started.Number); err != nil {
+		return err
+	}
+	if err := insert(ctx, tx, &started.ID, insertAttempt, started.fields()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	*attempt = started
+	return nil
 }
 
 // SetRedVerdict writes the verdict of an attempt, in place of an earlier one.
 func (s *Store) SetRedVerdict(ctx context.Context, verdict RedVerdict) error {
-	return errors.New("not written yet")
+	// The schema does not refuse it, and no attempt would have the verdict.
+	if verdict.AttemptID < 1 {
+		return fmt.Errorf("a verdict cannot belong to attempt %d", verdict.AttemptID)
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT OR REPLACE INTO red_verdicts ("+verdictColumns+") VALUES (?, ?, ?, ?)",
+		verdict.fields()...)
+	return err
 }
 
 // RedVerdict is the verdict of an attempt, or nil if it has none.
 func (s *Store) RedVerdict(ctx context.Context, attempt int64) (*RedVerdict, error) {
-	return nil, errors.New("not written yet")
+	found, err := list(ctx, s.db, (*RedVerdict).fields, "SELECT "+verdictColumns+" FROM red_verdicts WHERE attempt_id = ?", attempt)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
 }
 
 // UpdateAttempt writes every field of an attempt that was added before.
@@ -209,8 +249,17 @@ func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) {
 		selectID+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
 }
 
-func (s *Store) add(ctx context.Context, id *int64, insert string, fields []any) error {
-	result, err := s.db.ExecContext(ctx, insert, fields...)
+func (v *RedVerdict) fields() []any { return []any{&v.AttemptID, &v.Valid, &v.Reasons, &v.Evidence} }
+
+func (s *Store) add(ctx context.Context, id *int64, statement string, fields []any) error {
+	return insert(ctx, s.db, id, statement, fields)
+}
+
+// insert adds a row, in a transaction or without one, and sets its ID.
+func insert(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, id *int64, statement string, fields []any) error {
+	result, err := db.ExecContext(ctx, statement, fields...)
 	if err != nil {
 		return err
 	}

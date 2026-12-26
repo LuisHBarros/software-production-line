@@ -47,9 +47,9 @@ func Read(root, base, feature string) (*State, error) {
 		return nil, err
 	}
 	r := reader{root: root}
-	state := &State{Branch: strings.TrimPrefix(r.answer("symbolic-ref", "-q", "HEAD"), "refs/heads/")}
+	state := &State{Branch: r.branch()}
 	bases := r.bases(base)
-	state.Head = r.line(revParse, "--verify", "HEAD")
+	state.Head = r.head()
 	state.Changed = r.changed()
 	state.Untracked = r.paths("ls-files", "-z", "--others", "--exclude-standard")
 	state.MergeBase = r.answer(append([]string{"merge-base", state.Head}, bases...)...)
@@ -138,6 +138,13 @@ func (r *reader) paths(args ...string) []string {
 	return found
 }
 
+// branch is the one of HEAD, without refs/heads/, and empty if HEAD is on none.
+func (r *reader) branch() string {
+	return strings.TrimPrefix(r.answer("symbolic-ref", "-q", "HEAD"), "refs/heads/")
+}
+
+func (r *reader) head() string { return r.line(revParse, "--verify", "HEAD") }
+
 // changed has the files that stop the loop: list_changes in scripts/loop/git.sh.
 func (r *reader) changed() []string {
 	files := r.paths("status", "--porcelain", "-z", "--no-renames", "--untracked-files=no")
@@ -216,11 +223,10 @@ func (r *reader) locked(path string) bool {
 // scripts/loop/recovery.sh. It is the one of this branch and feature, or else one of the feature
 // whose session left its branch for this one.
 func (r *reader) session(directory, branch, feature string) string {
-	id := r.run(branch+" "+feature+"\n", false, "hash-object", "--stdin")
+	own := r.sessionFile(directory, branch, feature)
 	if r.err != nil {
 		return ""
 	}
-	own := filepath.Join(directory, "production-line."+strings.TrimSpace(id))
 	if len(r.recorded(own)) > 0 {
 		return own
 	}
@@ -240,6 +246,12 @@ func (r *reader) session(directory, branch, feature string) string {
 		}
 	}
 	return ""
+}
+
+// sessionFile is state_file in scripts/loop/session.sh.
+func (r *reader) sessionFile(directory, branch, feature string) string {
+	id := r.run(branch+" "+feature+"\n", false, "hash-object", "--stdin")
+	return filepath.Join(directory, "production-line."+strings.TrimSpace(id))
 }
 
 // recorded has the last value of each key in a state file.
