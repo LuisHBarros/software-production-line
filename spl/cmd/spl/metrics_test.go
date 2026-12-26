@@ -8,8 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"charm.land/lipgloss/v2"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
 // The session ticks its box, but the check fails. A person corrects the code, and the next loop accepts the task
@@ -116,14 +120,146 @@ func TestMetricsExportsAProjectWithoutARun(t *testing.T) {
 	}
 }
 
+// counted adds attempts to the database of a project: some of which nobody knows the cost, some whose cost is
+// estimated, and some of an import. The task T02 has only imported sessions, and T03 has one of them.
+func counted(t *testing.T, project string) {
+	t.Helper()
+	db, err := store.Open(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	runOf := func(kind store.RunKind, feature string) store.Run {
+		return store.Run{Kind: kind, Feature: feature, Worktree: project, StartSHA: "a1", StartedAt: at, EndedAt: &at}
+	}
+	attemptAt := func(task, stage string, outcome store.AttemptOutcome) store.Attempt {
+		return store.Attempt{Task: &task, Stage: stage, BeforeSHA: "a1", StartedAt: at, Outcome: &outcome}
+	}
+	add := func(feature string, one store.Attempt, risk, model string, took time.Duration, nano int64, source store.CostSource) {
+		t.Helper()
+		run := runOf(store.Loop, feature)
+		run.Adapter = new("stub")
+		check(db.AddRun(t.Context(), &run))
+		one.RunID, one.Risk, one.Model, one.EndedAt = run.ID, &risk, &model, new(at.Add(took))
+		if source != "" {
+			one.CostNanoUSD, one.CostSource = &nano, &source
+		}
+		check(db.StartAttempt(t.Context(), &one))
+	}
+	const other = "docs/archive"
+	add(other, attemptAt("T01", "3-build", store.TimedOut), "High", "sonnet", time.Hour, 2_000_000_000, store.Reported)
+	add(tips, attemptAt("T01", "2-test", store.RedValid), "Low", "opus", 42*time.Second, 12_345_678, store.Estimated)
+	add(tips, attemptAt("T01", "3-build", store.Failed), "Low", "opus", 250*time.Second, 1_000_000_000, store.Reported)
+	add(tips, attemptAt("T01", "3-build", store.Accepted), "Low", "opus", 750*time.Second, 0, "")
+	imported := runOf(store.Import, tips)
+	check(db.AddImport(t.Context(), &imported,
+		[]store.Attempt{attemptAt("T02", "3-build", store.Accepted), attemptAt("T03", "2-test", store.RedValid)}, 4))
+	add(tips, attemptAt("T03", "3-build", store.Accepted), "High", "sonnet", time.Minute, 1_000_000_000, store.Reported)
+	add(tips, attemptAt("T04", "3-build", store.Accepted), "Low", "opus", 30*time.Second, 500_000_000, store.Estimated)
+
+	for i, one := range []store.Intervention{
+		{Feature: other, Kind: store.Decision, Source: store.Explicit}, {Feature: tips, Kind: store.Decision, Source: store.Explicit},
+		{Feature: tips, Kind: store.Restart, Source: store.Inferred},
+	} {
+		one.At, one.Evidence, one.Ref = at, "seen", fmt.Sprint(i)
+		check(db.AddIntervention(t.Context(), &one))
+	}
+}
+
+// expectFigures compares the text with the figures that the screen reads.
+func expectFigures(t *testing.T, text string, found *app.Metrics) {
+	t.Helper()
+	first, durations, cost := found.FirstPass, found.Durations, found.Cost
+	oneLine := strings.Join(strings.Fields(text), " ") + " "
+	for _, want := range []string{
+		fmt.Sprintf("Attempts %d · %d retry ", len(found.Attempts), found.Retries),
+		fmt.Sprintf(" %d accepted · ", found.Outcomes.Accepted),
+		fmt.Sprintf(" %d failed ", found.Outcomes.Failed),
+		fmt.Sprintf("First pass %s · %d of %d finished tasks ", app.Percent(*first.Rate), first.Passed, first.Finished),
+		fmt.Sprintf("Duration median %s · p95 %s · %d of %d attempts ", app.Took(*durations.Median), app.Took(*durations.P95),
+			durations.Attempts, durations.Attempts+durations.Unknown),
+		fmt.Sprintf("Per task %s · partial · partly estimated · %d tasks ", app.Dollars(*cost.PerTask), cost.Tasks),
+		fmt.Sprintf("Cost %s · partial · %d of %d attempts ", app.Dollars(*cost.Total), cost.Attempts, cost.Attempts+cost.Unknown),
+		fmt.Sprintf(" %d reported %s · %d estimated %s ", cost.Reported.Attempts, app.Dollars(*cost.Reported.NanoUSD),
+			cost.Estimated.Attempts, app.Dollars(*cost.Estimated.NanoUSD)),
+		fmt.Sprintf("Decisions %d explicit ", len(found.Decisions)),
+		fmt.Sprintf("Inferred %d intervention ", len(found.Inferred)),
+	} {
+		if !strings.Contains(oneLine, want) {
+			t.Errorf("the text does not have %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestMetricsPrintsTheFigures(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	counted(t, project)
+	for name, test := range map[string]struct {
+		options []string
+		filter  app.MetricsFilter
+	}{
+		"metrics": {},
+		"metrics-filter": {[]string{"--feature", tips, "--risk=Low", "--stage", "3-build", "--model", "opus"},
+			app.MetricsFilter{Feature: new(tips), Risk: new("Low"), Stage: new("3-build"), Model: new("opus")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := succeeds(t, project, program, append([]string{"metrics"}, test.options...)...)
+			if want := read(t, filepath.Join("testdata", name+".txt")); got != want {
+				t.Errorf("it prints\n%s\nwant\n%s", got, want)
+			}
+			found, err := app.ReadMetrics(t.Context(), project, test.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			expectFigures(t, got, found)
+		})
+	}
+}
+
+// The value of a filter can be anything, and a name can be longer than a line.
+func TestMetricsPrintsAnyFilterIn80Columns(t *testing.T) {
+	feature := strings.Repeat("long-name/", 12) + "tips"
+	got := succeeds(t, quick(t), build(t), "metrics", "--feature", feature, "--risk", "", "--model", "red\x1b[31m")
+	for line := range strings.Lines(got) {
+		if width := lipgloss.Width(strings.TrimSuffix(line, "\n")); width > 80 {
+			t.Errorf("%d columns: %s", width, line)
+		}
+	}
+	joined := strings.Join(strings.Fields(got), "")
+	if want := "Filterfeature" + feature + "·unknownrisk·modelred?[31mAttempts0·0retries"; !strings.HasPrefix(joined, want) {
+		t.Errorf("without the spaces it does not start with %q:\n%s", want, got)
+	}
+}
+
+func TestMetricsPrintsAProjectWithoutARun(t *testing.T) {
+	want := "Filter     every feature\n" +
+		"Attempts   0 · 0 retries\n" +
+		"First pass unknown · no finished task\n" +
+		"Duration   unknown · 0 of 0 attempts\n" +
+		"Per task   unknown cost · 0 tasks\n" +
+		"Cost       unknown · 0 of 0 attempts\n" +
+		"Decisions  0 explicit\n" +
+		"Inferred   0 interventions\n"
+	expect(t, "the text", succeeds(t, quick(t), build(t), "metrics"), want)
+}
+
 func TestMetricsReadsItsArguments(t *testing.T) {
 	program := build(t)
 	project := quick(t)
-	for _, args := range [][]string{nil, {"--export"}, {"--export", "xml"}, {"--export", ""}, {"--export", "json", "more"},
-		{"--export", "json", "--stage"}, {"--export", "json", "--stage", "a", "--stage", "b"}, {"--export", "json", "--stages", "a"},
-		{"-h"}, {"--feature", tips}} {
+	for _, args := range [][]string{{"more"}, {"--feature"}, {"--stage", "a", "--stage", "b"}, {"--stages", "a"},
+		{"--export"}, {"--export", "xml"}, {"--export", ""},
+		{"--export", "json", "--export", "csv"}, {"--export", "json", "more"}, {"--export", "json", "--stage"},
+		{"--export", "json", "--stage", "a", "--stage", "b"}, {"--export", "json", "--stages", "a"}, {"-h"}} {
 		stdout, stderr, code := runIn(t, project, program, "", append([]string{"metrics"}, args...)...)
-		if code != 2 || stdout != "" || !strings.Contains(stderr, "spl metrics --export json|csv") ||
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "spl metrics [--export json|csv] [--feature <dir>]") ||
 			!strings.Contains(stderr, "only --feature") {
 			t.Errorf("spl metrics %q: exit code %d, stdout %q, stderr %q, want 2 and the usage on stderr", args, code, stdout, stderr)
 		}
@@ -134,9 +270,11 @@ func TestMetricsSaysWhyItCannot(t *testing.T) {
 	program := build(t)
 	project := quick(t)
 	write(t, project, ".git/spl", "") // a file where the directory should be
-	stdout, stderr, code := runIn(t, project, program, "", "metrics", "--export", "csv")
-	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "spl: ") || !strings.Contains(stderr, filepath.Join(project, ".git", "spl")) {
-		t.Errorf("exit code %d, stdout %q, stderr %q, want 1 and the path on stderr", code, stdout, stderr)
+	for _, args := range [][]string{{"metrics"}, {"metrics", "--export", "csv"}} {
+		stdout, stderr, code := runIn(t, project, program, "", args...)
+		if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "spl: ") || !strings.Contains(stderr, filepath.Join(project, ".git", "spl")) {
+			t.Errorf("spl %q: exit code %d, stdout %q, stderr %q, want 1 and the path on stderr", args, code, stdout, stderr)
+		}
 	}
 }
 

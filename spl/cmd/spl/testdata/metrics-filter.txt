@@ -1,0 +1,11 @@
+Filter     feature .production-line/features/tips · risk Low · stage 3-build ·
+           model opus
+Attempts   3 · 1 retry
+           2 accepted · 1 failed
+First pass 50% · 1 of 2 finished tasks
+Duration   median 4m 10s · p95 12m 30s · 3 of 3 attempts
+Per task   $0.7500 · partial · partly estimated · 2 tasks
+Cost       $1.50 · partial · 2 of 3 attempts
+           1 reported $1.00 · 1 estimated $0.5000
+Decisions  1 explicit
+Inferred   1 intervention

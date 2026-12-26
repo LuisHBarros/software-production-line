@@ -1,0 +1,12 @@
+Filter     every feature
+Attempts   8 · 1 retry
+           4 accepted · 2 expected Red · 1 failed · 1 timed out
+First pass 33.3% · 1 of 3 finished tasks · 1 partly imported, so not passed · 1
+           imported task, left out
+Duration   median 2m 35s · p95 1h 00m · 6 of 8 attempts
+Per task   $2.26 · partial · partly estimated · 2 tasks · 2 tasks with an
+           imported session, left out
+Cost       $4.51 · partial · 5 of 8 attempts
+           3 reported $4.00 · 2 estimated $0.5123
+Decisions  2 explicit
+Inferred   1 intervention
