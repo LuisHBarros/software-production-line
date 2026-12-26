@@ -207,7 +207,7 @@ func (h *history) walk(without, from string, do func(*commit)) {
 			}
 			one.seen = h.walks
 			waiting = append(waiting, one.parents...)
-			if tip == from {
+			if tip == from && do != nil {
 				do(one)
 			}
 		}

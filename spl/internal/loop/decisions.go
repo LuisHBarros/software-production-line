@@ -50,18 +50,7 @@ type event struct {
 
 // decided has the decisions before the run that the database does not have, by their commits.
 func (h *history) decided(old old) map[*commit][]artifacts.Decision {
-	stored, doubted := map[string]map[value]bool{}, map[string]bool{}
-	for _, known := range h.known {
-		switch {
-		case known.SHA == nil:
-		case known.Kind == store.Decision:
-			values := valuesIn(known.Evidence)
-			maps.Copy(values, stored[*known.SHA])
-			stored[*known.SHA] = values
-		case strings.Contains(known.Evidence, doubt):
-			doubted[*known.SHA] = true
-		}
-	}
+	stored, doubted := h.stored()
 	// Those that a person can have made, the oldest first, and that are not in the database.
 	var events []event
 	sets := map[event]artifacts.Decision{}
@@ -85,6 +74,24 @@ func (h *history) decided(old old) map[*commit][]artifacts.Decision {
 	return found
 }
 
+// stored has what the database says about the commits: the decisions in them, and those that nobody can tell from
+// one of a session.
+func (h *history) stored() (decisions map[string]map[value]bool, doubted map[string]bool) {
+	decisions, doubted = map[string]map[value]bool{}, map[string]bool{}
+	for _, known := range h.known {
+		switch {
+		case known.SHA == nil:
+		case known.Kind == store.Decision:
+			values := valuesIn(known.Evidence)
+			maps.Copy(values, decisions[*known.SHA])
+			decisions[*known.SHA] = values
+		case strings.Contains(known.Evidence, doubt):
+			doubted[*known.SHA] = true
+		}
+	}
+	return decisions, doubted
+}
+
 // followed is a decision in the database. If its commit leaves the history, for example with a rebase or a
 // squash, another commit that comes in its place can set the same value, and that is the same decision.
 type followed struct {
@@ -92,7 +99,7 @@ type followed struct {
 	at       time.Time
 	original *commit // nil if Git has removed it
 	now      event   // the commit that has it now
-	seen     bool    // a run on this branch had it
+	seen     bool    // a run had it
 	gone     bool    // a later one had it no more, so the same value after that is another decision
 }
 
@@ -108,33 +115,33 @@ func (h *history) follow(events []event) map[event]bool {
 	for _, one := range events {
 		byValue[one.value] = append(byValue[one.value], one)
 	}
-	onBranch := func(run store.Run) bool {
-		return run.ID < h.run.ID && run.Branch == h.run.Branch && startsSessions(run)
-	}
 	for _, run := range h.runs {
-		switch {
-		case !onBranch(run):
-		case h.missing[run.StartSHA]:
-			// Nobody can see what it had. What was made before it, and is gone too, was most likely in it.
-			for _, one := range all {
-				one.seen = one.seen || one.original == nil && !one.at.After(run.StartedAt)
-			}
-		default:
-			h.walk("", run.StartSHA, func(*commit) {})
-			for _, one := range all {
-				if !one.isThere(h.walks) && one.seen {
-					h.find(one, byValue, taken)
-				}
-			}
+		if run.ID < h.run.ID && run.Branch == h.run.Branch && startsSessions(run) {
+			h.followTo(run, all, byValue, taken)
 		}
 	}
-	h.walk("", h.run.StartSHA, func(*commit) {})
 	for _, one := range all {
-		if !one.isThere(h.walks) {
+		one.seen = true // on another branch, if not on this one
+	}
+	h.followTo(h.run, all, byValue, taken)
+	return taken
+}
+
+// followTo finds the decisions that were seen before in what a run started with.
+func (h *history) followTo(run store.Run, all []*followed, byValue map[value][]event, taken map[event]bool) {
+	if h.missing[run.StartSHA] {
+		// Nobody can see what it had. What was made before it, and is gone too, was most likely in it.
+		for _, one := range all {
+			one.seen = one.seen || one.original == nil && !one.at.After(run.StartedAt)
+		}
+		return
+	}
+	h.walk("", run.StartSHA, nil)
+	for _, one := range all {
+		if !one.isThere(h.walks) && one.seen {
 			h.find(one, byValue, taken)
 		}
 	}
-	return taken
 }
 
 // find looks in the commits of the last walk for the one that has the decision now.
