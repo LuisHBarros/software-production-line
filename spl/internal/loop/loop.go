@@ -17,6 +17,7 @@ type Loop struct {
 	Script    string // the path of ralph.sh
 	Directory string // where it starts
 	Args      []string
+	Spl       string // the path of spl, which an adapter starts to read what its agent prints
 
 	Stdin, Stdout, Stderr *os.File
 }
@@ -39,6 +40,9 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	}
 	cmd := exec.Command(l.Script, l.Args...)
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = l.Directory, l.Stdin, outputs[0].loops, outputs[1].loops
+	usage := recorder.usageFile()
+	defer usage.remove()
+	cmd.Env = usage.environment(l.Spl)
 
 	signals := catch()
 	defer func() {

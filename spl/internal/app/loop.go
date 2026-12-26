@@ -2,8 +2,11 @@ package app
 
 import (
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/loop"
@@ -11,14 +14,15 @@ import (
 
 // RunLoop runs scripts/ralph.sh of the framework in a directory with these arguments, and records the
 // run. It returns the exit code of the loop. The loop runs also if the run cannot be recorded, and missed
-// then says why. An error means that the loop could not start.
-func RunLoop(directory string, args []string, stdin, stdout, stderr *os.File) (code int, missed, err error) {
+// then says why. An error means that the loop could not start. spl is the path of a program that does RunSession for
+// the command usage: an adapter starts it.
+func RunLoop(directory string, args []string, spl string, stdin, stdout, stderr *os.File) (code int, missed, err error) {
 	framework, err := FrameworkDir()
 	if err != nil {
 		return 0, nil, err
 	}
 	recorder, unknown := newRecorder(directory, framework, args)
-	started := loop.Loop{Script: filepath.Join(framework, "scripts", "ralph.sh"), Directory: directory, Args: args,
+	started := loop.Loop{Script: filepath.Join(framework, "scripts", "ralph.sh"), Directory: directory, Args: args, Spl: spl,
 		Stdin: stdin, Stdout: stdout, Stderr: stderr}
 	code, missed, err = started.Run(recorder)
 	if unknown != nil {
@@ -61,4 +65,20 @@ func loopArguments(args []string) (feature, adapter string, forAgent []string) {
 		}
 	}
 	return feature, adapter, nil
+}
+
+// RunSession runs an agent for its adapter, which has this name, and appends the tokens and the cost to the file
+// that the environment names. It returns the exit code of the agent, and does not return if a signal ended the
+// agent: Bash tells a person about that.
+func RunSession(tool string, command []string, stdin, stdout, stderr *os.File) (code int, err error) {
+	end, err := agents.Session{Tool: tool, Command: command, Task: os.Getenv("PL_TASK"), Stage: os.Getenv("PL_STAGE"),
+		File: os.Getenv(agents.FileVariable), Stdin: stdin, Stdout: stdout, Stderr: stderr}.Run()
+	switch end.Signal {
+	case syscall.SIGKILL, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP: // Go would explain itself after others
+		signal.Reset(end.Signal)
+		if syscall.Kill(os.Getpid(), end.Signal) == nil {
+			time.Sleep(time.Second) // until it comes
+		}
+	}
+	return end.Code, err
 }

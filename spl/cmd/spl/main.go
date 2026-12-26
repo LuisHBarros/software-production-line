@@ -31,6 +31,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return diff(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "loop":
 		return loop(args[1:], stdout, stderr)
+	case len(args) > 2 && args[0] == "usage":
+		return session(args[1:], stdout, stderr)
 	}
 	return usage(stderr)
 }
