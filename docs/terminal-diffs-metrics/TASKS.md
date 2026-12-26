@@ -323,8 +323,9 @@ and the quality gates pass.
     attempts. Cost per accepted task: all attempt costs over accepted tasks, and how many
     attempts had no cost. With one or more of those, the figure is marked as partial.
   - A task that only an import shows is left out of the first-pass rate, and one that an import shows
-    in part counts there as not passed. The cost per task leaves both out. Each figure has its own
-    sample size and says how many tasks are left out.
+    in part counts there as not passed. The cost per task leaves both out, and is partial if an import
+    shows a task that is not finished. Each figure has its own sample size and says how many tasks are
+    left out.
   - Costs are added in billionths of a dollar. The figures say how much was reported and how much
     estimated. If no attempt has a cost, the figure is unknown and not 0.
   - Explicit decisions and inferred interventions are two figures, never one sum.

@@ -70,9 +70,10 @@ type Outcomes struct {
 // attempts that the filter lets through count.
 //
 // The rate is about the tasks of which spl recorded a session. One that only an import shows is left out, because
-// Git hides the sessions that failed. One that an import shows in part counts, but never as passed at first, so a
-// session that nobody saw cannot make the rate look better than it was. This is so for every filter, also for one that
-// leaves out the imported sessions of the task.
+// Git hides the sessions that failed. One that an import shows in part counts, but never as passed at first, because
+// one of those can be missing. This is so for every filter, also for one that leaves out the imported sessions of the
+// task. A session without spl that committed nothing leaves no trace at all: if no import shows another one of the
+// task, it can count as passed although that session failed.
 type FirstPass struct {
 	Passed         int
 	Finished       int
@@ -98,14 +99,13 @@ type Cost struct {
 	Unknown   int  // those without one
 	Partial   bool // there is a total, and at least one attempt without a cost, so it was more than this
 
-	// PerTask is the total for each finished task that spl recorded from start to end, rounded half up, and nil without
-	// a total or such a task. Nobody knows all costs of a task with an imported session, so it is not one of them. What
-	// spl recorded of its costs is still in the total, as for a task that is not finished, so the figure is never too low
-	// because of an import.
+	// PerTask is the total for each finished task without an imported session, rounded half up, and nil without a total
+	// or such a task. Nobody knows all costs of a task with one, so it is left out. What spl recorded of its costs is
+	// still in the total, as for a task that is not finished.
 	PerTask        *int64
 	Tasks          int  // those that it is for
 	Imported       int  // finished tasks that are left out, because an import has at least one of their sessions
-	PerTaskUnknown int  // attempts that spl recorded without a cost
+	PerTaskUnknown int  // attempts without a cost, but not the imported ones of the tasks that are left out
 	PerTaskPartial bool // there is a total, and at least one such attempt, so it was more than this
 }
 
@@ -131,9 +131,10 @@ func Read(ctx context.Context, db *store.Store, filter Filter) (*Metrics, error)
 			}
 		}
 	}
-	m.FirstPass = firstPassOf(tasksOf(m.Attempts, found.finishers(), filter.Stage != nil), found.imported())
+	tasks := tasksOf(m.Attempts, found.finishers(), filter.Stage != nil)
+	m.FirstPass = firstPassOf(tasks, found.imported())
 	m.Durations = durationsOf(m.Attempts)
-	m.Cost = costOf(m.Attempts, m.FirstPass)
+	m.Cost = costOf(m.Attempts, tasks, m.FirstPass)
 	for _, one := range found.interventions {
 		switch {
 		case !allows(filter.Feature, &one.Feature):

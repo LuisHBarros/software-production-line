@@ -152,8 +152,10 @@ a manual commit to the next run.
 
 A task counts in the first-pass rate only if spl recorded one of its sessions, and in the cost per task
 only if an import has none of them. A task that is partly imported counts in the rate, but never as
-passed, and what spl recorded of its costs stays in the total. So a session that Git does not show never
-makes either figure look better than it was. The screen and the exports say how many tasks are left out.
+passed, because a session that failed can be missing. What spl recorded of its costs stays in the total.
+An imported session of a task that is not finished makes the cost per task partial. The screen and the
+exports say how many tasks are left out. One limit stays: a session without spl that committed nothing
+leaves no trace in Git, so a task that spl then does can count as passed although it failed before.
 
 ## Alternatives Considered
 

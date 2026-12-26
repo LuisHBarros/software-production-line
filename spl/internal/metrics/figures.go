@@ -110,13 +110,14 @@ func durationsOf(attempts []Attempt) Durations {
 	return found
 }
 
-func costOf(attempts []Attempt, tasks FirstPass) Cost {
-	found := Cost{Tasks: tasks.Finished - tasks.PartlyImported, Imported: tasks.Imported + tasks.PartlyImported}
+func costOf(attempts []Attempt, tasks map[step]*task, first FirstPass) Cost {
+	found := Cost{Tasks: first.Finished - first.PartlyImported, Imported: first.Imported + first.PartlyImported}
 	var total, reported, estimated sum
 	for _, one := range attempts {
 		if one.CostNanoUSD == nil || one.CostSource == nil {
 			found.Unknown++
-			if !one.Imported {
+			// A finished task with an imported attempt is left out, so what that cost is not missing.
+			if !one.Imported || one.Task == nil || !tasks[taskOf(one)].finished {
 				found.PerTaskUnknown++
 			}
 			continue
