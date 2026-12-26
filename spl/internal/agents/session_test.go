@@ -44,7 +44,11 @@ func agent(t *testing.T, script string) (program, directory string) {
 	directory = t.TempDir()
 	program = filepath.Join(directory, "agent")
 	text := "#!/usr/bin/env bash\nT='" + directory + "'\nprintf '%s\\n' \"$@\" >\"$T/arguments\"\n" + script + "\n"
-	if err := os.WriteFile(program, []byte(text), 0o755); err != nil {
+	// Linux starts no file that is open for writing, also not in a child of another test that is just starting.
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(program, []byte(text), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		t.Fatal(err)
 	}
 	return program, directory
@@ -96,6 +100,18 @@ func play(t *testing.T, tool, script string, args ...string) played {
 		t.Errorf("the line is %q", line)
 	}
 	return played{text(t, out), text(t, problems), end.Code, line, text(t, filepath.Join(directory, "arguments"))}
+}
+
+// playCase is play for the cases of a table, which name only what is not usual.
+func playCase(t *testing.T, tool, script string, args []string) played {
+	t.Helper()
+	if tool == "" {
+		tool = "claude"
+	}
+	if args == nil {
+		args = map[string][]string{"claude": {"-p"}, "codex": {"exec", "-"}}[tool]
+	}
+	return play(t, tool, script, args...)
 }
 
 func same(t *testing.T, name, got, want string) {
@@ -199,15 +215,18 @@ func TestWhatIsNotSureIsUnknown(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if test.tool == "" {
-				test.tool = "claude"
-			}
-			if test.args == nil {
-				test.args = map[string][]string{"claude": {"-p"}, "codex": {"exec", "-"}}[test.tool]
-			}
-			got := play(t, test.tool, prints(t, test.prints)+test.then, test.args...)
+			got := playCase(t, test.tool, prints(t, test.prints)+test.then, test.args)
 			same(t, "the line", got.line, test.want)
 		})
+	}
+}
+
+func hasAll(t *testing.T, text string, parts []string) {
+	t.Helper()
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			t.Errorf("%q is not in\n%s", part, text)
+		}
 	}
 }
 
@@ -234,19 +253,9 @@ func TestTheOutputStaysReadable(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if test.tool == "" {
-				test.tool = "claude"
-			}
-			if test.args == nil {
-				test.args = map[string][]string{"claude": {"-p"}, "codex": {"exec", "-"}}[test.tool]
-			}
-			got := play(t, test.tool, prints(t, test.prints), test.args...)
+			got := playCase(t, test.tool, prints(t, test.prints), test.args)
 			same(t, "stdout", got.stdout, test.stdout)
-			for _, part := range test.stderr {
-				if !strings.Contains(got.stderr, part) {
-					t.Errorf("%q is not in\n%s", part, got.stderr)
-				}
-			}
+			hasAll(t, got.stderr, test.stderr)
 			if strings.Contains(got.stdout+got.stderr, "hunter2") || len(test.stderr) == 0 && got.stderr != "" {
 				t.Errorf("stderr is\n%s", got.stderr)
 			}

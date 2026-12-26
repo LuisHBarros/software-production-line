@@ -110,14 +110,17 @@ fi`)
 			got.stdout = process.ReplaceAllString(got.stdout, "")
 			expect(t, "what it does", got, want)
 			run := onlyRecord(t, directories[1])
-			knowsCost := name == "DONE" || name == "a session that did nothing"
-			for _, attempt := range run.attempts {
-				if attempt.TokensIn != nil || attempt.TokensOut != nil || knowsCost != (attempt.CostNanoUSD != nil) {
-					t.Errorf("something is known that nobody said: %s", run.figures())
-				}
+			cost := "0 estimated"
+			if name != "DONE" && name != "a session that did nothing" {
+				cost = "unknown unknown"
 			}
-			if len(run.attempts) == 0 || knowsCost && known(run.attempts[0].CostNanoUSD) != "0" {
-				t.Errorf("a known zero is not 0: %s", run.figures())
+			if len(run.attempts) == 0 {
+				t.Error("there is no attempt")
+			}
+			for _, line := range strings.Split(run.figures(), "\n") {
+				if !strings.HasSuffix(line, ", unknown in, unknown out, "+cost) {
+					t.Errorf("the figures are %s, want the cost %s", line, cost)
+				}
 			}
 		})
 	}

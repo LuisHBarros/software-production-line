@@ -58,7 +58,7 @@ func TestOnlyASureLineCounts(t *testing.T) {
 		nothing = "? ? ? ? ?"
 		noCost  = "m 10 2 ? ?"
 	)
-	change := func(old, new string) string { return strings.Replace(line, old, new, 1) + "\n" }
+	change := func(from, to string) string { return strings.Replace(line, from, to, 1) + "\n" }
 	other := change("T01", "T02") + change("2-test", "3-build")
 	for name, test := range map[string]struct{ text, want string }{
 		"the line":                 {line + "\n", all},

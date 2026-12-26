@@ -77,12 +77,14 @@ func (c *codex) show(line []byte) (_, progress string, ok bool) {
 		c.turns++
 		c.tokens = event.Usage
 	case "turn.failed":
-		progress = "ERROR: " + lineOf(event.Error.Message)
+		progress = problem(event.Error.Message)
 	case "error":
-		progress = "ERROR: " + lineOf(event.Message)
+		progress = problem(event.Message)
 	}
 	return "", progress, true
 }
+
+func problem(text string) string { return "ERROR: " + lineOf(text) }
 
 // starts shows a command before its output is there, because it can take long.
 func (c *codex) starts(item codexItem) string {
@@ -113,7 +115,7 @@ func (c *codex) completes(item codexItem) string {
 	case "web_search":
 		return "web search " + lineOf(item.Query)
 	case "error":
-		return "ERROR: " + lineOf(item.Message)
+		return problem(item.Message)
 	}
 	// Only the name, because nobody knows what else is in it.
 	return item.Type + "\n"

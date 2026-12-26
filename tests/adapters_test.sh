@@ -137,9 +137,10 @@ unknown='"model":null,"tokens_in":null,"tokens_out":null,"cost_usd":null,"cost_s
 
 # Like agent, but it also prints what the real one does, in the format that it is asked for.
 speaker() { # <command>
-  agent "$1"
-  export RECORDED=$root/spl/internal/agents/testdata/$1.jsonl
-  cat >"$T/bin/$1" <<'SH'
+  local tool=$1
+  agent "$tool"
+  export RECORDED=$root/spl/internal/agents/testdata/$tool.jsonl
+  cat >"$T/bin/$tool" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$T/arguments"
 cat >"$T/stdin"
@@ -166,21 +167,24 @@ starts() { start "$@" >"$T/out" 2>"$T/problems"; }
 
 # <stdout>: and the agent did not learn of the file.
 expect_seen() {
-  [[ $(<"$T/out") == "$1" ]] || fail "$1 on stdout, not $(<"$T/out")"
+  local words=$1
+  [[ $(<"$T/out") == "$words" ]] || fail "$words on stdout, not $(<"$T/out")"
   grep -qx "a problem" "$T/problems" || fail "stderr of the agent, not $(<"$T/problems")"
   ! grep PL_USAGE "$T/variables" || fail "no variable for the usage"
 }
 
 # <tool> <the fields after it>: the only line in the file.
 expect_usage() {
-  local want="{\"task\":\"T01\",\"stage\":\"2-test\",\"tool\":\"$1\",$2}"
+  local tool=$1 fields=$2 want
+  want="{\"task\":\"T01\",\"stage\":\"2-test\",\"tool\":\"$tool\",$fields}"
   [[ $(<"$PL_USAGE_FILE") == "$want" ]] || fail "$want in the usage file, not $(<"$PL_USAGE_FILE")"
 }
 
 same_without_a_usage_file() { # <tool>
-  speaker "$1"
+  local tool=$1
+  speaker "$tool"
   unset PL_USAGE_FILE
-  EXIT=7 starts "$1" --model big
+  EXIT=7 starts "$tool" --model big
   expect_code 7
   expect_prompt
   expect_seen "two  words"
@@ -220,12 +224,13 @@ test_codex_reports_its_usage() {
 
 # Unknown is null and not 0.
 no_usage() { # <tool>
-  speaker "$1"
+  local tool=$1
+  speaker "$tool"
   reader
-  EXIT=7 starts "$1" silent
+  EXIT=7 starts "$tool" silent
   expect_code 7
   expect_seen ""
-  expect_usage "$1" "$unknown"
+  expect_usage "$tool" "$unknown"
 }
 test_claude_without_usage_is_unknown() { no_usage claude; }
 test_codex_without_usage_is_unknown() { no_usage codex; }
@@ -241,13 +246,14 @@ test_each_session_adds_a_line() {
 
 # A person can also set only PL_USAGE_FILE. Then nothing can read what the agent prints.
 without_a_reader() { # <tool> <path of the reader>
-  speaker "$1"
-  export PL_USAGE_READER=$2
-  EXIT=7 starts "$1" --model big
+  local tool=$1 reader=$2
+  speaker "$tool"
+  export PL_USAGE_READER=$reader
+  EXIT=7 starts "$tool" --model big
   expect_code 7
   expect_seen "two  words"
   expect_no_argument json
-  expect_usage "$1" "$unknown"
+  expect_usage "$tool" "$unknown"
 }
 test_claude_without_a_reader_is_unknown() { without_a_reader claude ""; }
 test_codex_without_a_reader_is_unknown() { without_a_reader codex ""; }
@@ -255,9 +261,10 @@ test_claude_with_a_reader_that_is_gone() { without_a_reader claude "$T/none"; }
 test_codex_with_a_reader_that_is_gone() { without_a_reader codex "$T/none"; }
 
 no_place_for_the_usage() { # <tool>
-  speaker "$1"
+  local tool=$1
+  speaker "$tool"
   export PL_USAGE_FILE=$T/none/usage
-  starts "$1"
+  starts "$tool"
   expect_code 0
   expect_seen "two  words"
   [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
