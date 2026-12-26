@@ -69,7 +69,7 @@ func usage(stderr io.Writer) int {
 		"       spl diff <from> <to>\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
 		"       spl import <feature-dir> (adds the sessions that only the commits of the branch show)\n"+
-		"       spl metrics --export json|csv [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]\n"+
+		"       spl metrics [--export json|csv] [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]\n"+
 		"           (decisions and interventions follow only --feature)\n"+
 		"       spl (in a terminal, to open the app)")
 	return 2
