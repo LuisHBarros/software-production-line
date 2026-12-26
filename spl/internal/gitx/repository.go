@@ -123,7 +123,19 @@ func (r Repository) Directory() (string, error) {
 }
 
 // CommonDirectory is the Git directory that all worktrees of the repository share.
-func (r Repository) CommonDirectory() (string, error) { return "", nil }
+func (r Repository) CommonDirectory() (string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return "", err
+	}
+	directory := git.line(revParse, "--git-common-dir")
+	if git.err != nil || filepath.IsAbs(directory) {
+		return directory, git.err
+	}
+	// It is relative to the real place of the worktree, also if the root is a link to it.
+	root, err := filepath.EvalSymlinks(git.root)
+	return filepath.Join(root, directory), err
+}
 
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there
 // is no such file. Of a key that is there more than once it has the last value.

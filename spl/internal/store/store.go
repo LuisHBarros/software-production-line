@@ -6,9 +6,18 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-)
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
 
-var errNotBuilt = errors.New("the store is not built yet")
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+)
 
 // Store is the open database of a repository. Several goroutines may use it, and several programs may
 // have the same database open.
@@ -16,37 +25,201 @@ type Store struct{ db *sql.DB }
 
 // Directory is where spl keeps its files about a repository, which all its worktrees share. It is in
 // the Git directory, so nothing there can be committed.
-func Directory(root string) (string, error) { return "", errNotBuilt }
+func Directory(root string) (string, error) {
+	common, err := gitx.Repository{Root: root}.CommonDirectory()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(common, "spl"), nil
+}
 
 // Open opens the database of the repository that has this worktree. It makes the database if there is
 // none, and brings the schema of an older one up to date.
-func Open(ctx context.Context, root string) (*Store, error) { return nil, errNotBuilt }
+func Open(ctx context.Context, root string) (*Store, error) {
+	directory, err := Directory(root)
+	if err != nil {
+		return nil, err
+	}
+	// Only the owner, because a run can say things that are not for everybody.
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(directory, "spl.db")
+	store, err := open(ctx, path)
+	if err != nil {
+		return nil, fmt.Errorf("the database %s: %w", path, err)
+	}
+	return store, nil
+}
+
+// patience is how long to wait for another program that has locked the database.
+const patience = 10 * time.Second
+
+func open(ctx context.Context, path string) (*Store, error) {
+	settings := url.Values{
+		"_foreign_keys": {"on"},
+		"_busy_timeout": {strconv.FormatInt(patience.Milliseconds(), 10)},
+		// A transaction that first reads and then writes would fail if another one wrote in between.
+		"_txlock": {"immediate"},
+	}
+	// As a URL, because the path can have a character like "?".
+	name := url.URL{Scheme: "file", Path: path, RawQuery: settings.Encode()}
+	connector, err := sqlite.NewConnector(name.String())
+	if err != nil {
+		return nil, err
+	}
+	store := &Store{db: sql.OpenDB(connector)}
+	if err = useWAL(ctx, store.db); err == nil {
+		err = migrate(ctx, store.db)
+	}
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
+	return store, nil
+}
+
+// useWAL lets others read while one writes. The database keeps this mode, so only the first call changes
+// something. If two programs make the database at the same time, SQLite does not wait here, whatever the
+// setting says: one of them gets the error at once, and has to try again.
+func useWAL(ctx context.Context, db *sql.DB) error {
+	for end := time.Now().Add(patience); ; {
+		_, err := db.ExecContext(ctx, "PRAGMA journal_mode = WAL")
+		var problem *sqlite.Error
+		if !errors.As(err, &problem) || problem.Code()&0xff != sqlite3.SQLITE_BUSY || time.Now().After(end) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
 
 // Close closes the database.
-func (s *Store) Close() error { return errNotBuilt }
+func (s *Store) Close() error { return s.db.Close() }
+
+const (
+	runColumns = `kind, feature, branch, worktree, start_sha, end_sha, framework_sha, adapter, args,
+		started_at, ended_at, outcome, result_line, exit_code, parent_run_id`
+	runMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+
+	attemptColumns = `run_id, task, stage, attempt, risk, before_sha, after_sha, tool, model, effort,
+		route_rule, started_at, ended_at, outcome, reason, tokens_in, tokens_out, cost_usd, log_path`
+	attemptMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+
+	eventColumns = "run_id, attempt_id, at, kind, text"
+)
+
+// fields are the values of runColumns, to write them or to scan into them.
+func (r *Run) fields() []any {
+	return []any{&r.Kind, &r.Feature, &r.Branch, &r.Worktree, &r.StartSHA, &r.EndSHA, &r.FrameworkSHA,
+		&r.Adapter, &r.Args, moment{&r.StartedAt}, maybeMoment{&r.EndedAt}, &r.Outcome, &r.ResultLine,
+		&r.ExitCode, &r.ParentRunID}
+}
+
+func (a *Attempt) fields() []any {
+	return []any{&a.RunID, &a.Task, &a.Stage, &a.Number, &a.Risk, &a.BeforeSHA, &a.AfterSHA, &a.Tool,
+		&a.Model, &a.Effort, &a.RouteRule, moment{&a.StartedAt}, maybeMoment{&a.EndedAt}, &a.Outcome,
+		&a.Reason, &a.TokensIn, &a.TokensOut, &a.CostUSD, &a.LogPath}
+}
+
+// check finds a number that was not set, which would be stored as 0.
+func (a *Attempt) check() error {
+	if a.Number < 1 {
+		return fmt.Errorf("an attempt cannot have the number %d", a.Number)
+	}
+	return nil
+}
+
+func (e *Event) fields() []any {
+	return []any{&e.RunID, &e.AttemptID, moment{&e.At}, &e.Kind, &e.Text}
+}
 
 // AddRun adds a run and sets its ID.
-func (s *Store) AddRun(ctx context.Context, run *Run) error { return errNotBuilt }
+func (s *Store) AddRun(ctx context.Context, run *Run) error {
+	return s.add(ctx, &run.ID, "INSERT INTO runs ("+runColumns+") VALUES "+runMarks, run.fields())
+}
 
 // UpdateRun writes every field of a run that was added before.
-func (s *Store) UpdateRun(ctx context.Context, run Run) error { return errNotBuilt }
+func (s *Store) UpdateRun(ctx context.Context, run Run) error {
+	return s.update(ctx, run.ID, "UPDATE runs SET ("+runColumns+") = "+runMarks+" WHERE id = ?", run.fields())
+}
 
 // Runs has all runs, in the order in which they were added.
-func (s *Store) Runs(ctx context.Context) ([]Run, error) { return nil, errNotBuilt }
+func (s *Store) Runs(ctx context.Context) ([]Run, error) {
+	return list(ctx, s.db, func(run *Run) []any { return append([]any{&run.ID}, run.fields()...) },
+		"SELECT id, "+runColumns+" FROM runs ORDER BY id")
+}
 
 // AddAttempt adds an attempt and sets its ID.
-func (s *Store) AddAttempt(ctx context.Context, attempt *Attempt) error { return errNotBuilt }
+func (s *Store) AddAttempt(ctx context.Context, attempt *Attempt) error {
+	if err := attempt.check(); err != nil {
+		return err
+	}
+	return s.add(ctx, &attempt.ID, "INSERT INTO attempts ("+attemptColumns+") VALUES "+attemptMarks, attempt.fields())
+}
 
 // UpdateAttempt writes every field of an attempt that was added before.
-func (s *Store) UpdateAttempt(ctx context.Context, attempt Attempt) error { return errNotBuilt }
+func (s *Store) UpdateAttempt(ctx context.Context, attempt Attempt) error {
+	if err := attempt.check(); err != nil {
+		return err
+	}
+	return s.update(ctx, attempt.ID, "UPDATE attempts SET ("+attemptColumns+") = "+attemptMarks+" WHERE id = ?",
+		attempt.fields())
+}
 
 // Attempts has the attempts of a run, in the order in which they were added.
 func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
-	return nil, errNotBuilt
+	return list(ctx, s.db, func(attempt *Attempt) []any { return append([]any{&attempt.ID}, attempt.fields()...) },
+		"SELECT id, "+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
 }
 
 // AddEvent adds an event and sets its ID.
-func (s *Store) AddEvent(ctx context.Context, event *Event) error { return errNotBuilt }
+func (s *Store) AddEvent(ctx context.Context, event *Event) error {
+	return s.add(ctx, &event.ID, "INSERT INTO events ("+eventColumns+") VALUES (?, ?, ?, ?, ?)", event.fields())
+}
 
 // Events has the events of a run, in the order in which they were added.
-func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) { return nil, errNotBuilt }
+func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) {
+	return list(ctx, s.db, func(event *Event) []any { return append([]any{&event.ID}, event.fields()...) },
+		"SELECT id, "+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
+}
+
+func (s *Store) add(ctx context.Context, id *int64, insert string, fields []any) error {
+	result, err := s.db.ExecContext(ctx, insert, fields...)
+	if err != nil {
+		return err
+	}
+	*id, err = result.LastInsertId()
+	return err
+}
+
+func (s *Store) update(ctx context.Context, id int64, update string, fields []any) error {
+	result, err := s.db.ExecContext(ctx, update, append(fields, id)...)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err == nil && rows == 0 {
+		return fmt.Errorf("the database has nothing with the ID %d to update", id)
+	}
+	return err
+}
+
+func list[T any](ctx context.Context, db *sql.DB, fields func(*T) []any, query string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var found []T
+	for rows.Next() {
+		var one T
+		if err := rows.Scan(fields(&one)...); err != nil {
+			return nil, err
+		}
+		found = append(found, one)
+	}
+	return found, rows.Err()
+}

@@ -183,7 +183,7 @@ and the quality gates pass.
   - A test with a fix commit above the finding's line: the jump lands on the moved line, and the
     finding is stale. One without changes to the file: not stale.
 
-- [ ] T11 — Store runs, attempts and events in SQLite
+- [x] T11 — Store runs, attempts and events in SQLite
 
   Requirements: AC-05, AC-06
   Depends on: T01
