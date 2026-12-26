@@ -238,7 +238,7 @@ and the quality gates pass.
   Verification:
   - A test whose stub adapter prints each kind, and that finds none in the database or the log.
 
-- [ ] T20 — Bring the database to the schema of the plan
+- [x] T20 — Bring the database to the schema of the plan
 
   Requirements: AC-05, AC-06
   Depends on: T12

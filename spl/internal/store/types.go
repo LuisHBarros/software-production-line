@@ -92,7 +92,7 @@ type Attempt struct {
 	RunID     int64
 	Task      *string // T01 or FIX-001, and nil for a stage that has no task
 	Stage     string  // like 2-test
-	Number    int     // 1 for the first attempt of a task and stage
+	Number    int     // 1 for the first attempt of a task and stage in all runs of the feature
 	Risk      *string
 	BeforeSHA string
 	AfterSHA  *string
@@ -106,7 +106,6 @@ type Attempt struct {
 	Reason    *string
 	TokensIn  *int64
 	TokensOut *int64
-	CostUSD   *float64
 	// Billionths of a US dollar, so that sums are exact. It is known only together with its source.
 	CostNanoUSD *int64
 	CostSource  *CostSource

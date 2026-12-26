@@ -111,12 +111,18 @@ const (
 	runMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 	attemptColumns = `run_id, task, stage, attempt, risk, before_sha, after_sha, tool, model, effort,
-		route_rule, started_at, ended_at, outcome, reason, tokens_in, tokens_out, cost_usd, log_path`
-	attemptMarks = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+		route_rule, started_at, ended_at, outcome, reason, tokens_in, tokens_out, log_path, cost_nanousd,
+		cost_source`
+	// The feature is always the one of the run. Without that run the error is the one of the foreign key.
+	withFeature  = "feature, " + attemptColumns
+	attemptMarks = `(coalesce((SELECT feature FROM runs WHERE id = ?1), ''),
+		?1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-	insertAttempt = "INSERT INTO attempts (" + attemptColumns + ") VALUES " + attemptMarks
+	insertAttempt = "INSERT INTO attempts (" + withFeature + ") VALUES " + attemptMarks
 
 	eventColumns = "run_id, attempt_id, at, kind, text"
+
+	interventionColumns = "feature, at, kind, source, evidence, ref, sha"
 
 	verdictColumns = "attempt_id, valid, reasons, evidence"
 
@@ -134,7 +140,7 @@ func (r *Run) fields() []any {
 func (a *Attempt) fields() []any {
 	return []any{&a.RunID, &a.Task, &a.Stage, &a.Number, &a.Risk, &a.BeforeSHA, &a.AfterSHA, &a.Tool,
 		&a.Model, &a.Effort, &a.RouteRule, moment{&a.StartedAt}, maybeMoment{&a.EndedAt}, &a.Outcome,
-		&a.Reason, &a.TokensIn, &a.TokensOut, &a.CostUSD, &a.LogPath}
+		&a.Reason, &a.TokensIn, &a.TokensOut, &a.LogPath, &a.CostNanoUSD, &a.CostSource}
 }
 
 // check finds a number that was not set, which would be stored as 0.
@@ -149,14 +155,51 @@ func (e *Event) fields() []any {
 	return []any{&e.RunID, &e.AttemptID, moment{&e.At}, &e.Kind, &e.Text}
 }
 
+func (i *Intervention) fields() []any {
+	return []any{&i.Feature, moment{&i.At}, &i.Kind, &i.Source, &i.Evidence, &i.Ref, &i.SHA}
+}
+
+// check finds what the schema does not refuse, because it is only empty.
+func (i *Intervention) check() error {
+	for name, value := range map[string]string{"kind": string(i.Kind), "source": string(i.Source),
+		"evidence": i.Evidence, "ref": i.Ref} {
+		if value == "" {
+			return fmt.Errorf("an intervention has no %s", name)
+		}
+	}
+	return nil
+}
+
+// check finds a run without an adapter, which only an import may be.
+func (r *Run) check() error {
+	if r.Adapter == nil && r.Kind != Import {
+		return fmt.Errorf("a run of the kind %s has no adapter", r.Kind)
+	}
+	return nil
+}
+
 // AddRun adds a run and sets its ID.
 func (s *Store) AddRun(ctx context.Context, run *Run) error {
+	if err := run.check(); err != nil {
+		return err
+	}
 	return s.add(ctx, &run.ID, "INSERT INTO runs ("+runColumns+") VALUES "+runMarks, run.fields())
 }
 
 // UpdateRun writes every field of a run that was added before.
 func (s *Store) UpdateRun(ctx context.Context, run Run) error {
-	return s.update(ctx, run.ID, "UPDATE runs SET ("+runColumns+") = "+runMarks+" WHERE id = ?", run.fields())
+	if err := run.check(); err != nil {
+		return err
+	}
+	return s.inTransaction(ctx, func(tx *sql.Tx) error {
+		err := update(ctx, tx, run.ID, "UPDATE runs SET ("+runColumns+") = "+runMarks+" WHERE id = ?", run.fields())
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE attempts SET feature = ?1 WHERE run_id = ?2 AND feature <> ?1",
+			run.Feature, run.ID)
+		return err
+	})
 }
 
 // Runs has all runs, in the order in which they were added.
@@ -173,26 +216,22 @@ func (s *Store) AddAttempt(ctx context.Context, attempt *Attempt) error {
 	return s.add(ctx, &attempt.ID, insertAttempt, attempt.fields())
 }
 
-// StartAttempt adds an attempt and sets its ID and its number: one more than the attempts of the same
-// task and stage that the feature has in all its runs.
+// StartAttempt adds an attempt and sets its ID and its number: one more than the highest that the feature
+// has for the same task and stage in all its runs.
 func (s *Store) StartAttempt(ctx context.Context, attempt *Attempt) error {
-	// One transaction, so that no other program starts one with the same number in between.
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() // does nothing after the commit
 	started := *attempt
-	row := tx.QueryRowContext(ctx, `SELECT 1 + count(*) FROM attempts JOIN runs ON runs.id = run_id
-		WHERE feature = (SELECT feature FROM runs WHERE id = ?) AND task IS ? AND stage = ?`,
-		started.RunID, started.Task, started.Stage)
-	if err := row.Scan(&started.Number); err != nil {
-		return err
-	}
-	if err := insert(ctx, tx, &started.ID, insertAttempt, started.fields()); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
+	// One transaction, so that no other program starts one with the same number in between.
+	err := s.inTransaction(ctx, func(tx *sql.Tx) error {
+		row := tx.QueryRowContext(ctx, `SELECT 1 + coalesce(max(attempt), 0) FROM attempts
+			WHERE feature = (SELECT feature FROM runs WHERE id = ?)
+				AND coalesce(task, '') = coalesce(?, '') AND stage = ?`,
+			started.RunID, started.Task, started.Stage)
+		if err := row.Scan(&started.Number); err != nil {
+			return err
+		}
+		return insert(ctx, tx, &started.ID, insertAttempt, started.fields())
+	})
+	if err != nil {
 		return err
 	}
 	*attempt = started
@@ -224,7 +263,7 @@ func (s *Store) UpdateAttempt(ctx context.Context, attempt Attempt) error {
 	if err := attempt.check(); err != nil {
 		return err
 	}
-	return s.update(ctx, attempt.ID, "UPDATE attempts SET ("+attemptColumns+") = "+attemptMarks+" WHERE id = ?",
+	return update(ctx, s.db, attempt.ID, "UPDATE attempts SET ("+withFeature+") = "+attemptMarks+" WHERE id = ?",
 		attempt.fields())
 }
 
@@ -249,14 +288,25 @@ func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) {
 		selectID+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
 }
 
-// AddIntervention adds an intervention, unless the database has it already, and sets its ID.
+// AddIntervention adds an intervention and sets its ID. If the database has one with the same feature, kind
+// and ref already, that one stays as it is, and the ID is its ID.
 func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention) error {
-	return errors.New("not written yet")
+	if err := intervention.check(); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT INTO interventions ("+interventionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (feature, kind, ref) DO NOTHING`, intervention.fields()...)
+	if err != nil {
+		return err
+	}
+	return s.db.QueryRowContext(ctx, "SELECT id FROM interventions WHERE feature = ? AND kind = ? AND ref = ?",
+		intervention.Feature, intervention.Kind, intervention.Ref).Scan(&intervention.ID)
 }
 
 // Interventions has all interventions, in the order in which they were added.
 func (s *Store) Interventions(ctx context.Context) ([]Intervention, error) {
-	return nil, errors.New("not written yet")
+	return list(ctx, s.db, func(one *Intervention) []any { return append([]any{&one.ID}, one.fields()...) },
+		selectID+interventionColumns+" FROM interventions ORDER BY id")
 }
 
 func (v *RedVerdict) fields() []any { return []any{&v.AttemptID, &v.Valid, &v.Reasons, &v.Evidence} }
@@ -265,10 +315,26 @@ func (s *Store) add(ctx context.Context, id *int64, statement string, fields []a
 	return insert(ctx, s.db, id, statement, fields)
 }
 
-// insert adds a row, in a transaction or without one, and sets its ID.
-func insert(ctx context.Context, db interface {
+// inTransaction does all of the work or, if there is an error, nothing.
+func (s *Store) inTransaction(ctx context.Context, work func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // does nothing after the commit
+	if err := work(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// executor is the database or a transaction.
+type executor interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}, id *int64, statement string, fields []any) error {
+}
+
+// insert adds a row and sets its ID.
+func insert(ctx context.Context, db executor, id *int64, statement string, fields []any) error {
 	result, err := db.ExecContext(ctx, statement, fields...)
 	if err != nil {
 		return err
@@ -277,8 +343,8 @@ func insert(ctx context.Context, db interface {
 	return err
 }
 
-func (s *Store) update(ctx context.Context, id int64, update string, fields []any) error {
-	result, err := s.db.ExecContext(ctx, update, append(fields, id)...)
+func update(ctx context.Context, db executor, id int64, statement string, fields []any) error {
+	result, err := db.ExecContext(ctx, statement, append(fields, id)...)
 	if err != nil {
 		return err
 	}
