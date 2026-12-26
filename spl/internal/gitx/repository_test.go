@@ -58,20 +58,28 @@ func TestFileOfACommit(t *testing.T) {
 	const odd = "ünusual (1)*.txt"
 	write(t, root, odd, "one\n\n")
 	git(t, root, "add", "-A")
+	git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+noCommit+",sub")
 	first := commit(t, root, "one")
 	write(t, root, odd, "two")
-	git(t, root, "commit", "-qam", "two")
+	git(t, root, "commit", "-qam", "two") // and without the submodule
 	write(t, root, odd, "three")
 
 	for name, test := range map[string]struct {
 		commit, path, text string
 		found              bool
 	}{
-		"an older commit":     {first, odd, "one\n\n", true},
-		"HEAD":                {"HEAD", odd, "two", true},
-		"before the file":     {"main", odd, "", false},
-		"another file":        {"HEAD", "none.txt", "", false},
-		"a directory":         {"HEAD", ".production-line", "", false},
+		"an older commit": {first, odd, "one\n\n", true},
+		"HEAD":            {"HEAD", odd, "two", true},
+		"before the file": {"main", odd, "", false},
+		"another file":    {"HEAD", "none.txt", "", false},
+		"a directory":     {"HEAD", ".production-line", "", false},
+		// Git, and so the loop, takes a path with dots only if it starts with one.
+		"from the root":       {"HEAD", "./.production-line/..//" + odd, "two", true},
+		"dots inside":         {"HEAD", ".production-line/../" + odd, "", false},
+		"two slashes":         {"HEAD", ".production-line//PROJECT.md", "", false},
+		"a submodule":         {first, "sub", "", false},
+		"in a submodule":      {first, "sub/x", "", false},
+		"a pattern":           {"HEAD", "ünusual*", "", false},
 		"no commit":           {noCommit, odd, "", false},
 		"outside the project": {"HEAD", filepath.Join(t.TempDir(), "x"), "", false},
 	} {
@@ -79,6 +87,32 @@ func TestFileOfACommit(t *testing.T) {
 		if err != nil || text != test.text || found != test.found {
 			t.Errorf("%s: %q, %t and %v, want %q and %t", name, text, found, err, test.text, test.found)
 		}
+	}
+}
+
+func TestFilesOfACommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	before, err := gitx.Repository{Root: root}.Files("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "a dir/ünusual.txt", "")
+	write(t, root, "new.txt", "")
+	git(t, root, "add", "a dir")
+	git(t, root, "update-index", "--add", "--cacheinfo", "160000,"+noCommit+",sub")
+	commit(t, root, "files")
+	for commit, want := range map[string][]string{
+		"HEAD~1": before, "HEAD": append([]string{"a dir/ünusual.txt", "sub"}, before...), noCommit: nil,
+	} {
+		files, err := gitx.Repository{Root: root}.Files(commit)
+		slices.Sort(files)
+		slices.Sort(want)
+		if err != nil || !slices.Equal(files, want) {
+			t.Errorf("%s has the files %q (%v), want %q", commit, files, err, want)
+		}
+	}
+	if !slices.Contains(before, ".production-line/PROJECT.md") || len(before) < 5 {
+		t.Errorf("the project has only the files %q", before)
 	}
 }
 
