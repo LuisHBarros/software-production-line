@@ -107,6 +107,15 @@ func TestFindings(t *testing.T) {
 		{"PLAN.md section Requirements", diffs.Place{Path: feature + "/PLAN.md"}, ""},
 		{"PLAN.md:3", diffs.Place{Path: feature + "/PLAN.md", Line: 3}, ""},
 		{"same.txt:8:14, seen at 12:30", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		// Numbers and names in a comment are no files.
+		{"same.txt:8:14-9:2", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 (Split:12)", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 (12:30)", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 (was:7)", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 [R-001:3]", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 (line 9.1:3)", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 https://x.y/z.js:80", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"same.txt:8 vs. origin/main:4", diffs.Place{Path: "same.txt", Line: 8}, ""},
 		{"a (new) dir/a.txt:8", diffs.Place{Path: "a (new) dir/a.txt", Line: 8}, ""},
 
 		// All lines of a range count, and the first one is shown.
@@ -132,6 +141,22 @@ func TestFindings(t *testing.T) {
 		{"same.txt and below.txt:9", diffs.Place{Path: "same.txt"}, "below.txt changed, but line 9 is the same"},
 		{"same.txt:8 and never.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "the reviewed commit has no file never.txt"},
 		{"the lines in below.txt:9", diffs.Place{Path: "below.txt", Line: 9}, "below.txt changed, but line 9 is the same"},
+		{"same.txt:1 and with space.txt:1", diffs.Place{Path: "same.txt", Line: 1}, "with space.txt changed, and line 1 is gone or different"},
+
+		// A number after a comma is a line of the file before it.
+		{"same.txt:8,30", diffs.Place{Path: "same.txt", Line: 8}, ""},
+		{"below.txt:8,39", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, and line 39 is gone or different"},
+		{"below.txt:8, 38-40", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, and lines 38 to 40 are different"},
+		{"below.txt:8,9,38-40 at 27f86e0", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, and lines 38 to 40 are different"},
+		{"below.txt:8, 39 (the end); same.txt:2", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, and line 39 is gone or different"},
+		{"same.txt:8,99", diffs.Place{Path: "same.txt", Line: 8}, "same.txt has only 40 lines in the reviewed commit"},
+		{"same.txt:8, 99 callers", diffs.Place{Path: "same.txt", Line: 8}, ""},
+
+		// The reason is the one that says most: a line that is gone, then one that moved.
+		{"below.txt:8, below.txt:39", diffs.Place{Path: "below.txt", Line: 8}, "below.txt changed, and line 39 is gone or different"},
+		{"below.txt:8, above.txt:20", diffs.Place{Path: "below.txt", Line: 8}, "above.txt changed, and line 20 is now line 22"},
+		{"above.txt:20, above.txt:30", diffs.Place{Path: "above.txt", Line: 20}, "above.txt changed, and line 30 is gone or different"},
+		{"below.txt, gone.txt", diffs.Place{Path: "below.txt"}, "gone.txt is gone"},
 		{"same.txt:8\n- File: below.txt:9", diffs.Place{Path: "same.txt", Line: 8}, "below.txt changed, but line 9 is the same"},
 	}
 	var places []string

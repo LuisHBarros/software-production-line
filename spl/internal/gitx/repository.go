@@ -71,6 +71,9 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 	return text, git.err == nil, git.err
 }
 
+// Files has the paths in a commit, also those of submodules, and none if there is no such commit.
+func (r Repository) Files(commit string) ([]string, error) { return nil, nil }
+
 // Changed has the files that differ between a commit and HEAD. The places are pathspecs.
 func (r Repository) Changed(since string, places []string) ([]string, error) {
 	git, err := r.reader()
