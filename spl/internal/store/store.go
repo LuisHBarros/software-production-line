@@ -328,6 +328,11 @@ func (s *Store) AddInterventions(ctx context.Context, interventions []Interventi
 	})
 }
 
+// ChooseInterventions does the same with those that are chosen when it is known what the database has.
+func (s *Store) ChooseInterventions(context.Context, func(known []Intervention) []Intervention) error {
+	return nil
+}
+
 // Interventions has all interventions, in the order in which they were added.
 func (s *Store) Interventions(ctx context.Context) ([]Intervention, error) {
 	return list(ctx, s.db, func(one *Intervention) []any { return append([]any{&one.ID}, one.fields()...) },

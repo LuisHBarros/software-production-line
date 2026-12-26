@@ -78,7 +78,7 @@ func seconds(text string) time.Time {
 
 // Versions has the files at these paths that the commits changed, by the SHA of the commit. Of a merge it has
 // only those that are as in none of its parents.
-func (r Repository) Versions(commits, paths []string) (map[string][]Version, error) {
+func (r Repository) Versions(commits, paths []string, _ func(path string) bool) (map[string][]Version, error) {
 	git, err := r.background()
 	if err != nil {
 		return nil, err

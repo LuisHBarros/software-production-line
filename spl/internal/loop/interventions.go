@@ -153,3 +153,6 @@ func (h *history) about(one *commit, kind store.InterventionKind, source store.I
 	return store.Intervention{Feature: h.run.Feature, At: at, Kind: kind, Source: source, Evidence: evidence,
 		Ref: one.SHA, SHA: &one.SHA}
 }
+
+// onlyNew leaves out what the database has got in the meantime.
+func onlyNew(_, found []store.Intervention) []store.Intervention { return found }

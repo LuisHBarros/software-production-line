@@ -59,6 +59,8 @@ func TestVersionsHasTheFilesThatACommitChanged(t *testing.T) {
 	}
 	made("add", old, "1")
 	made("nothing", "", "")
+	made("below", "below/one.md", "7")
+	made("does not count", "below/other.md", "8")
 	made("change", old, "2")
 	git(t, root, "mv", old, now)
 	made("move", now, "3")
@@ -78,7 +80,7 @@ func TestVersionsHasTheFilesThatACommitChanged(t *testing.T) {
 	for sha := range commits {
 		names = append(names, sha)
 	}
-	found, err := gitx.Repository{Root: root}.Versions(names, paths)
+	found, err := gitx.Repository{Root: root}.Versions(names, append(paths, "below"), func(path string) bool { return path != "below/other.md" })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +92,7 @@ func TestVersionsHasTheFilesThatACommitChanged(t *testing.T) {
 		return []gitx.Version{{Path: path, Text: text(last), Before: before}}
 	}
 	if want := map[string][]gitx.Version{
-		"add": version(old, "1", ""), "change": version(old, "2", text("1")), "move": version(now, "3", text("2")),
+		"add": version(old, "1", ""), "below": version("below/one.md", "7", ""), "change": version(old, "2", text("1")), "move": version(now, "3", text("2")),
 		"odd": version(odd, "4", ""), "side": version(now, "5", ""), "both": version(now, "6", text("3"), text("5")),
 	}; !reflect.DeepEqual(got, want) {
 		t.Errorf("it has\n%+v\nwant\n%+v", got, want)
@@ -107,7 +109,7 @@ func TestVersionsWithoutTheObjectIsAnError(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, ".git", "objects", object[:2], object[2:])); err != nil {
 		t.Fatal(err)
 	}
-	if found, err := (gitx.Repository{Root: root}).Versions([]string{sha}, []string{"a.md"}); err == nil || !strings.Contains(err.Error(), object) {
+	if found, err := (gitx.Repository{Root: root}).Versions([]string{sha}, []string{"a.md"}, func(string) bool { return true }); err == nil || !strings.Contains(err.Error(), object) {
 		t.Errorf("it has %+v and the error %v, want one with the object", found, err)
 	}
 }

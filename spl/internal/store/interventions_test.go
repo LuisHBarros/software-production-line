@@ -1,8 +1,11 @@
 package store_test
 
 import (
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
@@ -82,4 +85,30 @@ func TestManyInterventionsAreAddedTogetherOrNotAtAll(t *testing.T) {
 		check(t, db.AddInterventions(t.Context(), []store.Intervention{intervention("1"), intervention("2"), intervention("1")}))
 		expect(t, "the interventions", refs(), []string{"1", "2"})
 	}
+}
+
+// Two runs find the same at the same time, and each looks first what the database has.
+func TestInterventionsAreChosenWithoutAnotherProgramInBetween(t *testing.T) {
+	root := testrepo.New(t, "go")
+	var group sync.WaitGroup
+	for number := range 8 {
+		db := open(t, root)
+		group.Go(func() {
+			err := db.ChooseInterventions(t.Context(), func(known []store.Intervention) []store.Intervention {
+				time.Sleep(10 * time.Millisecond)
+				if len(known) > 0 {
+					return nil
+				}
+				return []store.Intervention{{Feature: fmt.Sprint("docs/", number), At: started.UTC(), Kind: store.ManualCommit,
+					Source: store.Inferred, Evidence: "why", Ref: "a1", SHA: new("a1")}}
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	found, err := open(t, root).Interventions(t.Context())
+	check(t, err)
+	expect(t, "how many there are", len(found), 1)
 }

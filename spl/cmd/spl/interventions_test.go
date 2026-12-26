@@ -214,6 +214,24 @@ func TestASecondLoopLeavesTheCommitsOfTheFirstAlone(t *testing.T) {
 	expect(t, "the interventions", interventions(t, project), []string{"restart inferred: run 2 started after run 1 had FAILED, and " + noTerminal})
 }
 
+// The older commits of the other branch are not from the run.
+func TestLoopReadsTheCommitsOfABranchThatASessionSwitchedTo(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	fails := player(t, "exit 3")
+	starts(t, project, program, "loop", "--agent", fails, tips)
+	gitIn(t, project, "switch", "-qc", "other")
+	note := changes(t, project, "bill.go", "package", "// Ours.\npackage", "explain it")
+	gitIn(t, project, "switch", "-q", "feature/x")
+	time.Sleep(time.Second) // Git has whole seconds
+
+	starts(t, project, program, "loop", "--agent", player(t, "git switch -q other"), tips)
+	starts(t, project, program, "loop", "--agent", fails, tips)
+
+	found := interventions(t, project)
+	expect(t, "the last one", found[max(0, len(found)-1):], []string{"manual_commit inferred: " + note + " has no trailer of a session: explain it"})
+}
+
 // The next run can still read the commits, so nobody has to wait for them.
 func TestLoopDoesNotWaitLongForGit(t *testing.T) {
 	program := build(t)

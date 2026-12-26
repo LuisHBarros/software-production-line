@@ -63,7 +63,7 @@ func (p places) read(what earlier) (*history, error) {
 			names = append(names, one.SHA)
 		}
 	}
-	versions, err := repository.Versions(names, p.files)
+	versions, err := repository.Versions(names, p.files, nil)
 	for name, changed := range versions {
 		for _, version := range changed {
 			h.commits[name].sets = append(h.commits[name].sets, setBy(version)...)

@@ -27,11 +27,12 @@ type story struct {
 	runs  []store.Run
 	known []store.Intervention
 	left  map[string]string
+	of    string // the feature that runs
 }
 
 func newStory(t *testing.T) *story {
 	t.Helper()
-	return &story{t: t, root: testrepo.New(t, "go")}
+	return &story{t: t, root: testrepo.New(t, "go"), of: feature}
 }
 
 func (s *story) git(args ...string) string {
@@ -78,11 +79,31 @@ func message(trailers []string) []string {
 func (s *story) decide(file, before, after string, trailers ...string) {
 	s.t.Helper()
 	key := "- Status: "
-	if file == review {
+	if strings.HasSuffix(file, "/REVIEW.md") {
 		key = "- Decision: "
 	}
 	s.replace(file, key+before, key+after)
 	s.git(append([]string{"commit", "-qam", after}, message(trailers)...)...)
+}
+
+// other makes another feature like the first one, with a plan that waits, and returns its directory.
+func (s *story) other(directory string) string {
+	s.t.Helper()
+	if err := os.CopyFS(filepath.Join(s.root, directory), os.DirFS(filepath.Join(s.root, feature))); err != nil {
+		s.t.Fatal(err)
+	}
+	s.replace(directory+"/PLAN.md", "Status: APPROVED", "Status: PROPOSED")
+	s.replace(directory+"/REVIEW.md", "Decision: APPROVED", "Decision: PENDING")
+	s.git("add", "-A")
+	s.git("commit", "-qm", "plan "+filepath.Base(directory))
+	return directory
+}
+
+// prune makes Git forget what no branch has.
+func (s *story) prune() {
+	s.t.Helper()
+	s.git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+	s.git("gc", "-q", "--prune=now")
 }
 
 // revert takes the last commit back.
@@ -95,7 +116,7 @@ func (s *story) revert(subject string) {
 // run is a run of the feature that ends after its session. Before that it finds what is new in the commits.
 func (s *story) run(outcome store.RunOutcome, session func()) (found []string) {
 	s.t.Helper()
-	run := store.Run{ID: int64(len(s.runs) + 1), Kind: store.Loop, Feature: feature, Branch: s.git("branch", "--show-current"),
+	run := store.Run{ID: int64(len(s.runs) + 1), Kind: store.Loop, Feature: s.of, Branch: s.git("branch", "--show-current"),
 		Worktree: s.root, StartSHA: s.git("rev-parse", "HEAD"), StartedAt: time.Now()}
 	s.runs = append(s.runs, run)
 	found = s.find(run)
@@ -117,7 +138,7 @@ func (s *story) wait() { time.Sleep(time.Until(time.Now().Truncate(time.Second).
 
 func (s *story) find(run store.Run) (names []string) {
 	s.t.Helper()
-	p := placesOf(s.root, feature)
+	p := placesOf(s.root, s.of)
 	if p == nil {
 		s.t.Fatal("the project does not say where its decisions are")
 	}
@@ -126,13 +147,16 @@ func (s *story) find(run store.Run) (names []string) {
 		s.t.Fatal(err)
 	}
 	for _, one := range found {
-		if one.SHA == nil || one.Ref != *one.SHA || one.Feature != feature || !strings.HasPrefix(one.Evidence, one.Ref[:10]+" ") ||
+		if one.SHA == nil || one.Ref != *one.SHA || !strings.HasPrefix(one.Evidence, one.Ref[:10]+" ") ||
 			(one.Kind == store.Decision) != (one.Source == store.Explicit) {
 			s.t.Errorf("the intervention %+v", one)
 		}
 		name := string(one.Kind) + " " + s.git("log", "-1", "--format=%s", one.Ref)
 		if strings.Contains(one.Evidence, "nobody saw") {
 			name += "?"
+		}
+		if one.Feature != feature {
+			name += " of " + filepath.Base(one.Feature)
 		}
 		names = append(names, name)
 	}
@@ -230,8 +254,7 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.git("switch", "-q", "feature/x")
 			s.git("rebase", "-q", "main")
 			s.expect("the run after a rebase", s.run(store.RunFailed, nil))
-			s.git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
-			s.git("gc", "-q", "--prune=now")
+			s.prune()
 			s.commit("two")
 			s.expect("the run after that", s.run(store.RunFailed, nil), manual+"two")
 		},
@@ -331,6 +354,120 @@ func TestInterventionsInTheCommits(t *testing.T) {
 				EndSHA: new(s.git("rev-parse", "HEAD")), Outcome: new(store.RunDone), StartedAt: time.Now()})
 			s.expect("the third run", s.run(store.RunFailed, nil))
 		},
+		"decisions about another feature, whichever runs next": func(s *story) {
+			other := s.other(".production-line/features/other")
+			s.run(store.RunFailed, nil)
+			s.decide(other+"/PLAN.md", "PROPOSED", "APPROVED")
+			s.replace(plan, "Status: APPROVED", "Status: REJECTED")
+			s.replace(other+"/REVIEW.md", "Decision: PENDING", "Decision: DEFERRED")
+			s.replace(".production-line/PROJECT.md", "Status: APPROVED", "Status: REJECTED")
+			s.git("commit", "-qam", "both")
+			s.expect("the second run", s.run(store.RunFailed, nil), decision+"APPROVED of other", decision+"both of other", decision+"both")
+			s.of = other
+			s.expect("the run of the other feature", s.run(store.RunFailed, nil))
+			s.decide(plan, "REJECTED", "APPROVED")
+			s.expect("its next run", s.run(store.RunFailed, nil), decision+"APPROVED")
+			s.of = feature
+			s.expect("the last run", s.run(store.RunFailed, nil))
+		},
+		"a feature that is not with the others": func(s *story) {
+			other := s.other("elsewhere")
+			s.run(store.RunFailed, nil)
+			s.decide(other+"/PLAN.md", "PROPOSED", "APPROVED")
+			s.of = other
+			s.expect("its first run", s.run(store.RunFailed, nil), decision+"APPROVED of elsewhere")
+			s.of = feature
+			s.decide(other+"/PLAN.md", "APPROVED", "REJECTED")
+			s.expect("the last run", s.run(store.RunFailed, nil), decision+"REJECTED of elsewhere")
+		},
+		"decisions that are squashed with other commits": func(s *story) {
+			s.run(store.RunFailed, nil)
+			s.commit("one")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the second run", s.run(store.RunFailed, nil), manual+"one", decision+"DEFERRED")
+			s.commit("two")
+			s.git("reset", "-q", "--soft", "HEAD~3")
+			s.git("commit", "-qm", "all")
+			s.expect("the run after the squash", s.run(store.RunFailed, nil))
+			s.decide(review, "DEFERRED", "PENDING")
+			s.decide(review, "PENDING", "DEFERRED")
+			s.expect("the run after a second decision", s.run(store.RunFailed, nil), manual+"PENDING", decision+"DEFERRED")
+			s.git("reset", "-q", "--soft", "HEAD~3")
+			s.prune()
+			s.replace(review, "Decision: DEFERRED", "Decision: REJECTED")
+			s.git("commit", "-qam", "all, and another value")
+			s.expect("the run after another value", s.run(store.RunFailed, nil), decision+"all, and another value")
+		},
+		"decisions on a branch that is squashed into this one": func(s *story) {
+			s.git("switch", "-qc", "task")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the first run", s.run(store.RunFailed, nil), decision+"DEFERRED")
+			s.git("switch", "-q", "feature/x")
+			s.git("merge", "-q", "--squash", "task")
+			s.wait()
+			s.git("commit", "-qm", "task (#1)")
+			s.expect("the second run", s.run(store.RunFailed, nil))
+			s.git("switch", "-q", "main")
+			s.git("merge", "-q", "--squash", "task")
+			s.git("commit", "-qm", "task (#2)")
+			s.git("switch", "-qc", "next")
+			s.wait()
+			s.decide(review, "DEFERRED", "PENDING")
+			s.decide(review, "PENDING", "DEFERRED")
+			s.expect("the run after the same decision on the next branch", s.run(store.RunFailed, nil), manual+"PENDING", decision+"DEFERRED")
+		},
+		"the same decision again, after a rebase or a run without it": func(s *story) {
+			start := s.git("rev-parse", "HEAD")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the first run", s.run(store.RunFailed, nil), decision+"DEFERRED")
+			s.git("switch", "-q", "main")
+			s.commit("new on main")
+			s.git("switch", "-q", "feature/x")
+			s.git("rebase", "-q", "main")
+			s.decide(review, "DEFERRED", "PENDING")
+			s.decide(review, "PENDING", "DEFERRED")
+			s.expect("the second run", s.run(store.RunFailed, nil), manual+"PENDING", decision+"DEFERRED")
+			s.git("reset", "-q", "--hard", start)
+			s.expect("the run after a reset", s.run(store.RunFailed, nil))
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the run after that", s.run(store.RunFailed, nil), decision+"DEFERRED")
+		},
+		"two squashes with a run in between": func(s *story) {
+			s.run(store.RunFailed, nil)
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the second run", s.run(store.RunFailed, nil), decision+"DEFERRED")
+			for _, subject := range []string{"one", "two"} {
+				s.commit(subject)
+				s.git("reset", "-q", "--soft", "HEAD~2")
+				s.wait()
+				s.git("commit", "-qm", "with "+subject)
+				s.expect("the run after the squash with "+subject, s.run(store.RunFailed, nil))
+			}
+		},
+		"the same decision again, when Git has removed the runs with the first one": func(s *story) {
+			start := s.git("rev-parse", "HEAD")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the first run", s.run(store.RunFailed, nil), decision+"DEFERRED")
+			s.git("reset", "-q", "--hard", start)
+			s.prune()
+			s.wait()
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the run after a reset and the same decision", s.run(store.RunFailed, nil))
+			s.git("reset", "-q", "--hard", start)
+			s.expect("the run without it", s.run(store.RunFailed, nil))
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.expect("the last run", s.run(store.RunFailed, nil), decision+"DEFERRED")
+		},
+		"a branch that was switched during a run": func(s *story) {
+			s.run(store.RunFailed, nil)
+			s.git("switch", "-qc", "other")
+			s.commit("one")
+			s.decide(review, "APPROVED", "DEFERRED")
+			s.git("switch", "-q", "feature/x")
+			s.wait()
+			s.run(store.RunFailed, func() { s.git("switch", "-q", "other"); s.commit("forgot") })
+			s.expect("the next run", s.run(store.RunFailed, nil), manual+"one", decision+"DEFERRED")
+		},
 		"times that the database does not take": func(s *story) {
 			s.run(store.RunFailed, nil)
 			s.t.Setenv("GIT_AUTHOR_DATE", "@99999999999999 +0000")
@@ -357,6 +494,20 @@ func TestTheEvidenceOfADecisionNamesTheFileTheLineAndTheValue(t *testing.T) {
 	sha := s.git("rev-parse", "HEAD")
 	if want := sha[:10] + " has no trailer of a session and sets " + plan + ":3 Status REJECTED, " + review + ":29 R-001 DEFERRED"; s.known[0].Evidence != want {
 		t.Errorf("the evidence is %q, want %q", s.known[0].Evidence, want)
+	}
+}
+
+// Two features read the same commits at the same time, and one of them is the first to write.
+func TestWhatAnotherFeatureStoredInTheMeantimeIsNotNew(t *testing.T) {
+	about := func(feature string, kind store.InterventionKind, sha string) store.Intervention {
+		return store.Intervention{Feature: feature, Kind: kind, SHA: &sha, Ref: sha, Evidence: sha + " " + string(kind)}
+	}
+	restart := store.Intervention{Feature: "b", Kind: store.Restart, Ref: "1", Evidence: "why"}
+	known := []store.Intervention{about("a", store.ManualCommit, "1"), about("a", store.Decision, "2"), restart}
+	got := onlyNew(known, []store.Intervention{restart, about("b", store.ManualCommit, "1"), about("b", store.Decision, "2"),
+		about("b", store.ManualCommit, "3"), about("b", store.Decision, "4")})
+	if want := []store.Intervention{restart, about("b", store.ManualCommit, "3"), about("b", store.Decision, "4")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("new are %+v, want %+v", got, want)
 	}
 }
 
