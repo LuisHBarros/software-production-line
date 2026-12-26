@@ -43,7 +43,9 @@ func readHistory(ctx context.Context, db *store.Store) (*history, error) {
 		retried[one.ID] = true
 	}
 	for _, one := range attempts {
-		attempt := Attempt{Attempt: one, Feature: h.runs[one.RunID].Feature, Worked: worked(one.Outcome), Retry: retried[one.ID]}
+		run := h.runs[one.RunID]
+		attempt := Attempt{Attempt: one, Feature: run.Feature, Worked: worked(one.Outcome), Retry: retried[one.ID],
+			Imported: run.Kind == store.Import}
 		if one.EndedAt != nil && !one.EndedAt.Before(one.StartedAt) {
 			attempt.Duration = new(one.EndedAt.Sub(one.StartedAt))
 		}
@@ -71,6 +73,20 @@ func (h *history) choices() Choices {
 
 // step is a stage of a task.
 type step struct{ feature, task, stage string }
+
+// imported has the tasks that an import has a session of.
+func (h *history) imported() map[step]bool {
+	found := map[step]bool{}
+	for _, one := range h.attempts {
+		if one.Imported && one.Task != nil {
+			found[taskOf(one)] = true
+		}
+	}
+	return found
+}
+
+// taskOf is the task of an attempt that has one, without a stage.
+func taskOf(one Attempt) step { return step{feature: one.Feature, task: *one.Task} }
 
 // finishers has the attempts that finished a stage of a task, by their ID: those that worked or, if none did, the
 // last one, if a later run went on without another session.

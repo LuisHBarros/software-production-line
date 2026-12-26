@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,8 +33,12 @@ type Imported struct {
 	Decisions []store.Intervention
 }
 
-// Import adds the attempts that the commits of a branch show and the database does not have. The feature is its
-// directory, relative to the root of the worktree.
+// Import adds the attempts and the decisions that the commits of a branch show and the database does not have. The
+// feature is its directory, relative to the root of the worktree.
+//
+// The next run would find the decisions too, but there is none after the last one, and once the branch is merged its
+// commits do not count any more. The import leaves other commits of a person to that run, because they are only
+// inferred.
 //
 // Git shows only what a session committed. Two sessions for the same stage without a commit of somebody else in
 // between look like one. What Git does not say is nil, also the end of a session, because nobody knows its start.
@@ -68,7 +73,8 @@ func Import(ctx context.Context, root, feature string) (*Imported, error) {
 var errMoved = errors.New("the branch changed while it was read: import again")
 
 func importInto(ctx context.Context, db *store.Store, root, base, feature string) (*Imported, error) {
-	i := &importer{repository: gitx.Repository{Root: root}, base: base, feature: feature, tasks: map[string]map[string]artifacts.Task{}}
+	i := &importer{repository: gitx.Repository{Root: root}, base: base, feature: feature, secrets: redact.New(os.Environ()),
+		tasks: map[string]map[string]artifacts.Task{}}
 	now := time.Now() // before the commits are read, so that later ones are not taken for them
 	last, err := i.readDatabase(ctx, db)
 	if err != nil {
@@ -88,25 +94,54 @@ func importInto(ctx context.Context, db *store.Store, root, base, feature string
 	if newBranch, newHead, err := i.repository.Head(); err != nil || newBranch != branch || newHead != head {
 		return nil, cmp.Or(err, errMoved)
 	}
+	run := store.Run{Kind: store.Import, Feature: feature, Branch: branch, Worktree: root, EndSHA: &head, StartedAt: now, EndedAt: &now}
+	// Everything is read before something is written.
+	decisions, err := i.decisions(run)
+	if err != nil {
+		return nil, err
+	}
 	imported := &Imported{Branch: branch, Base: base, Commits: len(i.ours)}
+	if imported.Attempts, err = i.attempts(now); err != nil {
+		return nil, err
+	}
+	if len(imported.Attempts) > 0 {
+		run.StartSHA = imported.Attempts[0].BeforeSHA
+		err = db.AddImport(ctx, &run, imported.Attempts, last)
+	}
+	if err == nil { // if this fails, the next import adds the rest
+		imported.Decisions, err = intervene(ctx, db, i.secrets, decisions)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the database %s: %w", db.Path(), err)
+	}
+	return imported, nil
+}
+
+// decisions has those that a run would find that starts now, where the import ends.
+func (i *importer) decisions(run store.Run) ([]store.Intervention, error) {
+	places := placesOf(run.Worktree, run.Feature)
+	if places == nil {
+		return nil, errors.New("the project does not say where its decisions are")
+	}
+	run.ID, run.StartSHA = math.MaxInt64, *run.EndSHA // after all others
+	found, err := places.inCommits(earlier{run: run, runs: i.runs, known: i.interventions, left: i.left, hide: i.secrets.Text})
+	return slices.DeleteFunc(found, func(one store.Intervention) bool { return one.Kind != store.Decision }), err
+}
+
+// attempts has one for each session that the database does not have.
+func (i *importer) attempts(now time.Time) (found []store.Attempt, err error) {
 	i.findKnown()
 	sessions := i.sessions()
 	if len(sessions) == 0 {
-		return imported, nil
+		return nil, nil
 	}
 	if err := i.readTasks(); err != nil {
 		return nil, err
 	}
-	secrets := redact.New(os.Environ())
 	for _, one := range sessions {
-		imported.Attempts = append(imported.Attempts, i.attempt(one, now, secrets))
+		found = append(found, i.attempt(one, now))
 	}
-	run := store.Run{Kind: store.Import, Feature: feature, Branch: branch, Worktree: root,
-		StartSHA: imported.Attempts[0].BeforeSHA, EndSHA: &head, StartedAt: now, EndedAt: &now}
-	if err := db.AddImport(ctx, &run, imported.Attempts, last); err != nil {
-		return nil, fmt.Errorf("the database %s: %w", db.Path(), err)
-	}
-	return imported, nil
+	return found, nil
 }
 
 // importer finds the sessions in the commits.
@@ -114,8 +149,14 @@ type importer struct {
 	repository gitx.Repository
 	base       string
 	feature    string
+	secrets    *redact.Secrets
 	recorded   []*recorded // what the database has about the feature
-	refused    stage       // the session that the loop has not accepted, or empty
+
+	// What the database has about every feature.
+	runs          []store.Run
+	interventions []store.Intervention
+
+	left map[string]string // the state file of the loop, about a session that it has not accepted, or empty
 
 	*history
 	line  []*commit         // those that HEAD has, each one after its parents
@@ -156,12 +197,15 @@ func (i *importer) readDatabase(ctx context.Context, db *store.Store) (last int6
 	if err != nil {
 		return 0, err
 	}
-	runs, err := db.Runs(ctx) // after the attempts, because a loop can add a run and its first attempt in the meantime
-	if err != nil {
+	// After the attempts, because a loop can add a run and its first attempt in the meantime.
+	if i.runs, err = db.Runs(ctx); err != nil {
+		return 0, err
+	}
+	if i.interventions, err = db.Interventions(ctx); err != nil {
 		return 0, err
 	}
 	ofFeature, imports := map[int64]bool{}, map[int64]*time.Time{}
-	for _, run := range runs {
+	for _, run := range i.runs {
 		ofFeature[run.ID] = run.Feature == i.feature
 		if run.Kind == store.Import {
 			imports[run.ID] = &run.StartedAt
@@ -225,8 +269,7 @@ func (i *importer) readLoop() error {
 	if state.Session == "" {
 		return nil
 	}
-	session, err := gitx.Recorded(state.Session)
-	i.refused = stage{session["task"], session["stage"]}
+	i.left, err = gitx.Recorded(state.Session)
 	return err
 }
 
@@ -422,14 +465,14 @@ func (i *importer) task(sha, id string) artifacts.Task {
 	return i.tasks[text][id]
 }
 
-func (i *importer) attempt(session *madeBySession, now time.Time, secrets *redact.Secrets) store.Attempt {
+func (i *importer) attempt(session *madeBySession, now time.Time) store.Attempt {
 	first, last := session.commits[0], session.commits[len(session.commits)-1]
 	attempt := store.Attempt{Task: &session.task, Stage: session.name, AfterSHA: &last.SHA, StartedAt: first.moment(now)}
 	if len(first.Parents) > 0 {
 		attempt.BeforeSHA = first.Parents[0]
 	}
 	if risk := riskOf(i.task(attempt.BeforeSHA, session.task)); risk != nil {
-		attempt.Risk = new(secrets.Text(*risk))
+		attempt.Risk = new(i.secrets.Text(*risk))
 	}
 	if outcome := i.outcome(session); outcome != "" {
 		attempt.Outcome = &outcome
@@ -460,7 +503,8 @@ func (i *importer) outcome(session *madeBySession) store.AttemptOutcome {
 		return ""
 	}
 	ticked := slices.IndexFunc(session.commits, func(one *commit) bool { return i.ticks(one, session.task) })
-	if ticked < 0 || next < 0 && i.refused == session.stage {
+	refused := stage{i.left["task"], i.left["stage"]}
+	if ticked < 0 || next < 0 && refused == session.stage {
 		return ""
 	}
 	for _, one := range i.line[i.place[session.commits[ticked]]+1:] {

@@ -131,9 +131,9 @@ func Read(ctx context.Context, db *store.Store, filter Filter) (*Metrics, error)
 			}
 		}
 	}
-	m.FirstPass = firstPassOf(tasksOf(m.Attempts, found.finishers(), filter.Stage != nil))
+	m.FirstPass = firstPassOf(tasksOf(m.Attempts, found.finishers(), filter.Stage != nil), found.imported())
 	m.Durations = durationsOf(m.Attempts)
-	m.Cost = costOf(m.Attempts, m.FirstPass.Finished)
+	m.Cost = costOf(m.Attempts, m.FirstPass)
 	for _, one := range found.interventions {
 		switch {
 		case !allows(filter.Feature, &one.Feature):

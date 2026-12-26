@@ -224,11 +224,26 @@ func outcomes(all app.Outcomes) []string {
 }
 
 func firstPass(first app.FirstPass) []string {
-	if first.Rate == nil {
-		return []string{"unknown", "no finished task"}
+	parts := []string{"unknown"}
+	switch {
+	case first.Rate != nil:
+		parts = []string{app.Percent(*first.Rate),
+			fmt.Sprintf("%d of %s", first.Passed, count(first.Finished, "finished task", "finished tasks"))}
+	case first.Imported == 0:
+		parts = append(parts, "no finished task")
 	}
-	return []string{app.Percent(*first.Rate),
-		fmt.Sprintf("%d of %s", first.Passed, count(first.Finished, "finished task", "finished tasks"))}
+	if first.PartlyImported > 0 {
+		parts = append(parts, fmt.Sprintf("%d partly imported, so not passed", first.PartlyImported))
+	}
+	return leftOut(parts, first.Imported, "imported task", "imported tasks")
+}
+
+// leftOut adds how many tasks a figure is not about.
+func leftOut(parts []string, number int, one, more string) []string {
+	if number == 0 {
+		return parts
+	}
+	return append(parts, count(number, one, more)+", left out")
 }
 
 func durations(all app.Durations) []string {
@@ -245,11 +260,12 @@ func sample(known, unknown int) string {
 }
 
 func perTask(cost app.Cost) []string {
-	tasks := count(cost.Tasks, "task", "tasks")
-	if cost.PerTask == nil {
-		return []string{"unknown cost", tasks}
+	parts := []string{"unknown cost"}
+	if cost.PerTask != nil {
+		parts = append([]string{app.Dollars(*cost.PerTask)}, marks(cost)...)
 	}
-	return append(append([]string{app.Dollars(*cost.PerTask)}, marks(cost)...), tasks)
+	return leftOut(append(parts, count(cost.Tasks, "task", "tasks")), cost.Imported, "task with an imported session",
+		"tasks with an imported session")
 }
 
 // totalCost leaves it to costSources to say what is estimated.
@@ -264,13 +280,13 @@ func totalCost(cost app.Cost) []string {
 	return append(total, sample(cost.Attempts, cost.Unknown))
 }
 
-// partial marks a cost that leaves out the attempts without one, so it was more.
+// partial marks a cost that leaves out attempts without one, so it was more.
 const partial = "partial"
 
-// marks say why a cost is not exactly what was charged.
+// marks say why the cost for each task is not exactly what was charged.
 func marks(cost app.Cost) []string {
 	var marks []string
-	if cost.Partial {
+	if cost.PerTaskPartial {
 		marks = append(marks, partial)
 	}
 	switch {

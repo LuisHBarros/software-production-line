@@ -71,6 +71,8 @@ type exportedOutcomes struct {
 type exportedFirstPass struct {
 	Passed   int          `json:"passed_tasks"`
 	Finished int          `json:"finished_tasks"`
+	Partly   int          `json:"partly_imported_tasks"` // of the finished ones, and none of them passed
+	Imported int          `json:"imported_tasks_left_out"`
 	Rate     *json.Number `json:"rate"`
 }
 
@@ -90,6 +92,10 @@ type exportedCost struct {
 	Estimated exportedAmount `json:"estimated"`
 	PerTask   *json.Number   `json:"per_finished_task"`
 	Tasks     int            `json:"finished_tasks"`
+	Imported  int            `json:"imported_tasks_left_out"` // also those that are only partly imported
+
+	PerTaskUnknown int  `json:"per_finished_task_unknown_attempts"`
+	PerTaskPartial bool `json:"per_finished_task_partial"`
 }
 
 type exportedAmount struct {
@@ -183,16 +189,18 @@ func (f Filter) exported() map[string]*string {
 }
 
 func (m *Metrics) exportedFigures() exportedFigures {
-	cost := m.Cost
+	first, cost := m.FirstPass, m.Cost
 	return exportedFigures{
-		Attempts:  len(m.Attempts),
-		Outcomes:  exportedOutcomes(m.Outcomes),
-		Retries:   m.Retries,
-		FirstPass: exportedFirstPass{Passed: m.FirstPass.Passed, Finished: m.FirstPass.Finished, Rate: rate(m.FirstPass.Rate)},
+		Attempts: len(m.Attempts),
+		Outcomes: exportedOutcomes(m.Outcomes),
+		Retries:  m.Retries,
+		FirstPass: exportedFirstPass{Passed: first.Passed, Finished: first.Finished, Partly: first.PartlyImported,
+			Imported: first.Imported, Rate: rate(first.Rate)},
 		Durations: exportedDurations{Median: billionths(m.Durations.Median), P95: billionths(m.Durations.P95),
 			Attempts: m.Durations.Attempts, Unknown: m.Durations.Unknown},
 		Cost: exportedCost{Total: billionths(cost.Total), Partial: cost.Partial, Attempts: cost.Attempts, Unknown: cost.Unknown,
-			Reported: cost.Reported.exported(), Estimated: cost.Estimated.exported(), PerTask: billionths(cost.PerTask), Tasks: cost.Tasks},
+			Reported: cost.Reported.exported(), Estimated: cost.Estimated.exported(), PerTask: billionths(cost.PerTask), Tasks: cost.Tasks,
+			Imported: cost.Imported, PerTaskUnknown: cost.PerTaskUnknown, PerTaskPartial: cost.PerTaskPartial},
 		Decisions: len(m.Decisions),
 		Inferred:  len(m.Inferred),
 	}
@@ -264,7 +272,8 @@ func obeyed(char rune) bool {
 // column says which one it is. Each kind of row fills the columns that it has, and leaves the others empty.
 var (
 	// The sample is how many attempts the figure is about or, if it counts tasks, how many finished tasks. Unknown
-	// is how many attempts are missing in it, because nobody knows their value.
+	// is how many attempts are missing in it, because nobody knows their value. The tasks that a figure leaves out
+	// because of an import are figures of their own.
 	figureColumns  = []string{"name", "value", "sample", "unknown", "partial"}
 	commonColumns  = []string{"id", "feature"}
 	attemptColumns = []string{"run_id", "task", "stage", "attempt", "risk", "outcome", "reason", "retry", "started_at",
@@ -348,12 +357,16 @@ func (f exportedFigures) rows() [][]string {
 		{"finished_tasks", tasks},
 		{"first_pass_tasks", number(f.FirstPass.Passed), tasks},
 		{"first_pass_rate", decimal(f.FirstPass.Rate), tasks},
+		{"partly_imported_tasks", number(f.FirstPass.Partly), tasks},
+		{"imported_tasks_left_out", number(f.FirstPass.Imported)},
 		{"median_duration_seconds", decimal(durations.Median), timed, untimed},
 		{"p95_duration_seconds", decimal(durations.P95), timed, untimed},
 		{"total_cost_usd", decimal(cost.Total), number(cost.Attempts), free, partial},
 		{"reported_cost_usd", decimal(cost.Reported.Total), number(cost.Reported.Attempts)},
 		{"estimated_cost_usd", decimal(cost.Estimated.Total), number(cost.Estimated.Attempts)},
-		{"cost_per_finished_task_usd", decimal(cost.PerTask), tasks, free, partial},
+		{"cost_per_finished_task_usd", decimal(cost.PerTask), number(cost.Tasks), number(cost.PerTaskUnknown),
+			strconv.FormatBool(cost.PerTaskPartial)},
+		{"cost_imported_tasks_left_out", number(cost.Imported)},
 		{"explicit_decisions", number(f.Decisions)},
 		{"inferred_interventions", number(f.Inferred)},
 	}

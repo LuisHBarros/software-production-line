@@ -147,6 +147,14 @@ a person may set: `APPROVED`, `REJECTED` or `DEFERRED`. A commit without a trail
 cancel can also come from a program, so they are `inferred`. The same event is stored once, also if spl
 reads it again.
 
+An import records the decisions too, because no later run finds them once the branch is merged. It leaves
+a manual commit to the next run.
+
+A task counts in the first-pass rate only if spl recorded one of its sessions, and in the cost per task
+only if an import has none of them. A task that is partly imported counts in the rate, but never as
+passed, and what spl recorded of its costs stays in the total. So a session that Git does not show never
+makes either figure look better than it was. The screen and the exports say how many tasks are left out.
+
 ## Alternatives Considered
 
 - go-git instead of the git CLI: rejected, the scripts use the CLI and must agree with spl.

@@ -33,6 +33,7 @@ func (o *Outcomes) add(outcome *store.AttemptOutcome) {
 // task is what the attempts at a task came to.
 type task struct {
 	finished bool
+	recorded bool            // spl saw at least one of the attempts
 	first    map[string]bool // for each stage, if its first attempt worked
 }
 
@@ -48,31 +49,41 @@ func (t *task) passed() bool {
 
 // tasksOf has the tasks of these attempts. With oneStage a task is finished with that stage.
 func tasksOf(attempts []Attempt, finishers map[int64]bool, oneStage bool) map[step]*task {
-	tasks := map[step]*task{} // the steps have no stage
+	tasks := map[step]*task{}
 	for _, one := range attempts {
 		if one.Task == nil {
 			continue
 		}
-		name := step{feature: one.Feature, task: *one.Task}
+		name := taskOf(one)
 		if tasks[name] == nil {
 			tasks[name] = &task{first: map[string]bool{}}
 		}
 		this := tasks[name]
 		isLast := oneStage || one.Stage == workflow.Build || one.Stage == workflow.FixExecution
 		this.finished = this.finished || isLast && finishers[one.ID]
+		this.recorded = this.recorded || !one.Imported
 		this.first[one.Stage] = this.first[one.Stage] || one.Number == 1 && one.Worked
 	}
 	return tasks
 }
 
-func firstPassOf(tasks map[step]*task) FirstPass {
+// firstPassOf also gets the tasks with an imported session, whatever the filter lets through.
+func firstPassOf(tasks map[step]*task, imported map[step]bool) FirstPass {
 	var found FirstPass
-	for _, one := range tasks {
-		if one.finished {
-			found.Finished++
-			if one.passed() {
-				found.Passed++
-			}
+	for name, one := range tasks {
+		if !one.finished {
+			continue
+		}
+		if !one.recorded {
+			found.Imported++
+			continue
+		}
+		found.Finished++
+		switch {
+		case imported[name]:
+			found.PartlyImported++
+		case one.passed():
+			found.Passed++
 		}
 	}
 	if found.Finished > 0 {
@@ -99,12 +110,15 @@ func durationsOf(attempts []Attempt) Durations {
 	return found
 }
 
-func costOf(attempts []Attempt, tasks int) Cost {
-	found := Cost{Tasks: tasks}
+func costOf(attempts []Attempt, tasks FirstPass) Cost {
+	found := Cost{Tasks: tasks.Finished - tasks.PartlyImported, Imported: tasks.Imported + tasks.PartlyImported}
 	var total, reported, estimated sum
 	for _, one := range attempts {
 		if one.CostNanoUSD == nil || one.CostSource == nil {
 			found.Unknown++
+			if !one.Imported {
+				found.PerTaskUnknown++
+			}
 			continue
 		}
 		total.add(*one.CostNanoUSD)
@@ -118,9 +132,9 @@ func costOf(attempts []Attempt, tasks int) Cost {
 	found.Reported = Amount{NanoUSD: reported.value(), Attempts: reported.count}
 	found.Estimated = Amount{NanoUSD: estimated.value(), Attempts: estimated.count}
 	if found.Total != nil {
-		found.Partial = found.Unknown > 0
-		if tasks > 0 {
-			found.PerTask = new(divide(*found.Total, int64(tasks)))
+		found.Partial, found.PerTaskPartial = found.Unknown > 0, found.PerTaskUnknown > 0
+		if found.Tasks > 0 {
+			found.PerTask = new(divide(*found.Total, int64(found.Tasks)))
 		}
 	}
 	return found
