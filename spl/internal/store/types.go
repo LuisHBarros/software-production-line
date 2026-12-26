@@ -80,7 +80,7 @@ type Run struct {
 	Args         *string // without secrets
 	StartedAt    time.Time
 	EndedAt      *time.Time
-	Outcome      *RunOutcome // nil while it runs
+	Outcome      *RunOutcome // nil while it runs, and for an import
 	ResultLine   *string
 	ExitCode     *int
 	ParentRunID  *int64
@@ -102,7 +102,7 @@ type Attempt struct {
 	RouteRule *string
 	StartedAt time.Time
 	EndedAt   *time.Time
-	Outcome   *AttemptOutcome // nil while it runs
+	Outcome   *AttemptOutcome // nil while it runs, and if Git does not say it for an import
 	Reason    *string
 	TokensIn  *int64
 	TokensOut *int64

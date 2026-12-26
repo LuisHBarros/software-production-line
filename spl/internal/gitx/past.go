@@ -18,6 +18,7 @@ type Past struct {
 	Authored  time.Time // it stays when the commit is written again, for example by a rebase
 	Committed time.Time
 	Subject   string
+	Message   string // all of it
 }
 
 // Version is a file as a commit left it.
@@ -32,6 +33,7 @@ type Version struct {
 const (
 	diffTree  = "diff-tree"
 	fromInput = "--stdin" // the commits
+	catFile   = "cat-file"
 )
 
 // fullSHA is what Git calls an object. Anything else could be an option.
@@ -53,16 +55,16 @@ func (r Repository) Past(base string, tips []string) ([]Past, error) {
 	for _, ref := range git.bases(base) {
 		input.WriteString("^" + ref + "\n")
 	}
-	const fields = 8
+	const fields = 9
 	out := git.run(input.String(), false, "rev-list", "--topo-order", "--ignore-missing", fromInput,
-		"--format=%x00%(trailers:key=Production-Line,valueonly)%x00%P%x00%ae%x00%at%x00%ct%x00%s%x00")
+		"--format=%x00%(trailers:key=Production-Line,valueonly)%x00%P%x00%ae%x00%at%x00%ct%x00%s%x00%B%x00")
 	// "commit <SHA>", and the values of the format, with a NUL after each.
 	parts := strings.Split(out, "\x00")
 	var found []Past
 	for ; len(parts) >= fields-1; parts = parts[fields-1:] {
 		sha := strings.TrimPrefix(strings.TrimSpace(parts[0]), "commit ")
 		found = append(found, Past{Commit: newCommit(sha, parts[1]), Parents: strings.Fields(parts[2]),
-			Author: parts[3], Authored: seconds(parts[4]), Committed: seconds(parts[5]), Subject: parts[6]})
+			Author: parts[3], Authored: seconds(parts[4]), Committed: seconds(parts[5]), Subject: parts[6], Message: parts[7]})
 	}
 	return found, git.err
 }
@@ -101,6 +103,34 @@ func (r Repository) Versions(commits, paths []string, counts func(path string) b
 	return found, git.err
 }
 
+// Texts has a file as each of these commits has it, by the SHA of the commit. Those without the file are left out.
+func (r Repository) Texts(commits []string, path string) (map[string]string, error) {
+	git, err := r.background()
+	if err != nil || len(commits) == 0 {
+		return nil, err
+	}
+	var input strings.Builder
+	for _, one := range commits {
+		input.WriteString(one + ":" + path + "\n")
+	}
+	// A line for each commit: "<object> blob <size>", or what else is there.
+	lines := strings.Split(git.run(input.String(), false, catFile, "--batch-check"), "\n")
+	var files []change
+	for i, one := range commits {
+		if git.err == nil && i < len(lines) {
+			if object, _, ok := strings.Cut(lines[i], " blob "); ok && fullSHA.MatchString(object) {
+				files = append(files, change{commit: one, object: object})
+			}
+		}
+	}
+	texts := git.texts(files)
+	found := map[string]string{}
+	for _, one := range files {
+		found[one.commit] = texts[one.object]
+	}
+	return found, git.err
+}
+
 // Missing has those of these commits that Git has removed, as it does after a while with what no branch has.
 func (r Repository) Missing(commits []string) (map[string]bool, error) {
 	git, err := r.background()
@@ -108,7 +138,7 @@ func (r Repository) Missing(commits []string) (map[string]bool, error) {
 		return nil, err
 	}
 	found := map[string]bool{}
-	for line := range strings.Lines(git.run(strings.Join(commits, "\n")+"\n", false, "cat-file", "--batch-check")) {
+	for line := range strings.Lines(git.run(strings.Join(commits, "\n")+"\n", false, catFile, "--batch-check")) {
 		if commit, ok := strings.CutSuffix(strings.TrimSpace(line), " missing"); ok {
 			found[commit] = true
 		}
@@ -221,7 +251,7 @@ func (r *reader) texts(changes []change) map[string]string {
 		return found
 	}
 	// "<object> blob <size>" and the text, each with a line break after it.
-	out := r.run(input.String(), false, "cat-file", "--batch")
+	out := r.run(input.String(), false, catFile, "--batch")
 	for out != "" {
 		var about string
 		about, out, _ = strings.Cut(out, "\n")
