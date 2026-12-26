@@ -627,7 +627,7 @@ and the quality gates pass.
   section of `README.md`, and that expects the word decisions in the line of `spl import`. Before the fix the
   section is missing.
 
-- [ ] FIX-007 — Print no control character in the last messages of spl
+- [x] FIX-007 — Print no control character in the last messages of spl
 
   Finding: R-006
   Severity: P3
