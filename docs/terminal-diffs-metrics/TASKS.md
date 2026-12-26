@@ -200,7 +200,7 @@ and the quality gates pass.
   - Tests that a NULL cost reads back as unknown, that two connections from two worktrees write
     without losing rows, and that migrations run twice without change.
 
-- [ ] T12 — Run ralph.sh and record what it does
+- [x] T12 — Run ralph.sh and record what it does
 
   Requirements: AC-05, AC-08
   Depends on: T04, T11

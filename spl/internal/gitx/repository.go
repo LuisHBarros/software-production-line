@@ -158,6 +158,28 @@ func (r Repository) CommonDirectory() (string, error) {
 	return filepath.Join(root, directory), err
 }
 
+// Head is the branch, which is empty if HEAD is on none, and the SHA of its commit.
+func (r Repository) Head() (branch, sha string, err error) {
+	git, err := r.reader()
+	if err != nil {
+		return "", "", err
+	}
+	branch = git.branch()
+	sha = git.head()
+	return branch, sha, git.err
+}
+
+// SessionFile is where the loop keeps what it knows about a session of this feature that it has not
+// accepted: state_file in scripts/loop/session.sh.
+func (r Repository) SessionFile(branch, feature string) (string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return "", err
+	}
+	file := git.sessionFile(git.line(revParse, "--absolute-git-dir"), branch, feature)
+	return file, git.err
+}
+
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there
 // is no such file. Of a key that is there more than once it has the last value.
 func Recorded(file string) (map[string]string, error) {

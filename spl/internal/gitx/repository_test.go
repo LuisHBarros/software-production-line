@@ -275,3 +275,39 @@ func TestRecordedAllHasEveryValueOfAKey(t *testing.T) {
 		t.Errorf("without a file: %q and %v, want nothing", values, err)
 	}
 }
+
+func TestHeadIsTheBranchAndItsCommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	sha := git(t, root, "rev-parse", "HEAD")
+	// With a tag of the same name Git shows a longer name of the branch.
+	git(t, root, "tag", "feature/x", "main^")
+	for _, want := range []string{"feature/x", ""} {
+		branch, head, err := gitx.Repository{Root: root}.Head()
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, "the branch", branch, want)
+		expect(t, "the commit", head, sha)
+		git(t, root, "switch", "-q", "--detach")
+	}
+
+	empty := t.TempDir()
+	git(t, empty, "init", "-q")
+	if _, _, err := (gitx.Repository{Root: empty}).Head(); err == nil {
+		t.Error("a repository without a commit is no error")
+	}
+}
+
+func TestSessionFileIsTheOneOfTheLoop(t *testing.T) {
+	root := testrepo.New(t, "go")
+	other := filepath.Join(t.TempDir(), "worktree")
+	git(t, root, "worktree", "add", "-q", "-b", "other", other)
+	for _, test := range []struct{ root, branch string }{{root, "feature/x"}, {other, "other"}} {
+		file, err := gitx.Repository{Root: test.root}.SessionFile(test.branch, feature)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := loop(t, test.root, `branch=$1 feature=$2; state_file`, test.branch, feature)
+		expect(t, "the file", file, strings.TrimSpace(found))
+	}
+}

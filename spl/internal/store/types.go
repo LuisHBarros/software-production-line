@@ -83,6 +83,14 @@ type Attempt struct {
 	LogPath   *string
 }
 
+// RedVerdict says if the tests of an attempt failed as they should before the code was there.
+type RedVerdict struct {
+	AttemptID int64
+	Valid     bool
+	Reasons   *string // why it is not valid
+	Evidence  string  // the text of the file that the loop wrote for a person
+}
+
 // Event is something that a run said or did.
 type Event struct {
 	ID        int64 // AddEvent sets it

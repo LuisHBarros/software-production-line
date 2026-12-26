@@ -1,4 +1,4 @@
-// Command spl shows where a feature of the production line stands.
+// Command spl shows where a feature of the production line stands, and runs its loop.
 package main
 
 import (
@@ -17,8 +17,9 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run returns the exit code: 1 if the command failed, and 2 if it does not exist.
-func run(args []string, stdout, stderr io.Writer) int {
+// run returns the exit code: 1 if the command failed, and 2 if it does not exist. The one of spl loop is the
+// one of the loop.
+func run(args []string, stdout, stderr *os.File) int {
 	switch {
 	case len(args) == 0 && inTerminal():
 		return home(stderr)
@@ -28,6 +29,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return status(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "diff":
 		return diff(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "loop":
+		return loop(args[1:], stdout, stderr)
 	}
 	return usage(stderr)
 }
@@ -57,6 +60,7 @@ func version(stdout, stderr io.Writer) int {
 func usage(stderr io.Writer) int {
 	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
+		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
 		"       spl (in a terminal, to open the app)")
 	return 2
 }

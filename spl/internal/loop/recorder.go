@@ -1,0 +1,307 @@
+package loop
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
+	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/store"
+	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
+)
+
+// About is what the arguments of the loop say about a run.
+type About struct {
+	Root      string // of the worktree
+	Feature   string // its directory, relative to the root, or as it was typed if there is none
+	Framework string // the directory of the framework
+	Adapter   string
+	Args      []string // all of them, as they were typed
+	AgentArgs []string // those for the agent
+}
+
+// Recorder turns the lines of the loop into a run, its attempts and their events.
+//
+// A session can print anything, also lines like those of the loop, for example if it works on this
+// framework. So a session counts only if the state file of the loop has it too, a verdict only with the
+// path of its evidence, and the result is the last one of the output. What the loop does next corrects
+// the rest.
+type Recorder struct {
+	about       About
+	repository  gitx.Repository
+	sessionFile string // the state file of the loop
+	evidence    string // the start of the paths of the evidence
+	model       *string
+	effort      *string
+
+	mutex   sync.Mutex // the output has two streams
+	out     *writer
+	run     store.Run
+	current *session // the last one that the loop started
+	result  *Line    // the last one that looks like it
+	usage   string   // the problem with the arguments
+}
+
+type session struct {
+	*row
+	task    string
+	attempt store.Attempt
+	verdict *store.RedVerdict
+}
+
+// is says if this is the session of a line or of a state file.
+func (s *session) is(task, stage string) bool {
+	return s != nil && s.task == task && s.attempt.Stage == stage
+}
+
+// NewRecorder looks at the repository before the loop starts. An error says why the run cannot be recorded.
+func NewRecorder(about About) (*Recorder, error) {
+	r := &Recorder{about: about, repository: gitx.Repository{Root: about.Root}}
+	branch, head, err := r.repository.Head()
+	if err != nil {
+		return nil, err
+	}
+	directory, err := r.repository.Directory()
+	if err != nil {
+		return nil, err
+	}
+	if r.sessionFile, err = r.repository.SessionFile(branch, about.Feature); err != nil {
+		return nil, err
+	}
+	r.evidence = filepath.Join(directory, "production-line-red", filepath.Base(about.Feature)+"-")
+	r.model, r.effort = agents.Settings(agents.Tool(about.Adapter), about.AgentArgs)
+	r.run = store.Run{Kind: store.Loop, Feature: about.Feature, Branch: branch, Worktree: about.Root,
+		StartSHA: head, FrameworkSHA: commitOf(about.Framework), Adapter: about.Adapter}
+	return r, nil
+}
+
+// commitOf is the commit of the framework, or nil if it is no repository of its own.
+func commitOf(framework string) *string {
+	if _, err := os.Stat(filepath.Join(framework, ".git")); err != nil {
+		return nil
+	}
+	_, head, err := gitx.Repository{Root: framework}.Head()
+	if err != nil {
+		return nil
+	}
+	return &head
+}
+
+func (r *Recorder) started(at time.Time) {
+	r.run.StartedAt = at
+	r.out = newWriter(r.about.Root)
+	r.out.addRun(r.run, r.about.Args)
+}
+
+// output hears a line that the loop, or something that it runs, printed.
+func (r *Recorder) output(text string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	line, at := Read(text), time.Now()
+	switch line.Kind {
+	case Other:
+		return
+	case Result:
+		r.result = &line
+		return // it is an event if it is the last one
+	case Session:
+		if !r.opens(line, at) {
+			line.Kind = Log
+		}
+	case Red:
+		if !r.judges(line, at) {
+			line.Kind = Log
+		}
+	case Finished:
+		if r.current == nil || r.current.task != line.Task {
+			r.out.addEvent(nil, at, line.Kind, line.Text) // an earlier task: they all come at the end
+			return
+		}
+		r.ends(store.Accepted, at)
+	}
+	r.event(line, at)
+}
+
+// problem hears a line on stderr. The loop prints there only what is wrong with its arguments.
+func (r *Recorder) problem(text string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	if r.usage == "" && strings.HasPrefix(text, name) {
+		r.usage = text
+		r.event(Line{Kind: Usage, Text: text}, time.Now())
+	}
+}
+
+func (r *Recorder) event(line Line, at time.Time) {
+	if r.current == nil {
+		r.out.addEvent(nil, at, line.Kind, line.Text)
+		return
+	}
+	r.out.addEvent(r.current.row, at, line.Kind, line.Text)
+}
+
+// opens starts an attempt, and is false if the loop has not started this session now. The loop starts
+// one only after it has accepted the session before.
+func (r *Recorder) opens(line Line, at time.Time) bool {
+	state, err := gitx.Recorded(r.sessionFile)
+	if err != nil || state["task"] != line.Task || state["stage"] != line.Stage || r.current.is(line.Task, line.Stage) {
+		return false
+	}
+	before := state["before"]
+	if last := r.current; last != nil {
+		last.attempt.AfterSHA = &before
+		if last.ended(store.RedValid) {
+			r.out.updateAttempt(last.row, last.attempt)
+		} else {
+			r.ends(store.Accepted, at)
+		}
+	}
+	attempt := store.Attempt{Task: &line.Task, Stage: line.Stage, Risk: r.risk(line.Task), BeforeSHA: before,
+		Tool: new(agents.Tool(r.about.Adapter)), Model: r.model, Effort: r.effort, StartedAt: at}
+	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, attempt: attempt}
+	return true
+}
+
+// ended says if the last session has this outcome so far.
+func (s *session) ended(outcome store.AttemptOutcome) bool {
+	return s.attempt.Outcome != nil && *s.attempt.Outcome == outcome
+}
+
+// ends gives the last session an outcome, which can still change.
+func (r *Recorder) ends(outcome store.AttemptOutcome, at time.Time) {
+	r.current.attempt.Outcome, r.current.attempt.EndedAt = &outcome, &at
+	r.out.updateAttempt(r.current.row, r.current.attempt)
+}
+
+// risk is the field Risk of a task, as TASKS.md has it when the session starts.
+func (r *Recorder) risk(task string) *string {
+	file := filepath.Join(r.about.Root, r.about.Feature, "TASKS.md")
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	for _, found := range artifacts.TasksIn(file, string(text)) {
+		if found.ID != task {
+			continue
+		}
+		for _, field := range found.Fields {
+			if field.Name == "Risk" && field.Lines[0].Text != "" {
+				return &field.Lines[0].Text
+			}
+		}
+	}
+	return nil
+}
+
+// judges saves a verdict with its evidence, which the next one replaces. It is false if the verdict is not
+// about the last session: the loop also judges the tests of an earlier run again.
+func (r *Recorder) judges(line Line, at time.Time) bool {
+	evidence := line.Evidence
+	if !filepath.IsAbs(evidence) {
+		evidence = filepath.Join(r.about.Root, evidence)
+	}
+	if evidence != r.evidence+line.Task {
+		return false
+	}
+	if !r.current.is(line.Task, workflow.Test) && !r.current.is(line.Task, workflow.FixExecution) {
+		return r.current == nil
+	}
+	text, err := os.ReadFile(evidence)
+	if err != nil {
+		return false
+	}
+	r.current.verdict = &store.RedVerdict{Valid: line.Valid, Evidence: string(text)}
+	r.out.setVerdict(r.current.row, *r.current.verdict)
+	switch {
+	case !line.Valid:
+		r.ends(store.RedRejected, at)
+	case r.current.attempt.Stage == workflow.Test:
+		r.ends(store.RedValid, at)
+	}
+	return true // the fix is not accepted yet
+}
+
+// ended writes how the run ended. The error says why something is not in the database.
+func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	at := time.Now()
+	r.run.EndedAt, r.run.ExitCode = &at, &code
+	if _, head, err := r.repository.Head(); err == nil {
+		r.run.EndSHA = &head
+	}
+	outcome := store.RunUnknown
+	switch {
+	case r.usage != "":
+		outcome, r.run.ResultLine = store.RunUsage, &r.usage
+	case state.Signaled():
+		r.result = nil // a loop that was killed did not get to its last line, so a session printed it
+	case r.result != nil:
+		outcome, r.run.ResultLine = r.result.Outcome, &r.result.Text
+		r.out.addEvent(nil, at, Result, r.result.Text)
+	}
+	r.run.Outcome = &outcome
+	if r.current != nil {
+		r.endsWith(at)
+	}
+	r.out.updateRun(r.run, r.about.Args)
+	return r.out.finish()
+}
+
+// endsWith settles the last session by the result of the loop.
+func (r *Recorder) endsWith(at time.Time) {
+	last := r.current
+	switch {
+	case r.result == nil:
+		// It prints which tasks are finished only right before the result.
+		if last.attempt.Outcome == nil || last.ended(store.Accepted) {
+			last.attempt.Reason = new("no result line")
+			r.ends(store.Failed, at)
+			return // nobody checked what it did, and it can still run
+		}
+		last.attempt.AfterSHA = r.run.EndSHA
+	case last.is(r.result.Task, r.result.Stage):
+		r.fails(at)
+		return
+	default:
+		last.attempt.AfterSHA = r.run.EndSHA
+		if last.attempt.Outcome == nil {
+			r.ends(store.Accepted, at)
+			return
+		}
+	}
+	r.out.updateAttempt(last.row, last.attempt)
+}
+
+// fails ends the last session with the reason of the result.
+func (r *Recorder) fails(at time.Time) {
+	last, reason := r.current, r.result.Reason
+	last.attempt.Reason = &reason
+	if state, err := gitx.Recorded(r.sessionFile); err == nil && last.is(state["task"], state["stage"]) && state["ended"] != "" {
+		last.attempt.AfterSHA = new(state["ended"])
+	}
+	outcome := store.Failed
+	why, rejected := strings.CutPrefix(reason, "red is not valid: ")
+	switch {
+	case rejected:
+		outcome = store.RedRejected
+		if last.verdict != nil && !last.verdict.Valid {
+			last.verdict.Reasons = &why
+			r.out.setVerdict(last.row, *last.verdict)
+			at = *last.attempt.EndedAt
+		}
+	case reason == interrupted:
+		outcome = store.Cancelled
+	case strings.HasPrefix(reason, "the session took longer than "):
+		outcome = store.TimedOut
+	}
+	r.ends(outcome, at)
+}
+
+// hurry gives up soon what cannot be written.
+func (r *Recorder) hurry() { time.AfterFunc(again, r.out.stop) }
