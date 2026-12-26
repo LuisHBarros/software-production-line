@@ -552,30 +552,35 @@ func TestTheChosenFeatureStaysChosen(t *testing.T) {
 // The answer comes after the person went on to another screen, which stays as it is.
 func TestTheStatusDoesNotDisturbAnotherScreen(t *testing.T) {
 	for name, screen := range map[string]rune{"findings": 'f', "metrics": 'm', "diff": 'd', "help": '?'} {
-		for _, fails := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, error %v", name, fails), func(t *testing.T) {
-				project := settled(t)
-				p := use(t, project, size{60, 8})
-				reading := p.start(letter('r'))
-				p.press(letter(screen), down)
-				before := p.colored()
-				show := func() {}
-				if fails {
-					show = hide(t, project)
-				} else {
-					decide(t, project, "PENDING")
-				}
-				p.run(reading)
-				if after := p.colored(); after != before {
-					t.Errorf("the screen was\n%s\nand is\n%s", before, after)
-				}
-				show()
+		t.Run(name, func(t *testing.T) {
+			project := settled(t)
+			p := use(t, project, size{60, 8})
+			p.stays(screen, func() { decide(t, project, "PENDING") })
+		})
+		t.Run(name+", with an error", func(t *testing.T) {
+			project := settled(t)
+			p := use(t, project, size{60, 8})
+			show := func() { t.Error("the project was not hidden") }
+			p.stays(screen, func() { show = hide(t, project) })
+			show()
+			if screen != '?' { // the way back from the help does not read the status again
 				p.press(escape)
-				if screen != '?' { // which does not read it again
-					contains(t, p.screen(), "Next action")
-				}
-			})
-		}
+				contains(t, p.screen(), "Next action")
+			}
+		})
+	}
+}
+
+// stays opens a screen before the status is there, and compares what it shows before and after the answer.
+func (p *person) stays(screen rune, change func()) {
+	p.Helper()
+	reading := p.start(letter('r'))
+	p.press(letter(screen), down)
+	before := p.colored()
+	change()
+	p.run(reading)
+	if after := p.colored(); after != before {
+		p.Errorf("the screen was\n%s\nand is\n%s", before, after)
 	}
 }
 
