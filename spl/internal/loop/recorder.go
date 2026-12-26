@@ -2,6 +2,7 @@ package loop
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
 )
@@ -37,6 +39,8 @@ type Recorder struct {
 	repository  gitx.Repository
 	sessionFile string // the state file of the loop
 	evidence    string // the start of the paths of the evidence
+	logs        string // the directory of the log files
+	secrets     *redact.Secrets
 	model       *string
 	effort      *string
 
@@ -46,6 +50,7 @@ type Recorder struct {
 	current *session // the last one that the loop started
 	result  *Line    // the last one that looks like it
 	lost    bool     // a session may be missing
+	unknown error    // why a session has no log
 	usage   string   // the problem with the arguments
 }
 
@@ -55,6 +60,7 @@ type session struct {
 	since   time.Time // when the loop wrote the state file for it, by the clock of the file system
 	attempt store.Attempt
 	verdict *store.RedVerdict
+	log     *sessionLog // or nil
 }
 
 // is says if this is the session of a line or of a state file.
@@ -64,7 +70,7 @@ func (s *session) is(task, stage string) bool {
 
 // NewRecorder looks at the repository before the loop starts. An error says why the run cannot be recorded.
 func NewRecorder(about About) (*Recorder, error) {
-	r := &Recorder{about: about, repository: gitx.Repository{Root: about.Root}}
+	r := &Recorder{about: about, repository: gitx.Repository{Root: about.Root}, secrets: redact.New(os.Environ())}
 	branch, head, err := r.repository.Head()
 	if err != nil {
 		return nil, err
@@ -76,9 +82,18 @@ func NewRecorder(about About) (*Recorder, error) {
 	if r.sessionFile, err = r.repository.SessionFile(branch, about.Feature); err != nil {
 		return nil, err
 	}
+	stored, err := store.Directory(about.Root)
+	if err != nil {
+		return nil, err
+	}
+	r.logs = filepath.Join(stored, "logs")
 	r.evidence = filepath.Join(directory, "production-line-red", filepath.Base(about.Feature)+"-")
 	r.model, r.effort = agents.Settings(agents.Tool(about.Adapter), about.AgentArgs)
-	r.run = store.Run{Kind: store.Loop, Feature: about.Feature, Branch: branch, Worktree: about.Root,
+	feature := about.Feature
+	if _, err := os.Stat(filepath.Join(about.Root, feature)); err != nil {
+		feature = r.secrets.Text(feature) // anything can be typed there
+	}
+	r.run = store.Run{Kind: store.Loop, Feature: feature, Branch: branch, Worktree: about.Root,
 		StartSHA: head, FrameworkSHA: commitOf(about.Framework), Adapter: about.Adapter}
 	return r, nil
 }
@@ -97,7 +112,7 @@ func commitOf(framework string) *string {
 
 func (r *Recorder) started(at time.Time) {
 	r.run.StartedAt = at
-	r.out = newWriter(r.about.Root)
+	r.out = newWriter(r.about.Root, r.secrets)
 	r.out.addRun(r.run, r.about.Args)
 }
 
@@ -106,6 +121,13 @@ func (r *Recorder) output(text string, late bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	line, at := Read(text), time.Now()
+	if words := len(line.Text); words > 0 && words < len(text) {
+		// A session was cut in the middle of a line. In the log the loop begins a new one, because the rest
+		// can be a part of a secret, which would hide in the log of the next session.
+		r.log(text[:len(text)-words])
+		text = line.Text
+	}
+	defer r.log(text) // after the first line of a session, which opens its log
 	switch line.Kind {
 	case Other:
 		return
@@ -129,6 +151,25 @@ func (r *Recorder) output(text string, late bool) {
 		r.ends(store.Accepted, at)
 	}
 	r.event(line, at)
+}
+
+// log adds a line to the log of the last session. What comes before the first one has no log.
+func (r *Recorder) log(text string) {
+	if r.current != nil && r.current.log != nil {
+		r.current.log.add(text)
+	}
+}
+
+// openLog makes the log of a session that starts. Without one the loop goes on.
+func (r *Recorder) openLog(at time.Time, task, stage string) *sessionLog {
+	file, err := createLog(r.logs, at, task, stage)
+	if err != nil {
+		if r.unknown == nil {
+			r.unknown = fmt.Errorf("the log of %s %s: %w", task, stage, err)
+		}
+		return nil
+	}
+	return r.out.log(file)
 }
 
 // problem hears a line on stderr. The loop prints there only what is wrong with its arguments.
@@ -171,7 +212,11 @@ func (r *Recorder) opens(line Line, at time.Time) bool {
 	}
 	attempt := store.Attempt{Task: &line.Task, Stage: line.Stage, Risk: r.risk(line.Task), BeforeSHA: before,
 		Tool: new(agents.Tool(r.about.Adapter)), Model: r.model, Effort: r.effort, StartedAt: at}
-	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, since: info.ModTime(), attempt: attempt}
+	log := r.openLog(at, line.Task, line.Stage)
+	if log != nil {
+		attempt.LogPath = new(log.name())
+	}
+	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, since: info.ModTime(), attempt: attempt, log: log}
 	return true
 }
 
@@ -264,6 +309,9 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 	r.out.updateRun(r.run, r.about.Args)
 	if err := r.out.finish(); err != nil {
 		return err
+	}
+	if r.unknown != nil {
+		return r.unknown
 	}
 	if r.lost {
 		return errors.New("the output was paused for so long that a session may be missing")

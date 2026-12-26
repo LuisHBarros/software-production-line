@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
@@ -21,14 +22,16 @@ const (
 )
 
 // writer writes a run to the database in its own time, so that the loop never waits for it. It is the
-// only code that writes what a loop says, and nothing is redacted before it: the arguments, the last
-// line, the reasons, the evidence and the texts of the events.
+// only code that writes what a loop says to the database, and it takes the secrets out: from the arguments,
+// the last line, the reasons, the evidence and the texts of the events. It does that in its own time too.
 //
 // What cannot be written waits and is tried again until the loop has ended, because another program can
 // have locked the database for a while.
 type writer struct {
-	root string
-	run  int64 // the ID of the run. Only the steps use it, one after the other
+	root    string
+	secrets *redact.Secrets
+	run     int64 // the ID of the run. Only the steps use it, one after the other
+	logs    []*sessionLog
 
 	mutex   sync.Mutex
 	waiting []step
@@ -36,6 +39,7 @@ type writer struct {
 	ended   chan struct{} // closed when nothing more comes
 	result  chan error
 	stop    context.CancelFunc
+	stopped <-chan struct{}
 }
 
 // step is one change of the database.
@@ -47,9 +51,10 @@ type row struct {
 	number int
 }
 
-func newWriter(root string) *writer {
+func newWriter(root string, secrets *redact.Secrets) *writer {
 	ctx, stop := context.WithCancel(context.Background())
-	w := &writer{root: root, more: make(chan struct{}, 1), ended: make(chan struct{}), result: make(chan error, 1), stop: stop}
+	w := &writer{root: root, secrets: secrets, more: make(chan struct{}, 1), ended: make(chan struct{}),
+		result: make(chan error, 1), stop: stop, stopped: ctx.Done()}
 	go func() { w.result <- w.write(ctx) }()
 	return w
 }
@@ -57,14 +62,45 @@ func newWriter(root string) *writer {
 // finish waits until everything is written, but not for long. The error says why something is not.
 func (w *writer) finish() error {
 	close(w.ended)
+	w.endLog()
 	defer time.AfterFunc(patience, w.stop).Stop()
 	defer w.stop()
-	return <-w.result
+	problem := <-w.result
+	for _, log := range w.logs {
+		if err := log.finish(w.stopped); problem == nil {
+			problem = err
+		}
+	}
+	return problem
+}
+
+// log starts to write the log of a session, and ends the one before it.
+func (w *writer) log(file *os.File) *sessionLog {
+	w.endLog()
+	log := newLog(file, w.secrets)
+	w.logs = append(w.logs, log)
+	return log
+}
+
+func (w *writer) endLog() {
+	if last := len(w.logs) - 1; last >= 0 {
+		w.logs[last].end()
+	}
+}
+
+// hide takes the secrets out of values, if they are known. It leaves alone what they point to, because the
+// recorder still reads it.
+func (w *writer) hide(values ...**string) {
+	for _, value := range values {
+		if *value != nil {
+			*value = new(w.secrets.Text(**value))
+		}
+	}
 }
 
 func (w *writer) addRun(run store.Run, args []string) {
-	run.Args = asJSON(args)
 	w.add(func(ctx context.Context, db *store.Store) error {
+		run := w.hideRun(run, args)
 		err := db.AddRun(ctx, &run)
 		w.run = run.ID
 		return err
@@ -72,16 +108,23 @@ func (w *writer) addRun(run store.Run, args []string) {
 }
 
 func (w *writer) updateRun(run store.Run, args []string) {
-	run.Args = asJSON(args)
 	w.add(func(ctx context.Context, db *store.Store) error {
+		run := w.hideRun(run, args)
 		run.ID = w.run
 		return db.UpdateRun(ctx, run)
 	})
 }
 
+func (w *writer) hideRun(run store.Run, args []string) store.Run {
+	run.Args, run.Adapter = asJSON(w.secrets.Args(args)), w.secrets.Text(run.Adapter)
+	w.hide(&run.ResultLine)
+	return run
+}
+
 func (w *writer) startAttempt(attempt store.Attempt) *row {
 	started := &row{}
 	w.add(func(ctx context.Context, db *store.Store) error {
+		attempt := w.hideAttempt(attempt)
 		attempt.RunID = w.run
 		err := db.StartAttempt(ctx, &attempt)
 		started.id, started.number = attempt.ID, attempt.Number
@@ -92,14 +135,22 @@ func (w *writer) startAttempt(attempt store.Attempt) *row {
 
 func (w *writer) updateAttempt(started *row, attempt store.Attempt) {
 	w.add(func(ctx context.Context, db *store.Store) error {
+		attempt := w.hideAttempt(attempt)
 		attempt.ID, attempt.RunID, attempt.Number = started.id, w.run, started.number
 		return db.UpdateAttempt(ctx, attempt)
 	})
 }
 
+func (w *writer) hideAttempt(attempt store.Attempt) store.Attempt {
+	w.hide(&attempt.Tool, &attempt.Model, &attempt.Effort, &attempt.Reason)
+	return attempt
+}
+
 func (w *writer) setVerdict(started *row, verdict store.RedVerdict) {
 	w.add(func(ctx context.Context, db *store.Store) error {
-		verdict.AttemptID = started.id
+		verdict := verdict
+		verdict.AttemptID, verdict.Evidence = started.id, w.secrets.Text(verdict.Evidence)
+		w.hide(&verdict.Reasons)
 		return db.SetRedVerdict(ctx, verdict)
 	})
 }
@@ -107,7 +158,7 @@ func (w *writer) setVerdict(started *row, verdict store.RedVerdict) {
 // addEvent adds an event of an attempt, or of none if that is nil.
 func (w *writer) addEvent(started *row, at time.Time, kind Kind, text string) {
 	w.add(func(ctx context.Context, db *store.Store) error {
-		event := store.Event{RunID: w.run, At: at, Kind: string(kind), Text: text}
+		event := store.Event{RunID: w.run, At: at, Kind: string(kind), Text: w.secrets.Text(text)}
 		if started != nil {
 			event.AttemptID = &started.id
 		}
