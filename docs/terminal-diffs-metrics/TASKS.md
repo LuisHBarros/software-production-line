@@ -348,7 +348,7 @@ and the quality gates pass.
   Verification:
   - teatest golden files for the screen and one drill-down.
 
-- [ ] T18 — Export metrics to JSON and CSV
+- [x] T18 — Export metrics to JSON and CSV
 
   Requirements: AC-07
   Depends on: T16
