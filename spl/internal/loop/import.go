@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -49,15 +50,22 @@ func Import(ctx context.Context, root, feature string) (*Imported, error) {
 	const tries = 10
 	for range tries {
 		var imported *Imported
-		if imported, err = importInto(ctx, db, root, base, feature); !errors.Is(err, store.ErrChanged) {
+		if imported, err = importInto(ctx, db, root, base, feature); !errors.Is(err, store.ErrChanged) && !errors.Is(err, errMoved) {
 			return imported, err
 		}
+	}
+	if errors.Is(err, errMoved) {
+		return nil, err
 	}
 	return nil, fmt.Errorf("the database %s: %w", db.Path(), err)
 }
 
+// errMoved says that what was read of the branch can end in the middle of a session.
+var errMoved = errors.New("the branch changed while it was read: import again")
+
 func importInto(ctx context.Context, db *store.Store, root, base, feature string) (*Imported, error) {
 	i := &importer{repository: gitx.Repository{Root: root}, base: base, feature: feature, tasks: map[string]map[string]artifacts.Task{}}
+	now := time.Now() // before the commits are read, so that later ones are not taken for them
 	last, err := i.readDatabase(ctx, db)
 	if err != nil {
 		return nil, fmt.Errorf("the database %s: %w", db.Path(), err)
@@ -72,6 +80,10 @@ func importInto(ctx context.Context, db *store.Store, root, base, feature string
 	if err := i.readLoop(); err != nil {
 		return nil, err
 	}
+	// A loop can have ended since then, after a last commit of its session.
+	if newBranch, newHead, err := i.repository.Head(); err != nil || newBranch != branch || newHead != head {
+		return nil, cmp.Or(err, errMoved)
+	}
 	imported := &Imported{Branch: branch, Base: base, Commits: len(i.ours)}
 	i.findKnown()
 	sessions := i.sessions()
@@ -81,7 +93,7 @@ func importInto(ctx context.Context, db *store.Store, root, base, feature string
 	if err := i.readTasks(); err != nil {
 		return nil, err
 	}
-	now, secrets := time.Now(), redact.New(os.Environ())
+	secrets := redact.New(os.Environ())
 	for _, one := range sessions {
 		imported.Attempts = append(imported.Attempts, i.attempt(one, now, secrets))
 	}
@@ -128,7 +140,7 @@ func (c *commit) stageOf() stage {
 type recorded struct {
 	store.Attempt
 	stage
-	imported bool
+	imported *time.Time     // when that was, or nil if spl saw the session
 	gone     bool           // HEAD does not have what it left, for example after a rebase
 	again    bool           // but it has the same in another commit
 	made     map[int64]bool // when somebody made its commits, as far as Git still has them, in seconds
@@ -144,17 +156,18 @@ func (i *importer) readDatabase(ctx context.Context, db *store.Store) (last int6
 	if err != nil {
 		return 0, err
 	}
-	kinds := map[int64]store.RunKind{}
+	ofFeature, imports := map[int64]bool{}, map[int64]*time.Time{}
 	for _, run := range runs {
-		if run.Feature == i.feature {
-			kinds[run.ID] = run.Kind
+		ofFeature[run.ID] = run.Feature == i.feature
+		if run.Kind == store.Import {
+			imports[run.ID] = &run.StartedAt
 		}
 	}
 	for _, one := range attempts {
 		last = one.ID
-		if kind := kinds[one.RunID]; kind != "" && one.Task != nil {
+		if ofFeature[one.RunID] && one.Task != nil {
 			i.recorded = append(i.recorded, &recorded{Attempt: one, stage: stage{*one.Task, one.Stage},
-				imported: kind == store.Import, made: map[int64]bool{}})
+				imported: imports[one.RunID], made: map[int64]bool{}})
 		}
 	}
 	return last, nil
@@ -195,8 +208,8 @@ func (i *importer) readGit(head string) error {
 // isOurs compares only the last part of the directory, because a trailer has no more.
 func (i *importer) isOurs(one *commit) bool { return one.Feature == filepath.Base(i.feature) }
 
-// readLoop reads what the loop knows. It comes after the commits: if no loop runs now, none of them is from a session
-// that can commit more, which would look like another session in the next import.
+// readLoop reads what the loop knows. It comes after the commits: if no loop runs now, and the branch is still the same,
+// none of them is from a session that commits more, which would look like another session in the next import.
 func (i *importer) readLoop() error {
 	state, err := gitx.Read(i.repository.Root, i.base, i.feature)
 	if err != nil {
@@ -262,8 +275,9 @@ func (i *importer) findRewritten(one *commit) {
 		return
 	}
 	i.known[one] = true
-	if from.imported && len(from.made) == 0 {
-		i.follow(one.stageOf(), one.SHA, nil) // only the time of the first commit is known
+	if from.imported != nil && len(from.made) == 0 {
+		// Only the time of the first commit is known, and that the import has read the last one.
+		i.follow(one.stageOf(), one.SHA, from.imported)
 	}
 }
 
@@ -329,8 +343,8 @@ func (i *importer) rewritten(one *commit) *recorded {
 // madeAt says if the session made a commit at this time, as far as somebody knows.
 func (r *recorded) madeAt(at time.Time) bool {
 	start := r.StartedAt.Truncate(time.Second)
-	if r.imported || r.EndedAt == nil {
-		return r.made[at.Unix()] || r.imported && at.Equal(start)
+	if r.imported != nil || r.EndedAt == nil {
+		return r.made[at.Unix()] || r.imported != nil && at.Equal(start)
 	}
 	return r.made[at.Unix()] || !at.Before(start) && !at.After(*r.EndedAt)
 }

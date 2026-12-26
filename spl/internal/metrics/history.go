@@ -76,11 +76,8 @@ type step struct{ feature, task, stage string }
 // last one, if a later run went on without another session.
 func (h *history) finishers() map[int64]bool {
 	found := map[int64]bool{}
-	after := later{}
-	for _, run := range h.runs {
-		after.addRun(run)
-	}
-	last := map[step]int64{} // 0 if that attempt did not finish the stage
+	after := newLater(h.runs)
+	last := map[step]lastOne{}
 	settled := map[step]bool{}
 	for _, one := range slices.Backward(h.attempts) {
 		if one.Task == nil {
@@ -90,21 +87,32 @@ func (h *history) finishers() map[int64]bool {
 		if one.Worked {
 			found[one.ID], settled[this] = true, true
 		}
-		if _, ok := last[this]; !ok {
-			last[this] = 0
+		if known, ok := last[this]; !ok || known.isReplacedBy(run) {
+			ending := lastOne{imported: run.Kind == store.Import}
 			if after.wentOn(run, this) {
-				last[this] = one.ID
+				ending.id = one.ID
 			}
+			last[this] = ending
 		}
 		after.addSession(run, this)
 	}
-	for this, id := range last {
-		if id != 0 && !settled[this] {
-			found[id] = true
+	for this, one := range last {
+		if one.id != 0 && !settled[this] {
+			found[one.id] = true
 		}
 	}
 	return found
 }
+
+// lastOne is the last attempt at a stage of a task.
+type lastOne struct {
+	id       int64 // 0 if it did not finish the stage
+	imported bool
+}
+
+// isReplacedBy says if an earlier attempt, of this run, counts instead. An import adds sessions that can be older than
+// those that the database had, so one that spl saw comes first.
+func (l lastOne) isReplacedBy(run store.Run) bool { return l.imported && run.Kind != store.Import }
 
 // later is what the loop did after an attempt, in each place.
 //
@@ -144,6 +152,14 @@ func (l later) at(run store.Run) []*progress {
 		found = append(found, l[where])
 	}
 	return found
+}
+
+func newLater(runs map[int64]store.Run) later {
+	l := later{}
+	for _, run := range runs {
+		l.addRun(run)
+	}
+	return l
 }
 
 func (l later) addRun(run store.Run) {
