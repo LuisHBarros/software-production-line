@@ -88,11 +88,6 @@ func (s Session) run(command []string, to *screen) (End, error) {
 		return End{}, err
 	}
 	defer ours.Close()
-	// The adapter names the agent as a shell does, so it is looked up in PATH as without spl.
-	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = s.Stdin, its, s.Stderr
-	cmd.Env = WithoutUsage(os.Environ())
-
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGQUIT)
 	// Then a write that nobody reads is an error, and does not end spl.
@@ -102,7 +97,7 @@ func (s Session) run(command []string, to *screen) (End, error) {
 		close(signals)
 	}()
 
-	err = cmd.Start()
+	cmd, err := s.start(command, its)
 	its.Close()
 	if err != nil {
 		fmt.Fprintf(s.Stderr, "spl: %v\n", err)
@@ -134,6 +129,28 @@ func (s Session) run(command []string, to *screen) (End, error) {
 		return End{Code: 128 + int(state.Signal()), Signal: state.Signal()}, nil
 	}
 	return End{Code: state.ExitStatus()}, nil
+}
+
+// start starts the agent as exec of Bash does in the adapter without spl.
+func (s Session) start(command []string, stdout *os.File) (*exec.Cmd, error) {
+	// The adapter names the agent as a shell does, so it is looked up in PATH.
+	cmd := exec.Command(command[0], command[1:]...)
+	if errors.Is(cmd.Err, exec.ErrDot) {
+		cmd.Err = nil // Bash also takes one from a relative or empty entry
+	}
+	err := s.startAs(cmd, stdout)
+	if errors.Is(err, syscall.ENOEXEC) {
+		// Bash runs a file itself if it does not say what runs it. The adapters find Bash in the same way.
+		cmd = exec.Command("/usr/bin/env", append([]string{"bash", "--", cmd.Path}, command[1:]...)...)
+		err = s.startAs(cmd, stdout)
+	}
+	return cmd, err
+}
+
+func (s Session) startAs(cmd *exec.Cmd, stdout *os.File) error {
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = s.Stdin, stdout, s.Stderr
+	cmd.Env = WithoutUsage(os.Environ())
+	return cmd.Start()
 }
 
 // WithoutUsage is an environment without the variables for the usage. What an agent or a check starts could

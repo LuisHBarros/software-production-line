@@ -41,6 +41,7 @@ type codexItem struct {
 	Type     string `json:"type"`
 	Text     string `json:"text"`
 	Message  string `json:"message"`
+	Status   string `json:"status"`
 	Command  string `json:"command"`
 	Output   string `json:"aggregated_output"`
 	ExitCode *int   `json:"exit_code"`
@@ -51,6 +52,17 @@ type codexItem struct {
 	Server string `json:"server"`
 	Tool   string `json:"tool"`
 	Query  string `json:"query"`
+	Error  struct {
+		Message string `json:"message"`
+	} `json:"error"` // of a tool
+}
+
+// trouble is how an item ended if that is not well, like failed or declined.
+func (i codexItem) trouble() string {
+	if i.Status == "completed" || i.Status == "in_progress" {
+		return ""
+	}
+	return i.Status
 }
 
 func codexFormat(command []string) ([]string, bool, format) {
@@ -109,9 +121,9 @@ func (c *codex) completes(item codexItem) string {
 		for _, change := range item.Changes {
 			fmt.Fprintf(&changes, "%s %s\n", change.Kind, change.Path)
 		}
-		return "file changes\n" + changes.String()
+		return ending("file changes", item.trouble(), "") + changes.String()
 	case "mcp_tool_call":
-		return fmt.Sprintf("tool %s.%s\n", item.Server, item.Tool)
+		return ending("tool "+item.Server+"."+item.Tool, item.trouble(), item.Error.Message)
 	case "web_search":
 		return "web search " + lineOf(item.Query)
 	case "error":
@@ -121,15 +133,26 @@ func (c *codex) completes(item codexItem) string {
 	return item.Type + "\n"
 }
 
+// ending is a line with what was done, how that ended and why, as far as these are there.
+func ending(what, trouble, why string) string {
+	if trouble != "" {
+		what += " " + trouble
+	}
+	if why != "" {
+		what += ": " + why
+	}
+	return lineOf(what)
+}
+
 func (c *codex) commandEnds(item codexItem) string {
 	shown := lineOf(item.Output)
 	if !c.started[item.ID] {
 		shown = c.starts(item) + shown
 	}
 	if item.ExitCode != nil && *item.ExitCode != 0 {
-		shown += fmt.Sprintf("exit code %d\n", *item.ExitCode)
+		return shown + fmt.Sprintf("exit code %d\n", *item.ExitCode)
 	}
-	return shown
+	return shown + lineOf(item.trouble())
 }
 
 func (c *codex) last() string { return lineOf(c.message) }
