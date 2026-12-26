@@ -24,8 +24,9 @@ const (
 )
 
 // Export writes the figures, the attempts and the interventions. What nobody knows is null in JSON and an empty
-// field in CSV. Costs and durations are exact.
-func (m *Metrics) Export(format Format) ([]byte, error) {
+// field in CSV. Costs and durations are exact. Every text goes through hide, which takes the secrets out, because the
+// database can have rows from before spl did that.
+func (m *Metrics) Export(format Format, hide func(string) string) ([]byte, error) {
 	switch format {
 	case JSON:
 		return m.exported().json()

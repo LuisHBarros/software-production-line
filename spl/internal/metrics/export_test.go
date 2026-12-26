@@ -17,9 +17,12 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
+// asItIs hides nothing.
+func asItIs(text string) string { return text }
+
 func export(t *testing.T, db *store.Store, filter metrics.Filter, format metrics.Format) string {
 	t.Helper()
-	out, err := read(t, db, filter).Export(format)
+	out, err := read(t, db, filter).Export(format, asItIs)
 	check(t, err)
 	return string(out)
 }
@@ -183,7 +186,12 @@ func TestTextsInAnExport(t *testing.T) {
 		"-1":                       "'-1",
 		"@SUM(A1)":                 "'@SUM(A1)",
 		"＝1+1":                     "'＝1+1",
-		"\n=1+1":                   "'\n=1+1",
+		"\n=1+1":                   "\n'=1+1",
+		"fix;=1+1;x":               "fix;'=1+1;x",
+		"a|@b; -1\n\n+2":           "a|'@b; '-1\n\n'+2",
+		`"=1+1";"=2`:               `"'=1+1";"'=2`,
+		"'=1+1;''=2":               "''=1+1;'''=2",
+		"a, -b; it's = 'c'":        "a, -b; it's = 'c'",
 		"\t=1+1":                   "?=1+1",
 		"1+1=2":                    "1+1=2",
 		" leading and trailing ":   " leading and trailing ",
@@ -219,6 +227,66 @@ func TestTextsInAnExport(t *testing.T) {
 	})
 }
 
+// runs finds what a program would run that breaks the lines at semicolons, as Excel does in many countries, or at bars.
+// Then the quotes of the format do not count.
+var runs = regexp.MustCompile(`(?m)(?:^|[;|])[ "]*[=+\-@＝＋－＠].*`)
+
+// guard is the apostrophe in front of a formula. A program can take it away to have the text back.
+var guard = regexp.MustCompile(`((?:^|[;|\n])[ "]*)'('*[=+\-@＝＋－＠])`)
+
+func TestNoTextInTheCSVIsAFormula(t *testing.T) {
+	db := open(t)
+	run := addRun(t, db, "docs/tips", "")
+	texts := []string{"=1+1", "fix;=1+1;x", `a";"=1+1;`, "a\n=1+1", "a;\r\n =1+1", "|+1;;-1", "'=1;'@a", "x; \"\" -1", "a;＝1+1",
+		"it's 'fine'; a = b"}
+	for _, text := range texts {
+		check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Stage: "3-build", BeforeSHA: "a1", StartedAt: begin,
+			Reason: &text, Model: &text}))
+		check(t, db.AddIntervention(t.Context(), &store.Intervention{Feature: "docs/tips", At: begin, Kind: store.ManualCommit,
+			Source: store.Inferred, Evidence: "a1 " + text, Ref: text}))
+	}
+	text := export(t, db, metrics.Filter{}, metrics.CSV)
+	if found := runs.FindString(text); found != "" {
+		t.Errorf("the export has the formula %q:\n%s", found, text)
+	}
+	attempts := recordsOf(table(t, text), "attempt")
+	for i, want := range texts {
+		expect(t, "the text without the apostrophes", guard.ReplaceAllString(attempts[i]["reason"], "$1$2"),
+			strings.ReplaceAll(want, "\r\n", "\n"))
+	}
+	// Otherwise a program that breaks the lines at commas and at semicolons has more fields than names.
+	if !strings.Contains(text, `,"fix;'=1+1;x",`) {
+		t.Errorf("a semicolon is not in quotes:\n%s", text)
+	}
+}
+
+// A row can be older than the first spl that hid secrets. Then any text can have one.
+func TestExportHidesSecretsInEveryText(t *testing.T) {
+	const secret, mark = "s3cret", "[hidden]"
+	db := open(t)
+	run := addRun(t, db, "docs/"+secret, "")
+	text := func(name string) *string { return new(name + " " + secret) }
+	check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Task: new("T01"), Stage: "3-build", BeforeSHA: "a1", StartedAt: begin,
+		Outcome: new(store.Accepted), Risk: text("risk"), Reason: text("reason"), Tool: text("tool"), Model: text("model"), Effort: text("effort"),
+		LogPath: text("log")}))
+	check(t, db.AddIntervention(t.Context(), &store.Intervention{Feature: "docs/" + secret, At: begin, Kind: store.Decision,
+		Source: store.Explicit, Evidence: *text("evidence"), Ref: "a1"}))
+	hide := func(text string) string { return strings.ReplaceAll(text, secret, mark) }
+	filter := metrics.Filter{Feature: new("docs/" + secret), Risk: text("risk"), Model: text("model")}
+	for _, format := range []metrics.Format{metrics.JSON, metrics.CSV} {
+		found := read(t, db, filter)
+		out, err := found.Export(format, hide)
+		check(t, err)
+		for name, want := range map[string]int{secret: 0, "docs/" + mark: 3, "risk " + mark: 2, "reason " + mark: 1, "tool " + mark: 1,
+			"model " + mark: 2, "effort " + mark: 1, "log " + mark: 1, "evidence " + mark: 1} {
+			if got := strings.Count(string(out), name); got != want {
+				t.Errorf("the export to %s has %q %d times, want %d:\n%s", format, name, got, want, out)
+			}
+		}
+		expect(t, "the model after the export", *found.Attempts[0].Model, *text("model"))
+	}
+}
+
 func TestCostsInAnExportAreExact(t *testing.T) {
 	for nano, want := range map[int64]string{0: "0", 1: "0.000000001", 100: "0.0000001", 1_000_000_000: "1",
 		10_000_000_000: "10", 1_230_000_000: "1.23", 123_456_789_012: "123.456789012", math.MaxInt64: "9223372036.854775807"} {
@@ -241,7 +309,7 @@ func TestCostsInAnExportAreExact(t *testing.T) {
 }
 
 func TestThereIsNoOtherExport(t *testing.T) {
-	out, err := read(t, open(t), metrics.Filter{}).Export("xml")
+	out, err := read(t, open(t), metrics.Filter{}).Export("xml", asItIs)
 	if out != nil || err == nil || !strings.Contains(err.Error(), `"xml"`) {
 		t.Errorf("the export is %q, %v", out, err)
 	}

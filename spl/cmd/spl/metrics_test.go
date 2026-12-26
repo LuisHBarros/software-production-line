@@ -123,7 +123,8 @@ func TestMetricsReadsItsArguments(t *testing.T) {
 		{"--export", "json", "--stage"}, {"--export", "json", "--stage", "a", "--stage", "b"}, {"--export", "json", "--stages", "a"},
 		{"-h"}, {"--feature", tips}} {
 		stdout, stderr, code := runIn(t, project, program, "", append([]string{"metrics"}, args...)...)
-		if code != 2 || stdout != "" || !strings.Contains(stderr, "spl metrics --export json|csv") {
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "spl metrics --export json|csv") ||
+			!strings.Contains(stderr, "only --feature") {
 			t.Errorf("spl metrics %q: exit code %d, stdout %q, stderr %q, want 2 and the usage on stderr", args, code, stdout, stderr)
 		}
 	}

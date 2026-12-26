@@ -45,7 +45,7 @@ func ExportMetrics(ctx context.Context, directory string, filter MetricsFilter, 
 	if err != nil {
 		return nil, err
 	}
-	return found.Export(metrics.Format(format))
+	return found.Export(metrics.Format(format), func(text string) string { return text })
 }
 
 // recordedAs is how the database names a feature, also if its directory is gone.

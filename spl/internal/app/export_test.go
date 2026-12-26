@@ -124,6 +124,65 @@ func TestTheExportsHaveTheFiguresOfTheScreen(t *testing.T) {
 	}
 }
 
+// spl stored these rows before it hid secrets, or after. Hiding them again must not change what is hidden already.
+func TestExportMetricsHidesTheSecretsOfOldRows(t *testing.T) {
+	project := newRepo(t)
+	recordedCosts(t, project, 1)
+	const mark = "[redacted]"
+	password, token := `made "up" & $1/`, "ghp"+"_"+strings.Repeat("MADEUP", 6)
+	t.Setenv("DEPLOY_PASSWORD", password)
+	reasons := map[string]string{
+		"a new test did not fail: tests/" + token:                                         "a new test did not fail: tests/" + mark,
+		"it says " + password + ", twice":                                                 "it says " + mark + ", twice",
+		"Authorization: Bearer abc.def-123 ends":                                          "Authorization: Bearer " + mark + " ends",
+		"-----BEGIN PRIVATE " + "KEY-----\nMADEUP\n-----END PRIVATE " + "KEY-----\nafter": mark + "\nafter",
+		"nothing to hide": "nothing to hide",
+	}
+	db, err := store.Open(t.Context(), project.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]string{}
+	for reason, hidden := range reasons {
+		for _, text := range []string{reason, hidden} {
+			attempt := store.Attempt{RunID: 1, Stage: "4-review", BeforeSHA: "a1", StartedAt: time.Now(), Reason: &text, Model: &text}
+			if err := db.StartAttempt(t.Context(), &attempt); err != nil {
+				t.Fatal(err)
+			}
+			want[int(attempt.ID)] = hidden
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	asCSV, err := app.ExportMetrics(t.Context(), project.root, app.MetricsFilter{}, "csv")
+	if err != nil || strings.Contains(string(asCSV), "MADEUP") || strings.Contains(string(asCSV), "made ") {
+		t.Errorf("the CSV has a secret, or there is an error: %v\n%s", err, asCSV)
+	}
+	asJSON, err := app.ExportMetrics(t.Context(), project.root, app.MetricsFilter{Stage: new("4-review")}, "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found struct {
+		Attempts []struct {
+			ID            int
+			Reason, Model string
+		}
+	}
+	if err := json.Unmarshal(asJSON, &found); err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Attempts) != len(want) {
+		t.Fatalf("there are %d attempts, want %d", len(found.Attempts), len(want))
+	}
+	for _, one := range found.Attempts {
+		if one.Reason != want[one.ID] || one.Model != want[one.ID] {
+			t.Errorf("the reason is %q and the model %q, want %q", one.Reason, one.Model, want[one.ID])
+		}
+	}
+}
+
 func TestExportMetricsSaysWhyItCannot(t *testing.T) {
 	if got, err := app.ExportMetrics(t.Context(), t.TempDir(), app.MetricsFilter{}, "json"); got != nil || err == nil {
 		t.Errorf("outside a repository the export is %q, %v", got, err)
