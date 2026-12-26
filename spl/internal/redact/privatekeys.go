@@ -2,6 +2,7 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -14,23 +15,44 @@ var (
 	endKey = regexp.MustCompile(`-{4,5}` + space + `?END` + space + `(?:[A-Z0-9]+` + space + `)*PRIVATE` + space + `KEY` +
 		`(?:` + space + `BLOCK)?` + space + `?-{4,5}`)
 
-	// sameLine is the start of a key without line breaks, as JSON has it.
-	sameLine = regexp.MustCompile(`^(?:(?:\\+[nrt]|(?i:%0[ad])|[ \t])*(?:[A-Za-z0-9+/=]|(?i:%2b|%2f|%3d)){16,})+`)
-	header   = regexp.MustCompile(`(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID): `)
+	// lineBreak is also one inside a text in JSON, in a program or in a URL.
+	lineBreak = regexp.MustCompile(`\r?\n|(?:\\+r)?\\+n|(?i:(?:%0d)?%0a)`)
+
+	// noKey is what can be between two lines of a key: space, and lines about the key.
+	noKey = regexp.MustCompile(`^(?:\s|\\+[nrt]|(?i:%0[ad])|(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID): [^\n]*\n)*$`)
+
+	number = regexp.MustCompile(`^[ \t]*[0-9]+`)
+	word   = regexp.MustCompile(`[A-Za-z0-9]`)
+	color  = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]|\\+[nrt]`)
 )
 
 // widestKey is how far the end of a key can be from its start.
 const widestKey = 64 << 10
 
+// widestMargin is how much can come before the lines of a key.
+const widestMargin = 256
+
+// blocks are the private keys of a text.
+type blocks struct {
+	found spans
+	// open are the places after the start of a block that has no end. What looks like a key there is one, so
+	// a writer must not forget the start before the last of these places.
+	open spans
+	// undecided is the start of a block whose end can still follow, or the length of the text.
+	undecided int
+}
+
 // privateKeys finds the blocks with a private key. Everything up to the end of a block belongs to it, also
-// lines that another stream printed in between. If more text can follow, a block whose end is not there
-// yet is undecided, and its start is returned. Otherwise it is the length of the text.
-func privateKeys(text string, complete bool) (found spans, undecided int) {
+// lines that another stream printed in between. If the text is not complete, the end can still follow.
+func privateKeys(text string, complete bool) blocks {
+	b := blocks{undecided: len(text)}
 	last := span{0, 0} // the first end of a block after the place where the search is
+	searched := 0      // for the lines of open blocks
+	seen, line := 0, 0 // the last line that begins before a place
 	for at := 0; ; {
 		next := strings.Index(text[at:], "BEGIN")
 		if next < 0 {
-			return found, len(text)
+			return b
 		}
 		at += next
 		from := max(0, at-len("----- "))
@@ -40,54 +62,143 @@ func privateKeys(text string, complete bool) (found spans, undecided int) {
 			continue
 		}
 		start, body := from+match[0], from+match[1]
+		at = body
 		if last.start < body {
 			last = span{len(text), len(text) + widestKey + 1}
 			if end := endKey.FindStringIndex(text[body:]); end != nil {
 				last = span{body + end[0], body + end[1]}
 			}
 		}
-		switch {
-		case last.end <= body+widestKey:
+		if last.end <= body+widestKey {
 			at = last.end
-		case !complete && len(text) < body+widestKey:
-			return found, start
-		default:
-			at = body + withoutEnd(text[body:min(len(text), body+widestKey)])
-		}
-		found.add(start, at)
-	}
-}
-
-// withoutEnd is the length of what looks like a key after its first line. The start of a block can also be
-// only a name in a text.
-func withoutEnd(text string) (length int) {
-	length = len(sameLine.FindString(text))
-	rest, _, _ := strings.Cut(text[length:], "\n")
-	if strings.TrimLeft(rest, " \t\r") != "" {
-		return length
-	}
-	at := min(len(text), length+len(rest)+1)
-	for line := range strings.Lines(text[at:]) {
-		at += len(line)
-		words := strings.Fields(line)
-		if len(words) == 0 {
+			b.found.add(start, at)
 			continue
 		}
-		if !header.MatchString(line) && !isKeyLine(words) {
-			break
+		if !complete && len(text) < body+widestKey {
+			b.undecided = start
+			return b
 		}
-		length = at - len(line) + len(strings.TrimRight(line, " \t\r\n"))
+		to := min(len(text), body+widestKey)
+		if next := strings.LastIndexByte(text[seen:to], '\n'); next >= 0 {
+			line = seen + next + 1
+		}
+		seen = to
+		if to < len(text) && line > body {
+			to = line
+		}
+		b.found.add(start, body)
+		// A line that is longer comes before no key.
+		before := text[max(0, start-widestMargin):start]
+		b.found.addOpenKey(text, before[lineAt(before, len(before)):], max(body, searched), to)
+		b.open = append(b.open, span{start, to})
+		searched = max(searched, to)
 	}
-	return length
 }
 
-// isKeyLine says if a line has a part of a key, maybe after a number or a time.
-func isKeyLine(words []string) bool {
-	last := words[len(words)-1]
-	if strings.IndexFunc(last, func(r rune) bool { return r > 127 || !isBase64(byte(r)) }) >= 0 {
-		return false
+// addOpenKey adds what looks like a key after the start of a block. That can also be only a name in a text,
+// so the other lines stay. The last line of a key can be short: it is one if the same comes before it as
+// before the line above it.
+func (s *spans) addOpenKey(text, before string, from, to int) {
+	goesOn := true
+	for from < to {
+		line, next := text[from:to], to
+		if found := lineBreak.FindStringIndex(line); found != nil {
+			line, next = line[:found[0]], from+found[1]
+		}
+		parts := keyParts(line)
+		if len(parts) == 0 && goesOn {
+			parts = lastPart(line, before)
+			// Lines about the key and signs of a program do not end it.
+			goesOn = len(parts) == 0 && (!word.MatchString(line) || noKey.MatchString(line+"\n"))
+		} else if len(parts) > 0 {
+			before, goesOn = line[:parts[len(parts)-1].start], true
+		}
+		for _, part := range parts {
+			start := from + part.start
+			if end := (*s)[len(*s)-1].end; end <= start && noKey.MatchString(text[end:start]) {
+				start = end
+			}
+			s.add(start, from+part.end)
+		}
+		from = next
 	}
-	return len(last) >= 40 || len(last) >= 16 && !strings.ContainsFunc(strings.Join(words[:len(words)-1], ""), isAlpha)
 }
 
-func isAlpha(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
+// keyParts finds what is as long as a line of a key and has the characters of one. A commit has no capitals.
+func keyParts(line string) (found spans) {
+	for at := 0; at < len(line); {
+		if skip := color.FindStringIndex(line[at:min(len(line), at+32)]); skip != nil && skip[0] == 0 {
+			at += skip[1]
+			continue
+		}
+		end := keyPart(line, at)
+		if end-at >= 40 && hasCapital(line[at:end]) {
+			found.add(at, end)
+		}
+		at = max(end, at+1)
+	}
+	return found
+}
+
+// lastPart finds the last line of a key, or the start of one that was cut.
+func lastPart(line, before string) spans {
+	start := sameMargin(line, before)
+	if start < 0 {
+		return nil
+	}
+	end := keyPart(line, start)
+	part, rest := line[start:end], color.ReplaceAllLiteralString(line[end:], "")
+	alone := !word.MatchString(rest)
+	// A shorter part says nothing about the key, and is rather a word.
+	if alone && strings.HasSuffix(part, "=") || len(part) >= 8 && (alone ||
+		hasCapital(part) && (len(part) >= 16 || strings.ContainsAny(part, "0123456789"))) {
+		return spans{{start, end}}
+	}
+	return nil
+}
+
+// sameMargin is where a line goes on after what came before a key in another line, or -1 if it begins with
+// something else. Only numbers can differ.
+func sameMargin(line, before string) int {
+	if len(before) > widestMargin {
+		return -1
+	}
+	at := 0
+	for before != "" {
+		if theirs := len(number.FindString(before)); theirs > 0 {
+			ours := len(number.FindString(line[at:]))
+			if ours == 0 {
+				return -1
+			}
+			before, at = before[theirs:], at+ours
+			continue
+		}
+		if at == len(line) || line[at] != before[0] {
+			return -1
+		}
+		before, at = before[1:], at+1
+	}
+	return at
+}
+
+// keyPart is where the characters of a key end that begin at a place. JSON can have \/ for a slash.
+func keyPart(line string, at int) int {
+	for at < len(line) {
+		rest := line[at:]
+		switch {
+		case isBase64(rest[0]):
+			at++
+		case strings.HasPrefix(rest, `\/`):
+			at += 2
+		case len(rest) >= 3 && slices.Contains([]string{"%2B", "%2F", "%3D"}, strings.ToUpper(rest[:3])):
+			at += 3
+		default:
+			return at
+		}
+	}
+	return at
+}
+
+func hasCapital(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return r >= 'A' && r <= 'Z' })
+}

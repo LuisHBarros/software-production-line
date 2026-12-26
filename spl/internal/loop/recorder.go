@@ -120,8 +120,14 @@ func (r *Recorder) started(at time.Time) {
 func (r *Recorder) output(text string, late bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
-	defer r.log(text) // after the first line of a session, which opens its log
 	line, at := Read(text), time.Now()
+	if words := len(line.Text); words > 0 && words < len(text) {
+		// A session was cut in the middle of a line. In the log the loop begins a new one, because the rest
+		// can be a part of a secret, which would hide in the log of the next session.
+		r.log(text[:len(text)-words])
+		text = line.Text
+	}
+	defer r.log(text) // after the first line of a session, which opens its log
 	switch line.Kind {
 	case Other:
 		return

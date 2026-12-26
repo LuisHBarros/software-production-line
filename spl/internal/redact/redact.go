@@ -79,11 +79,10 @@ func (s *spans) add(start, end int) {
 }
 
 // find has the secrets of a text in their order, without overlaps. Every search reads the text as it is,
-// so one secret cannot hide a part of another. If more text can follow, what is after undecided can still
-// become a private key block.
-func (s *Secrets) find(text string, complete bool) (found spans, undecided int) {
-	all, undecided := privateKeys(text, complete)
-	all = append(all, tokens(text)...)
+// so one secret cannot hide a part of another.
+func (s *Secrets) find(text string, complete bool) (found spans, keys blocks) {
+	keys = privateKeys(text, complete)
+	all := append(slices.Clone(keys.found), tokens(text)...)
 	broken := withoutBreaks(text)
 	for _, value := range s.values {
 		all = append(all, value.in(text)...)
@@ -93,7 +92,7 @@ func (s *Secrets) find(text string, complete bool) (found spans, undecided int) 
 	for _, one := range all {
 		found.add(one.start, one.end)
 	}
-	return found, undecided
+	return found, keys
 }
 
 // replace appends a text with marks to what is there.
@@ -145,25 +144,45 @@ func (w *Writer) Close() error {
 // pass writes all lines that no later text can change. The rest is searched again with what follows.
 func (w *Writer) pass(complete bool) {
 	text := string(w.held)
-	found, undecided := w.secrets.find(text, complete)
+	found, keys := w.secrets.find(text, complete)
 	end := len(text)
 	if !complete {
-		end = lineAt(text, max(0, min(undecided, len(text)-w.secrets.longest)))
-		for _, one := range slices.Backward(found) {
-			if one.start >= end || one.end <= end {
-				continue
-			}
-			if len(text)-one.start > w.secrets.longest+2*widestKey {
-				end = one.end // one secret after the other, without an end
-				break
-			}
-			end = lineAt(text, one.start)
-		}
+		end = w.secrets.safeEnd(text, found, keys)
 	}
 	found = slices.DeleteFunc(found, func(one span) bool { return one.start >= end })
 	_, w.err = w.to.Write(replace(nil, text[:end], found))
 	w.held = append(w.held[:0], text[end:]...)
 	w.enough = max(w.secrets.longest, len(w.held)+len(w.held)/4)
+}
+
+// safeEnd is a place that no secret goes over, and from which the rest can be searched alone.
+func (s *Secrets) safeEnd(text string, found spans, keys blocks) int {
+	end := lineAt(text, max(0, min(keys.undecided, len(text)-s.longest)))
+	for {
+		before := end
+		if one, ok := found.over(end); ok {
+			if len(text)-one.start > s.longest+2*widestKey {
+				return one.end // one secret after the other, without an end
+			}
+			end = lineAt(text, one.start)
+		}
+		// The last start of a key is enough, because all are searched equally far.
+		if one, ok := keys.open.over(end); ok {
+			end = lineAt(text, one.start)
+		}
+		if end == before {
+			return end
+		}
+	}
+}
+
+// over is the last span that begins before a place, if it ends after it.
+func (s spans) over(place int) (span, bool) {
+	next, _ := slices.BinarySearchFunc(s, place, func(one span, at int) int { return one.start - at })
+	if next == 0 || s[next-1].end <= place {
+		return span{}, false
+	}
+	return s[next-1], true
 }
 
 // lineAt is where the line of a place begins.

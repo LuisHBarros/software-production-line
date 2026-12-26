@@ -27,6 +27,7 @@ var knownKeys = []known{
 	{prefixes: "xoxa- xoxb- xoxe- xoxe. xoxp- xoxr- xoxs- xapp-", after: isDotted, length: 10}, // Slack
 	{prefixes: "sk_live_ sk_test_ rk_live_ rk_test_", after: isLetter, length: 16},             // Stripe
 	{prefixes: "whsec_", after: isBase64, length: 24},                                          // Stripe
+	{prefixes: "dckr_pat_", after: isWord, length: 20},                                         // Docker
 	{prefixes: "npm_", after: isLetter, length: 30},
 	{prefixes: "pypi-", after: isWord, length: 50},
 	{prefixes: "hf_", after: isLetter, length: 30, alone: true},              // Hugging Face
@@ -35,7 +36,7 @@ var knownKeys = []known{
 	{prefixes: "dop_v1_", after: isLetter, length: 60},                       // DigitalOcean
 	{prefixes: "shpat_", after: isLetter, length: 30},                        // Shopify
 	{prefixes: "hvs.", after: isWord, length: 20},                            // Vault
-	{prefixes: "squ_ sqp_", after: isLetter, length: 40},                     // Sonar
+	{prefixes: "squ_ sqp_ sqa_", after: isLetter, length: 40},                // Sonar
 	{prefixes: "lin_api_", after: isLetter, length: 30},                      // Linear
 	{prefixes: "ntn_", after: isLetter, length: 40},                          // Notion
 	{prefixes: "eyJ", after: isDotted, length: 30, alone: true, has: ".eyJ"}, // JSON Web Tokens
@@ -103,9 +104,18 @@ func (k known) key(text string, at, after int) (found span, ok bool) {
 	return span{at, end}, end-after >= k.length && strings.Contains(text[at:end], k.has)
 }
 
+const (
+	// between is what separates the word bearer from the token.
+	between = `^(?i:[ \t"'\\:=+]|%(?:09|20|22|3a|3d))+`
+	// escaped is a character of a token with a backslash before it, but no quote or line break.
+	escaped = `\\+(?:[^\w\s"'\x60\\]|u[0-9a-fA-F]{4})`
+)
+
 var (
-	afterBearer   = regexp.MustCompile(`^(?i:[ \t"'\\:=+]|%(?:09|20|22|3a|3d))+((?i:[\w.~+/-]|%[0-9a-f]{2})+=*)`)
 	authorization = regexp.MustCompile(`(?i)authorization(?:[^a-z0-9\n]|%[0-9a-f]{2}|\\u[0-9a-f]{4})*$`)
+	// In a header the token goes up to a space or a quote. In a sentence other signs can end it too.
+	inHeader   = regexp.MustCompile(between + "((?:" + escaped + `|[^\s"'\x60\\[:cntrl:]])+)`)
+	inSentence = regexp.MustCompile(between + "((?:" + escaped + `|[^\s"'\x60\\[:cntrl:],;&<>(){}\[\]])+)`)
 )
 
 // widestToken is how much of a text is searched for the token after a word.
@@ -114,15 +124,20 @@ const widestToken = 64 << 10
 // bearerToken finds the token after the word bearer. Text about such tokens has the word too. So without
 // a header, what follows has to be long, or to have a digit.
 func bearerToken(text string, at, after int) (found span, ok bool) {
-	match := afterBearer.FindStringSubmatchIndex(text[after:min(len(text), after+widestToken)])
-	if match == nil || !startsWord(text, at) {
+	if !startsWord(text, at) {
+		return span{}, false
+	}
+	pattern, header := inSentence, authorization.MatchString(text[max(0, at-64):at])
+	if header {
+		pattern = inHeader
+	}
+	match := pattern.FindStringSubmatchIndex(text[after:min(len(text), after+widestToken)])
+	if match == nil {
 		return span{}, false
 	}
 	found = span{after + match[2], after + match[3]}
 	token := text[found.start:found.end]
-	ok = len(token) >= 20 || len(token) >= long && strings.ContainsAny(token, "0123456789") ||
-		authorization.MatchString(text[max(0, at-64):at])
-	return found, ok
+	return found, header || len(token) >= 20 || len(token) >= long && strings.ContainsAny(token, "0123456789")
 }
 
 // beforeWord is what can come before a word: no letter, or one that belongs to an escaped character or to a

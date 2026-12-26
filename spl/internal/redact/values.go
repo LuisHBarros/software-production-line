@@ -80,6 +80,7 @@ func valuesOf(text string) []value {
 		inner := inJSON(text, forHTML)
 		forms = append(forms, inner, inJSON(inner, forHTML))
 	}
+	forms = append(forms, strings.ReplaceAll(text, "'", `'\''`), strings.ReplaceAll(text, "'", `'"'"'`))
 	slices.Sort(forms)
 	var values []value
 	for _, form := range slices.Compact(forms) {
@@ -137,31 +138,40 @@ func isPlain(r rune) bool { return r < utf8.RuneSelf && (isWord(byte(r)) || r ==
 // a programming language. JSON in JSON has more than one backslash.
 func formsOf(r rune) string {
 	forms := []string{regexp.QuoteMeta(string(r))}
-	percent, unicodes := "", ""
+	add := func(format string, values ...any) { forms = append(forms, fmt.Sprintf(format, values...)) }
+	inURL, octal, hex, unicodes := "", "", "", ""
 	for _, b := range []byte(string(r)) {
-		percent += fmt.Sprintf("%%(?:25)*%02x", b)
+		inURL += fmt.Sprintf(`%%(?:25)*%02x`, b)
+		octal += fmt.Sprintf(`\\+%03o`, b)
+		hex += fmt.Sprintf(`\\+x%02x`, b)
 	}
 	for _, unit := range utf16.Encode([]rune{r}) {
 		unicodes += fmt.Sprintf(`\\+u%04x`, unit)
 	}
-	forms = append(forms, "(?i:"+percent+"|"+unicodes+")")
-	if r < utf8.RuneSelf {
-		forms = append(forms, fmt.Sprintf(`\\+(?i:x%02x)`, r))
+	add("(?i:%s|%s|%s|%s)", inURL, octal, hex, unicodes)
+	if r > 0xffff {
+		add(`\\+(?i:U%08x|u\{%x\})`, r, r)
+	} else if r > 0x7f && r <= 0xff {
+		add(`\\+(?i:x%02x)`, r)
 	}
 	if unicode.IsPrint(r) {
-		forms = append(forms, `\\+`+regexp.QuoteMeta(string(r)))
+		add(`\\+%s`, regexp.QuoteMeta(string(r)))
 	}
 	switch r {
 	case ' ':
-		forms = append(forms, `\+`)
+		add(`\+`)
+	case '\'':
+		add(`'\\+''|'\\*"'\\*"'|''`) // a shell, Python and SQL end the quotes, or double it
+	case '"':
+		add(`""`)
 	case '\\':
-		forms = append(forms, `\\+`)
+		add(`\\+`)
 	case '\t':
-		forms = append(forms, `\\+t`)
+		add(`\\+t`)
 	case '\r':
-		forms = append(forms, `\\+r`)
+		add(`\\+r`)
 	case '\n':
-		forms = append(forms, `\r\n`, `\\+n`, `\\+r\\+n`, `(?i:%0d%0a)`)
+		add(`\r\n|\\+n|\\+r\\+n|(?i:%%0d%%0a)`)
 	}
 	return "(?:" + strings.Join(forms, "|") + ")"
 }
