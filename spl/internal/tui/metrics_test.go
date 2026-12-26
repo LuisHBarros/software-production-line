@@ -69,6 +69,16 @@ func (h *history) add(feature, task, stage string, change func(*store.Attempt)) 
 	return attempt
 }
 
+// imported adds what an import found: an attempt that started at a time, of a run that has just been added.
+func (h *history) imported(task, stage string, outcome store.AttemptOutcome, at time.Time) {
+	h.Helper()
+	run := store.Run{Kind: store.Import, Feature: tips, Worktree: h.project, StartSHA: "a1", StartedAt: h.at, EndedAt: &h.at}
+	attempts := []store.Attempt{{Task: &task, Stage: stage, BeforeSHA: "a1", StartedAt: at, Outcome: &outcome}}
+	all, err := h.db.AllAttempts(h.Context())
+	h.check(err)
+	h.check(h.db.AddImport(h.Context(), &run, attempts, int64(len(all))))
+}
+
 func (h *history) intervene(feature string, kind store.InterventionKind, source store.InterventionSource, evidence string) {
 	h.Helper()
 	one := store.Intervention{Feature: feature, At: h.at, Kind: kind, Source: source, Evidence: evidence, Ref: evidence}
@@ -227,21 +237,13 @@ func TestTheFiguresOfAFeature(t *testing.T) {
 func TestTheFiguresSayWhichTasksAnImportLeavesOut(t *testing.T) {
 	project := ready(t)
 	h := historyOf(t, project)
-	imported := func(task, stage string, outcome store.AttemptOutcome) {
-		t.Helper()
-		run := store.Run{Kind: store.Import, Feature: tips, Worktree: project, StartSHA: "a1", StartedAt: h.at, EndedAt: &h.at}
-		attempts := []store.Attempt{{Task: &task, Stage: stage, BeforeSHA: "a1", StartedAt: h.at, Outcome: &outcome}}
-		all, err := h.db.AllAttempts(t.Context())
-		h.check(err)
-		h.check(h.db.AddImport(t.Context(), &run, attempts, int64(len(all))))
-	}
-	imported("T01", buildStage, store.Accepted)
+	h.imported("T01", buildStage, store.Accepted, h.at)
 	p := measure(t, project, sizes[1])
 	contains(t, p.screen(), "First pass unknown · 1 imported task, left out ",
 		"Per task   unknown cost · 0 tasks · 1 task with an imported session, left out ")
 
-	imported("T02", buildStage, store.Accepted)
-	imported("T03", redStage, store.RedValid)
+	h.imported("T02", buildStage, store.Accepted, h.at)
+	h.imported("T03", redStage, store.RedValid, h.at)
 	h.add(tips, "T03", buildStage, all(ended(store.Accepted, time.Minute), costs(1_000_000_000, store.Reported)))
 	h.add(tips, "T04", buildStage, all(ended(store.Accepted, time.Minute), costs(2_000_000_000, store.Reported)))
 	p = measure(t, project, sizes[1])
@@ -251,6 +253,73 @@ func TestTheFiguresSayWhichTasksAnImportLeavesOut(t *testing.T) {
 	h.add(tips, "T04", buildStage, ended(store.Failed, time.Minute))
 	p = measure(t, project, sizes[0])
 	contains(t, p.screen(), "First pass 50% · 1 of 2 finished tasks · 1 partly", "Per task   $3.00 · partial · 1 task · 3 tasks with")
+}
+
+// The import comes last, but its session was the first one.
+func TestAnImportedAttempt(t *testing.T) {
+	project := ready(t)
+	h := historyOf(t, project)
+	h.add(tips, "T02", buildStage, all(ended(store.Accepted, time.Minute), about("Low", "opus"), costs(1_000_000_000, store.Reported)))
+	h.imported("T01", buildStage, store.Accepted, begin.Add(-24*time.Hour))
+	h.check(h.db.Close()) // so that all of it is in one file
+	for name, test := range map[string]struct {
+		keys []tea.KeyPressMsg
+		wait string // for what the app reads after the keys, if anything
+	}{
+		"list":    {[]tea.KeyPressMsg{down}, ""},
+		"attempt": {[]tea.KeyPressMsg{down, enter}, "Outcome"},
+	} {
+		for _, size := range sizes {
+			t.Run(name+"-"+size.String(), func(t *testing.T) {
+				s := open(t, project, size, "Blockers")
+				s.press(letter('m'))
+				s.waitFor("First pass")
+				s.press(test.keys...)
+				if test.wait != "" {
+					s.waitFor(test.wait)
+				}
+				s.press(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+				golden.RequireEqual(t, withoutSHAs(s.last()))
+			})
+		}
+	}
+}
+
+// Those that started at the same time have the one that was added last at the top.
+func TestTheAttemptThatStartedLastIsAtTheTop(t *testing.T) {
+	project := ready(t)
+	h := historyOf(t, project)
+	add := func(task string, at time.Time) {
+		t.Helper()
+		h.at = at
+		h.add(tips, task, buildStage, ended(store.Accepted, time.Minute))
+	}
+	add("T03", begin.Add(time.Hour))
+	add("T05", begin.Add(3*time.Hour))
+	add("T04", begin.Add(2*time.Hour))
+	h.imported("FIX-001", redStage, store.RedValid, begin)
+	h.imported("FIX-001", buildStage, store.Accepted, begin)
+	p := measure(t, project, sizes[0])
+	for i, want := range []struct{ name, line, started string }{
+		{"T05 3-build #1", " · accepted · unknown risk ", "12:00:00"},
+		{"T04 3-build #1", " · accepted · unknown risk ", "11:00:00"},
+		{"T03 3-build #1", " · accepted · unknown risk ", "10:00:00"},
+		{"FIX-001 3-build #1", " · accepted · imported · ", "09:00:00"},
+		{"FIX-001 2-test #1", " · expected Red · imported · ", "09:00:00"},
+	} {
+		if i > 0 {
+			p.press(down)
+		}
+		contains(t, p.screen(), "> "+want.name+want.line)
+		p.press(enter)
+		contains(t, p.screen(), "─ "+want.name+" ─", "Started  2026-12-26 "+want.started)
+		if strings.Contains(want.line, "imported") {
+			contains(t, p.screen(), "│ Imported from the commits")
+		} else {
+			lacks(t, p.screen(), "Imported")
+		}
+		p.press(escape)
+	}
 }
 
 // Without a feature they are about the whole project. Then each line says which feature it is about.

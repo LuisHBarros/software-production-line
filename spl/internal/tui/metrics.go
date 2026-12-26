@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sort"
@@ -60,12 +61,20 @@ func (m metrics) read() (metrics, tea.Cmd) {
 	return m, func() tea.Msg {
 		found, err := app.ReadMetrics(context.Background(), directory, filter)
 		if found != nil {
-			slices.Reverse(found.Attempts)
+			sortLastStarted(found.Attempts)
 			sortNewest(found.Decisions)
 			sortNewest(found.Inferred)
 		}
 		return metricsMsg{asked, found, err}
 	}
+}
+
+// sortLastStarted has the attempt that started last at the top, because an import adds older ones after newer ones.
+// Of those that started at the same time, the one that was added last comes first.
+func sortLastStarted(all []app.Attempt) {
+	slices.SortFunc(all, func(a, b app.Attempt) int {
+		return cmp.Or(b.StartedAt.Compare(a.StartedAt), cmp.Compare(b.ID, a.ID))
+	})
 }
 
 // sortNewest is by the time, because a decision is found only when the next loop starts.

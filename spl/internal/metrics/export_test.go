@@ -175,15 +175,18 @@ func TestBothExportsSayTheSame(t *testing.T) {
 	expect(t, "the rate", figures["first_pass_rate"], fmt.Sprintf("%v|1||", at(t, fromJSON, "figures", "first_pass", "rate")))
 }
 
-func TestAnExportSaysWhichTasksAnImportLeavesOut(t *testing.T) {
-	db := open(t)
-	seed(t, db, `
+// partlyImported has every kind of finished task: T01 without an import, T02 and T03 only from one, and T04 from both.
+const partlyImported = `
 		docs/tips        T01 3-build accepted  - - 1m 10000000000r
 		docs/tips        T01 3-build failed    - - 1m -
 		import docs/tips T02 3-build accepted  - - -  -
 		import docs/tips T03 3-build accepted  - - -  -
 		import docs/tips T04 2-test  red_valid - - -  -
-		docs/tips        T04 3-build accepted  - - 1m 2000000000r`)
+		docs/tips        T04 3-build accepted  - - 1m 2000000000r`
+
+func TestAnExportSaysWhichTasksAnImportLeavesOut(t *testing.T) {
+	db := open(t)
+	seed(t, db, partlyImported)
 	fromJSON := object(t, export(t, db, metrics.Filter{}, metrics.JSON))
 	expect(t, "the first pass in JSON", at(t, fromJSON, "figures", "first_pass"), any(map[string]any{"passed_tasks": json.Number("1"),
 		"finished_tasks": json.Number("2"), "partly_imported_tasks": json.Number("1"), "imported_tasks_left_out": json.Number("2"),
@@ -202,6 +205,22 @@ func TestAnExportSaysWhichTasksAnImportLeavesOut(t *testing.T) {
 		"cost_per_finished_task_usd": "12|1|1|true", "cost_imported_tasks_left_out": "3|||"} {
 		expect(t, name+" in CSV", figures[name], want)
 	}
+}
+
+// The figures only count the tasks that they leave out. The attempts say which ones that are.
+func TestAnExportMarksTheAttemptsOfAnImport(t *testing.T) {
+	db := open(t)
+	seed(t, db, partlyImported)
+	const want = "[T01 false T01 false T02 true T03 true T04 true T04 false]"
+	var fromJSON, fromCSV []string
+	for _, one := range at(t, object(t, export(t, db, metrics.Filter{}, metrics.JSON)), "attempts").([]any) {
+		fromJSON = append(fromJSON, fmt.Sprint(at(t, one, "task"), " ", at(t, one, "imported")))
+	}
+	for _, row := range recordsOf(table(t, export(t, db, metrics.Filter{}, metrics.CSV)), "attempt") {
+		fromCSV = append(fromCSV, row["task"]+" "+row["imported"])
+	}
+	expect(t, "the attempts in JSON", fmt.Sprint(fromJSON), want)
+	expect(t, "the attempts in CSV", fmt.Sprint(fromCSV), want)
 }
 
 func TestTextsInAnExport(t *testing.T) {
