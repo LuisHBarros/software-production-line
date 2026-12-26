@@ -472,10 +472,11 @@ two places still did.
 
 ### Action
 
-Text on stdout gets one function too, as `say` is for stderr. A Go test reads every Go file of `spl/` that is not
-a test, and fails for any other call that writes to stdout or stderr, or that gives one of them to a library, such
-as an encoder of JSON. It names the file and the line. The exceptions are in the test, each with its reason: what an agent prints, the exports and the JSON of the status,
-and the usage text. A second test runs the rule on the original mistakes and on code that is right.
+Text on stdout gets one function too, as `say` is for stderr. A Go test reads every Go file of `spl/` that is
+not a test, and fails for any other call that writes to stdout or stderr, or that gives one of them to a
+library, such as an encoder of JSON. It names the file and the line. The exceptions are in the test, each with
+its reason: what an agent prints, the exports and the JSON of the status, and the usage text. A second test runs
+the rule on the original mistakes and on code that is right.
 
 ### Verification
 
