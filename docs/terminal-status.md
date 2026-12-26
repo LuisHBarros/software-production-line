@@ -1,6 +1,6 @@
 # SPL terminal: what works and what is pending
 
-- State: 2026-12-26, branch `feature/terminal-diffs-metrics` at 31a10e4. `main` has no code of `spl` yet.
+- State: 2026-12-26, branch `feature/terminal-diffs-metrics` at 89a9564. `main` has no code of `spl` yet.
 - Checked: `spl` was built from that commit, and each command and screen was tried on the Go fixture, with a stub
   in place of the agent. No real agent was started.
 - The plans have the details: [the roadmap](terminal-roadmap.md) links to each of them. This file only says what
@@ -11,7 +11,7 @@ writes no decision and chooses no model.
 
 | Phase | Plan | Built |
 | --- | --- | --- |
-| 1 Diffs and metrics | APPROVED | 20 of 20 tasks and 6 of 7 fixes, not merged into `main` |
+| 1 Diffs and metrics | APPROVED | 20 of 20 tasks and 7 of 7 fixes, not merged into `main` |
 | 2 Guided execution | APPROVED | 0 of 15 tasks |
 | 2.5 Workspace and session recovery | none, only a proposed brief | [parts of it](#the-workspace-brief-and-spl-today) |
 | 3 Evals, replay and parallel runs | PROPOSED | 0 of 10 tasks |
@@ -38,10 +38,10 @@ Every screen works with the keyboard at 60x20 and 120x40, also in tmux. `ralph.s
 
 ## What is left of phase 1
 
-1. FIX-007, pull request 53: the last warning that prints control characters from a file (R-006).
-2. Verify R-006 again. [VERIFICATION.md](terminal-diffs-metrics/VERIFICATION.md) still says REQUEST_CHANGES.
-3. Stage 8 for R-010, whose learning a person approves, and then stage 9.
-4. A person merges the branch into `main`. If the pull request names them, that closes the issues
+1. Verify R-006 again, now with FIX-007. [VERIFICATION.md](terminal-diffs-metrics/VERIFICATION.md) still says
+   REQUEST_CHANGES.
+2. Stage 8 for R-010, whose learning a person approves, and then stage 9.
+3. A person merges the branch into `main`. If the pull request names them, that closes the issues
    #24, #25, #26 and #27, which are built.
 
 Before `ralph.sh` can run in this repository again, `PROJECT.md` needs a refresh and an approval, because
@@ -156,12 +156,18 @@ These need a decision before phase 2 changes or phase 2.5 gets a plan.
 9. **Settings that write files.** `CLAUDE.md` lets `spl` commit only a file with a decision. A changed
    `RUN.md` needs a commit too, because the loop refuses uncommitted changes.
 10. **Order of the route.** The brief and phase 2 agree: task, risk, stage, user default. Issue #51 has: command line,
-    stage, project default, adapter default. The brief keeps `-- --model opus` working, but no text
-    says how it ranks against a route.
+    stage, project default, adapter default. The issue also refuses raw flags that conflict.
+    The brief and phase 2 do not say how `-- --model opus` ranks against a route.
 11. **Order of the phases.** The brief needs a cost limit and separate checkouts, which phase 3 has in T05 and T08.
     The roadmap and the plan of phase 3 know no phase 2.5.
-12. **Libraries.** `spl/go.mod` has none for TOML (`config.toml`, also in phase 2) or for a PTY. Only a person adds
-    one.
+12. **Libraries.** `spl/go.mod` has none for TOML (`config.toml`, also in phase 2), and none that shows the screen of
+    another program inside `spl`, as an embedded terminal does. Only a person adds one. Opening a PTY needs none on
+    Linux: `spl/internal/loop/terminal_linux.go` already does it.
+13. **Approving a new plan.** `CLAUDE.md` and phase 2 (AC-07, T09) commit only the file with the decision, `PLAN.md`.
+    The loop does not start until `TASKS.md` is committed too, and no task of phase 2 commits it then.
+14. **Versions of a plan.** The brief keeps the first request and every revision. Stage 1 commits nothing
+    (`production-line.md`, Commits), so a revision that nobody committed has no place today.
+15. **Events for Continue.** The brief wants T12 and T13 to use the events of T15. Neither depends on T15 today.
 
 ## Pending without a plan
 
