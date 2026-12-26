@@ -429,6 +429,7 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.expect("the second run", s.run(store.RunFailed, nil), manual+"PENDING", decision+"DEFERRED")
 			s.git("reset", "-q", "--hard", start)
 			s.expect("the run after a reset", s.run(store.RunFailed, nil))
+			s.wait() // in the same second it is the same commit
 			s.decide(review, "APPROVED", "DEFERRED")
 			s.expect("the run after that", s.run(store.RunFailed, nil), decision+"DEFERRED")
 		},
@@ -455,6 +456,7 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.expect("the run after a reset and the same decision", s.run(store.RunFailed, nil))
 			s.git("reset", "-q", "--hard", start)
 			s.expect("the run without it", s.run(store.RunFailed, nil))
+			s.wait()
 			s.decide(review, "APPROVED", "DEFERRED")
 			s.expect("the last run", s.run(store.RunFailed, nil), decision+"DEFERRED")
 		},
