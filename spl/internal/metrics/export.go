@@ -3,9 +3,9 @@ package metrics
 import (
 	"bytes"
 	"cmp"
-	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,11 +27,13 @@ const (
 // field in CSV. Costs and durations are exact. Every text goes through hide, which takes the secrets out, because the
 // database can have rows from before spl did that.
 func (m *Metrics) Export(format Format, hide func(string) string) ([]byte, error) {
+	all := m.exported()
+	all.hide(hide)
 	switch format {
 	case JSON:
-		return m.exported().json()
+		return all.json()
 	case CSV:
-		return m.exported().csv()
+		return all.csv(), nil
 	}
 	return nil, fmt.Errorf("there is no export to %q, only to %s and %s", format, JSON, CSV)
 }
@@ -144,6 +146,30 @@ func (m *Metrics) exported() *exported {
 	}
 	slices.SortFunc(all.Interventions, func(a, b exportedIntervention) int { return cmp.Compare(a.ID, b.ID) })
 	return all
+}
+
+// hide replaces the texts that can say anything. The others are commits, IDs, and words that the loop knows.
+func (e *exported) hide(hide func(string) string) {
+	in := func(texts ...**string) {
+		for _, text := range texts {
+			if *text != nil {
+				*text = new(hide(**text)) // the figures still have the other one
+			}
+		}
+	}
+	for name, value := range e.Filter {
+		in(&value)
+		e.Filter[name] = value
+	}
+	for i := range e.Attempts {
+		one := &e.Attempts[i]
+		in(&one.Feature, &one.Risk, &one.Reason, &one.Tool, &one.Model, &one.Effort, &one.LogPath)
+	}
+	for i := range e.Interventions {
+		one := &e.Interventions[i]
+		in(&one.Feature)
+		one.Evidence = hide(one.Evidence)
+	}
 }
 
 func (f Filter) exported() map[string]*string {
@@ -263,7 +289,7 @@ func (r row) fields() []string {
 	return fields
 }
 
-func (e *exported) csv() ([]byte, error) {
+func (e *exported) csv() []byte {
 	rows := []row{{"record", figureColumns, commonColumns, attemptColumns, interventionColumns}}
 	for _, name := range []string{"feature", "risk", "stage", "model"} {
 		if value, ok := e.Filter[name]; ok {
@@ -282,14 +308,25 @@ func (e *exported) csv() ([]byte, error) {
 				field(&one.Ref), field(one.SHA)}})
 	}
 	var out bytes.Buffer
-	table := csv.NewWriter(&out)
 	for _, one := range rows {
-		if err := table.Write(one.fields()); err != nil {
-			return nil, err
+		for i, field := range one.fields() {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			out.WriteString(quoted(field))
 		}
+		out.WriteByte('\n')
 	}
-	table.Flush()
-	return out.Bytes(), table.Error()
+	return out.Bytes()
+}
+
+// quoted has quotes around a field that needs them. encoding/csv has none around one with a semicolon, and a program
+// that also separates there would break the field.
+func quoted(field string) string {
+	if !strings.ContainsAny(field, ",;|\"\n") && !strings.HasPrefix(field, " ") {
+		return field
+	}
+	return `"` + strings.ReplaceAll(field, `"`, `""`) + `"`
 }
 
 // rows have the values of figureColumns.
@@ -353,21 +390,21 @@ func moment(at *time.Time) string {
 	return at.Format(time.RFC3339Nano)
 }
 
-// field is a text for a spreadsheet. A program that opens the file would run a text that starts like a formula, so
-// that one gets an apostrophe in front. CSV cannot escape what a terminal would obey, so that becomes a question
-// mark. Only a line break stays.
+// formula is the start of what a spreadsheet would run: at the start of a text, and after a semicolon, a bar or a line
+// break, because some programs separate the fields there, whatever the quotes say. The apostrophes that are there
+// already belong to it, so that a program can take away the one of field, and has the text back.
+var formula = regexp.MustCompile(`((?:^|[;|\n])[ "]*)('*[=+\-@＝＋－＠])`)
+
+// field is a text for a spreadsheet, with an apostrophe in front of each formula, so that no program runs it. CSV
+// cannot escape what a terminal would obey, so that becomes a question mark. Only a line break stays.
 func field[T ~string](value *T) string {
 	if value == nil {
 		return ""
 	}
-	text := strings.Map(func(char rune) rune {
+	return formula.ReplaceAllString(strings.Map(func(char rune) rune {
 		if char != '\n' && obeyed(char) {
 			return '?'
 		}
 		return char
-	}, strings.ReplaceAll(string(*value), "\r\n", "\n"))
-	if strings.IndexAny(text, "=+-@＝＋－＠\n") == 0 {
-		return "'" + text
-	}
-	return text
+	}, strings.ReplaceAll(string(*value), "\r\n", "\n")), "$1'$2")
 }

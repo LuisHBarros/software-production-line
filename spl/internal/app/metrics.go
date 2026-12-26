@@ -3,9 +3,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/metrics"
+	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
@@ -39,13 +41,14 @@ func ReadMetrics(ctx context.Context, directory string, filter MetricsFilter) (*
 	return found, nil
 }
 
-// ExportMetrics has the same figures, and what they are about, in this format: json or csv. See metrics.Export.
+// ExportMetrics has the same figures, and what they are about, in this format: json or csv. See metrics.Export. It
+// hides the secrets that are known now, also in what was stored before.
 func ExportMetrics(ctx context.Context, directory string, filter MetricsFilter, format string) ([]byte, error) {
 	found, err := ReadMetrics(ctx, directory, filter)
 	if err != nil {
 		return nil, err
 	}
-	return found.Export(metrics.Format(format), func(text string) string { return text })
+	return found.Export(metrics.Format(format), redact.New(os.Environ()).Text)
 }
 
 // recordedAs is how the database names a feature, also if its directory is gone.
