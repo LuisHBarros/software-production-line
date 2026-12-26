@@ -205,6 +205,34 @@ func TestDirectoryIsTheOneOfTheWorktree(t *testing.T) {
 	}
 }
 
+func TestCommonDirectoryIsTheSameInEveryWorktree(t *testing.T) {
+	root := testrepo.New(t, "go")
+	other := filepath.Join(t.TempDir(), "worktree")
+	git(t, root, "worktree", "add", "-q", "-b", "other", other)
+	below := filepath.Join(root, "a", "b")
+	if err := os.MkdirAll(below, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(below, link); err != nil {
+		t.Fatal(err)
+	}
+	want := git(t, root, "rev-parse", "--absolute-git-dir")
+	for name, directory := range map[string]string{
+		"the first worktree": root, "another one": other, "a directory below": below, "a link to it": link,
+	} {
+		common, err := gitx.Repository{Root: directory}.CommonDirectory()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		expect(t, name, common, want)
+	}
+
+	if _, err := (gitx.Repository{Root: t.TempDir()}).CommonDirectory(); err == nil || !strings.Contains(err.Error(), "git rev-parse") {
+		t.Errorf("the error outside a repository is %v, want the one of git rev-parse", err)
+	}
+}
+
 func TestRecordedReadsTheStateFile(t *testing.T) {
 	root := testrepo.New(t, "go")
 	file := saved(t, root, branch, feature, "untracked=a", "untracked=b=c\nd", "ended=")
