@@ -51,8 +51,14 @@ type Recorder struct {
 	current *session // the last one that the loop started
 	result  *Line    // the last one that looks like it
 	lost    bool     // a session may be missing
-	unknown error    // why a session has no log
+	unknown error    // why something could not be read, or a session has no log
 	usage   string   // the problem with the arguments
+	begun   bool     // the loop took its arguments
+
+	// For what persons did before the run.
+	places   *places           // or nil
+	left     map[string]string // the state file, as it was before the loop
+	terminal bool              // spl gets its input from one
 }
 
 type session struct {
@@ -83,6 +89,8 @@ func NewRecorder(about About) (*Recorder, error) {
 	if r.sessionFile, err = r.repository.SessionFile(branch, about.Feature); err != nil {
 		return nil, err
 	}
+	r.left, r.unknown = gitx.Recorded(r.sessionFile)
+	r.places = placesOf(about.Root, about.Feature)
 	stored, err := store.Directory(about.Root)
 	if err != nil {
 		return nil, err
@@ -135,6 +143,7 @@ func (r *Recorder) output(text string, late bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	line, at := Read(text), time.Now()
+	r.begins(text != refused)
 	if words := len(line.Text); words > 0 && words < len(text) {
 		// A session was cut in the middle of a line. In the log the loop begins a new one, because the rest
 		// can be a part of a secret, which would hide in the log of the next session.
@@ -165,6 +174,24 @@ func (r *Recorder) output(text string, late bool) {
 		r.ends(store.Accepted, at)
 	}
 	r.event(line, at)
+}
+
+// begins looks at what happened before the run, at the first line that the loop prints: it has taken its
+// arguments then. The commits are left to the next run if another loop still runs, because its session can
+// have made the last ones.
+func (r *Recorder) begins(alone bool) {
+	if r.begun {
+		return
+	}
+	r.begun = true
+	var look func(earlier) ([]store.Intervention, error)
+	if alone && r.places != nil {
+		look = func(what earlier) ([]store.Intervention, error) {
+			what.left, what.hide = r.left, r.secrets.Text
+			return r.places.inCommits(what)
+		}
+	}
+	r.out.addEarlier(r.run, r.terminal, look)
 }
 
 // log adds a line to the log of the last session. What comes before the first one has no log.
@@ -321,6 +348,12 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 		r.endsWith(at)
 	}
 	r.out.updateRun(r.run, r.about.Args)
+	if r.usage == "" {
+		r.begins(false) // it was killed before its first line
+	}
+	if outcome == store.RunCancelled {
+		r.out.addCancel(r.run, r.terminal)
+	}
 	if err := r.out.finish(); err != nil {
 		return err
 	}

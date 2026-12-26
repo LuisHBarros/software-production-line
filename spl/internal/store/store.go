@@ -276,6 +276,15 @@ func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
 		selectID+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
 }
 
+// Retries has the attempts that repeat one that did not work: the one before it, of the same feature, task and
+// stage, did not end accepted, or in stage 2 with a valid Red. An attempt whose end nobody saw did not work.
+func (s *Store) Retries(ctx context.Context) ([]Attempt, error) {
+	return list(ctx, s.db, func(attempt *Attempt) []any { return append([]any{&attempt.ID}, attempt.fields()...) },
+		selectID+attemptColumns+` FROM (SELECT *, lag(attempt) OVER one AS previous, lag(outcome) OVER one AS result
+			FROM attempts WINDOW one AS (PARTITION BY feature, coalesce(task, ''), stage ORDER BY attempt))
+			WHERE previous IS NOT NULL AND coalesce(result, '') NOT IN (?, ?) ORDER BY id`, Accepted, RedValid)
+}
+
 // AddEvent adds an event and sets its ID.
 func (s *Store) AddEvent(ctx context.Context, event *Event) error {
 	// The schema does not refuse it, and no list would have the event.
@@ -304,9 +313,38 @@ func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention)
 		intervention.Feature, intervention.Kind, intervention.Ref).Scan(&intervention.ID)
 }
 
+// AddInterventions adds all of them as AddIntervention does, or none if there is an error.
+func (s *Store) AddInterventions(ctx context.Context, interventions []Intervention) error {
+	return s.ChooseInterventions(ctx, func([]Intervention) []Intervention { return interventions })
+}
+
+// ChooseInterventions does the same with those that are chosen when it is known what the database has. No other
+// program can add one in between.
+func (s *Store) ChooseInterventions(ctx context.Context, choose func(known []Intervention) []Intervention) error {
+	return s.inTransaction(ctx, func(tx *sql.Tx) error {
+		known, err := interventions(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, one := range choose(known) {
+			if err := one.check(); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, insertIntervention, one.fields()...); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Interventions has all interventions, in the order in which they were added.
 func (s *Store) Interventions(ctx context.Context) ([]Intervention, error) {
-	return list(ctx, s.db, func(one *Intervention) []any { return append([]any{&one.ID}, one.fields()...) },
+	return interventions(ctx, s.db)
+}
+
+func interventions(ctx context.Context, db querier) ([]Intervention, error) {
+	return list(ctx, db, func(one *Intervention) []any { return append([]any{&one.ID}, one.fields()...) },
 		selectID+interventionColumns+" FROM interventions ORDER BY id")
 }
 
@@ -356,7 +394,12 @@ func update(ctx context.Context, db executor, id int64, statement string, fields
 	return err
 }
 
-func list[T any](ctx context.Context, db *sql.DB, fields func(*T) []any, query string, args ...any) ([]T, error) {
+// querier is the database or a transaction.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func list[T any](ctx context.Context, db querier, fields func(*T) []any, query string, args ...any) ([]T, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err

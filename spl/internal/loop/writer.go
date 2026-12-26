@@ -2,8 +2,10 @@ package loop
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -19,6 +21,8 @@ const (
 	// patience is how long it may still write after the loop has ended: a little longer than the
 	// store waits for another program, so that the error says what the problem is.
 	patience = 12 * time.Second
+	// enough is how long the look at the commits before the run may still take after the loop has ended.
+	enough = 3 * time.Second
 )
 
 // writer writes a run to the database in its own time, so that the loop never waits for it. It is the
@@ -36,6 +40,8 @@ type writer struct {
 
 	mutex   sync.Mutex
 	waiting []step
+	looking chan error    // gets the end of the look at the commits before the run. Nil without one, or after it
+	missed  error         // why that did not work
 	more    chan struct{} // has a value if something new may be waiting
 	ended   chan struct{} // closed when nothing more comes
 	result  chan error
@@ -73,6 +79,25 @@ func (w *writer) finish() error {
 		}
 	}
 	return problem
+}
+
+// looks waits for the look at the commits, but not for long, because the next run does the same. It is false if
+// there is nothing to wait for.
+func (w *writer) looks() bool {
+	if w.looking == nil {
+		return false
+	}
+	err := errors.New("Git took too long to list the commits")
+	select {
+	case err = <-w.looking:
+	case <-w.stopped:
+	case <-time.After(enough):
+	}
+	if err != nil {
+		w.missed = fmt.Errorf("what was done before it: %w", err)
+	}
+	w.looking = nil
+	return true
 }
 
 // log starts to write the log of a session, and ends the one before it.
@@ -171,6 +196,58 @@ func (w *writer) addEvent(started *row, at time.Time, kind Kind, text string) {
 	})
 }
 
+// addEarlier records that the run is a restart, if it is one. Then it looks for what persons did in the
+// commits before it, unless look is nil. That can take long, so the writer goes on in the meantime.
+func (w *writer) addEarlier(run store.Run, terminal bool, look func(earlier) ([]store.Intervention, error)) {
+	looked := make(chan error, 1)
+	w.looking = looked
+	w.add(func(ctx context.Context, db *store.Store) error {
+		run := run
+		run.ID = w.run
+		runs, err := db.Runs(ctx)
+		var known []store.Intervention
+		if err == nil {
+			known, err = db.Interventions(ctx)
+		}
+		if err != nil {
+			looked <- err // what cannot be read must not keep the run from being written
+			return nil
+		}
+		if failed := restartOf(run, runs); failed != nil {
+			if err := w.intervene(ctx, db, restart(run, *failed, terminal)); err != nil {
+				return err
+			}
+		}
+		if look == nil {
+			looked <- nil
+			return nil
+		}
+		go func() {
+			found, err := look(earlier{run: run, runs: runs, known: known})
+			if len(found) > 0 {
+				w.add(func(ctx context.Context, db *store.Store) error { return w.intervene(ctx, db, found...) })
+			}
+			looked <- err
+		}()
+		return nil
+	})
+}
+
+func (w *writer) addCancel(run store.Run, terminal bool) {
+	w.add(func(ctx context.Context, db *store.Store) error {
+		run := run
+		run.ID = w.run
+		return w.intervene(ctx, db, cancel(run, terminal))
+	})
+}
+
+func (w *writer) intervene(ctx context.Context, db *store.Store, all ...store.Intervention) error {
+	for i := range all {
+		all[i].Evidence = w.secrets.Text(all[i].Evidence)
+	}
+	return db.ChooseInterventions(ctx, func(known []store.Intervention) []store.Intervention { return onlyNew(known, all) })
+}
+
 // asJSON keeps where each argument begins and ends.
 func asJSON(args []string) *string {
 	var out bytes.Buffer
@@ -226,8 +303,10 @@ func (w *writer) write(ctx context.Context) error {
 	for {
 		next, ended := w.next()
 		switch {
+		case next == nil && ended && w.looks():
+			continue // what it found waits now
 		case next == nil && ended:
-			return stillThere(db, file)
+			return cmp.Or(stillThere(db, file), w.missed)
 		case next == nil:
 			select {
 			case <-w.more:

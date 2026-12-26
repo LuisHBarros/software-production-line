@@ -67,9 +67,10 @@ func Read(root, base, feature string) (*State, error) {
 
 // reader asks Git about a worktree, and keeps the first error. After one it asks nothing more.
 type reader struct {
-	root string
-	env  []string // more variables for Git
-	err  error
+	root  string
+	env   []string // more variables for Git
+	apart bool     // Ctrl+C in the terminal does not end Git
+	err   error
 }
 
 func (r *reader) fail(err error) {
@@ -104,6 +105,9 @@ func (r *reader) run(input string, canSayNo bool, args ...string) string {
 	}
 	cmd.Env = append(cmd.Environ(), r.env...)
 	cmd.Stdin = strings.NewReader(input)
+	if r.apart {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	text, err := cmd.Output()
 	if err == nil {
 		return string(text)

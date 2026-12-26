@@ -285,7 +285,7 @@ and the quality gates pass.
   - Tests of the decimals that a tool can print, with an exponent, with more than nine places and
     with a known zero.
 
-- [ ] T15 — Record retries and human interventions
+- [x] T15 — Record retries and human interventions
 
   Requirements: AC-06
   Depends on: T20

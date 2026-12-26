@@ -10,6 +10,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/term"
 )
 
 // Loop is a start of scripts/ralph.sh.
@@ -54,6 +56,7 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 		return 0, nil, err
 	}
 	if recorder != nil {
+		recorder.terminal = term.IsTerminal(int(l.Stdin.Fd()))
 		recorder.started(begin)
 	}
 	go func() {
