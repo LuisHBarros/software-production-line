@@ -25,10 +25,7 @@ func status(args []string, stdout, stderr io.Writer) int {
 	}
 	found, err := app.ReadStatus(context.Background(), ".", feature)
 	if err == nil && asJSON {
-		out := json.NewEncoder(stdout)
-		out.SetEscapeHTML(false)
-		out.SetIndent("", "  ")
-		err = out.Encode(found)
+		err = writeJSON(stdout, found)
 	} else if err == nil {
 		_, err = io.WriteString(stdout, text(found))
 	}
@@ -36,6 +33,18 @@ func status(args []string, stdout, stderr io.Writer) int {
 		return failed(stderr, err)
 	}
 	return 0
+}
+
+func writeJSON(stdout io.Writer, found *app.Status) error {
+	var text strings.Builder
+	out := json.NewEncoder(&text)
+	out.SetEscapeHTML(false)
+	out.SetIndent("", "  ")
+	if err := out.Encode(found); err != nil {
+		return err
+	}
+	_, err := io.WriteString(stdout, app.VisibleJSON(text.String()))
+	return err
 }
 
 // The text has a column with names, and one with what they stand for.

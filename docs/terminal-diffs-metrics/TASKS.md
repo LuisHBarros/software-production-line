@@ -479,7 +479,7 @@ and the quality gates pass.
   project with imported, partial and estimated figures. It also compares each figure with the one of
   `app.ReadMetrics`. Before the fix the command prints the usage text and ends with 2.
 
-- [ ] FIX-003 — Print no control character from a file on the command line
+- [x] FIX-003 — Print no control character from a file on the command line
 
   Finding: R-006
   Severity: P3
