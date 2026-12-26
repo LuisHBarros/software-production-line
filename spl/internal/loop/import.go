@@ -220,14 +220,7 @@ func (i *importer) findKnown() {
 			i.findBetween(one, *one.AfterSHA)
 		}
 	}
-	for _, one := range i.recorded {
-		one.gone = one.gone || one.AfterSHA == nil && !i.follow(one.stage, one.BeforeSHA, one.lastMoment())
-	}
-	for _, one := range i.recorded {
-		if one.gone && one.AfterSHA == nil && i.followFrom(one) {
-			one.gone = false
-		}
-	}
+	i.findWithoutLast()
 	for _, one := range i.ours {
 		if !i.known[one] {
 			i.findRewritten(one)
@@ -247,6 +240,20 @@ func (i *importer) findBetween(session *recorded, last string) {
 		}
 	})
 	session.gone = i.missing[last] || i.commits[last] != nil && !i.commits[last].inHead
+}
+
+// findWithoutLast marks the commits of the sessions whose last commit the database does not know. First those that start
+// where the database says, because the others are only the next ones by their time.
+func (i *importer) findWithoutLast() {
+	var others []*recorded
+	for _, one := range i.recorded {
+		if one.AfterSHA == nil && !i.follow(one.stage, one.BeforeSHA, one.lastMoment()) {
+			others = append(others, one)
+		}
+	}
+	for _, one := range others {
+		one.gone = !i.followFrom(one)
+	}
 }
 
 func (i *importer) findRewritten(one *commit) {

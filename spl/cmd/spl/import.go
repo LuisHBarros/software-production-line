@@ -17,6 +17,9 @@ func history(feature string, stdout, stderr io.Writer) int {
 	}
 	name, branch := app.Visible(name), app.Visible(cmp.Or(found.Branch, "HEAD"))
 	switch {
+	case found.Commits == 0 && found.Branch == found.Base:
+		fmt.Fprintf(stdout, "%s: no session to add. Commits in %s do not count: switch to the branch of the feature\n", name, branch)
+		return 0
 	case found.Commits == 0:
 		fmt.Fprintf(stdout, "%s: no session to add. No commit on %s that is not in %s has a trailer of this feature\n",
 			name, branch, app.Visible(found.Base))

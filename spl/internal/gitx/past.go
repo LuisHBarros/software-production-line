@@ -33,6 +33,7 @@ type Version struct {
 const (
 	diffTree  = "diff-tree"
 	fromInput = "--stdin" // the commits
+	catFile   = "cat-file"
 )
 
 // fullSHA is what Git calls an object. Anything else could be an option.
@@ -113,7 +114,7 @@ func (r Repository) Texts(commits []string, path string) (map[string]string, err
 		input.WriteString(one + ":" + path + "\n")
 	}
 	// A line for each commit: "<object> blob <size>", or what else is there.
-	lines := strings.Split(git.run(input.String(), false, "cat-file", "--batch-check"), "\n")
+	lines := strings.Split(git.run(input.String(), false, catFile, "--batch-check"), "\n")
 	var files []change
 	for i, one := range commits {
 		if git.err == nil && i < len(lines) {
@@ -137,7 +138,7 @@ func (r Repository) Missing(commits []string) (map[string]bool, error) {
 		return nil, err
 	}
 	found := map[string]bool{}
-	for line := range strings.Lines(git.run(strings.Join(commits, "\n")+"\n", false, "cat-file", "--batch-check")) {
+	for line := range strings.Lines(git.run(strings.Join(commits, "\n")+"\n", false, catFile, "--batch-check")) {
 		if commit, ok := strings.CutSuffix(strings.TrimSpace(line), " missing"); ok {
 			found[commit] = true
 		}
@@ -250,7 +251,7 @@ func (r *reader) texts(changes []change) map[string]string {
 		return found
 	}
 	// "<object> blob <size>" and the text, each with a line break after it.
-	out := r.run(input.String(), false, "cat-file", "--batch")
+	out := r.run(input.String(), false, catFile, "--batch")
 	for out != "" {
 		var about string
 		about, out, _ = strings.Cut(out, "\n")
