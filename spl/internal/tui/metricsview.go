@@ -102,9 +102,11 @@ func faintLines(lines []string) []string {
 
 // attemptRow has always the same number of lines, so that a long list needs no time.
 func (m metrics) attemptRow(one app.Attempt, chosen bool, width int) []string {
-	lines := []string{accent.Render(markOf(chosen)) + strings.Join([]string{
-		fmt.Sprintf("%s #%d", stepOf(one), one.Number), outcomeStyle(one).Render(app.Visible(app.Outcome(one))),
-		known(one.Risk, " risk")}, dot)}
+	about := []string{fmt.Sprintf("%s #%d", stepOf(one), one.Number), outcomeStyle(one).Render(app.Visible(app.Outcome(one)))}
+	if one.Imported {
+		about = append(about, "imported") // before the risk, which is cut off first
+	}
+	lines := []string{accent.Render(markOf(chosen)) + strings.Join(append(about, known(one.Risk, " risk")), dot)}
 	if m.filter.Feature == nil {
 		lines = append(lines, "    "+faint.Render(shorten(known(&one.Feature, " feature"), width-4)))
 	}

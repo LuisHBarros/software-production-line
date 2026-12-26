@@ -552,7 +552,7 @@ and the quality gates pass.
   `--feature tips`, `--stage test` and `--risk low`, and expects the warning with the right values. In the
   same test a right value of each gives none. Before the fix stderr is empty every time.
 
-- [ ] FIX-005 — Mark the attempts of an import
+- [x] FIX-005 — Mark the attempts of an import
 
   Finding: R-004
   Severity: P3

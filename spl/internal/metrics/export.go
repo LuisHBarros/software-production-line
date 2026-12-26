@@ -114,6 +114,7 @@ type exportedAttempt struct {
 	Outcome    *store.AttemptOutcome `json:"outcome"`
 	Reason     *string               `json:"reason"`
 	Retry      bool                  `json:"retry"`
+	Imported   bool                  `json:"imported"` // so that the tasks that the figures leave out can be found
 	StartedAt  time.Time             `json:"started_at"`
 	EndedAt    *time.Time            `json:"ended_at"`
 	Duration   *json.Number          `json:"duration_seconds"`
@@ -212,10 +213,10 @@ func (a Amount) exported() exportedAmount {
 
 func (a Attempt) exported() exportedAttempt {
 	return exportedAttempt{ID: a.ID, Feature: orUnknown(a.Feature), RunID: a.RunID, Task: a.Task, Stage: a.Stage,
-		Number: a.Number, Risk: a.Risk, Outcome: a.Outcome, Reason: a.Reason, Retry: a.Retry, StartedAt: a.StartedAt,
-		EndedAt: a.EndedAt, Duration: billionths(a.Duration), Tool: a.Tool, Model: a.Model, Effort: a.Effort,
-		TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: billionths(a.CostNanoUSD), CostSource: a.CostSource,
-		BeforeSHA: a.BeforeSHA, AfterSHA: a.AfterSHA, LogPath: a.LogPath}
+		Number: a.Number, Risk: a.Risk, Outcome: a.Outcome, Reason: a.Reason, Retry: a.Retry, Imported: a.Imported,
+		StartedAt: a.StartedAt, EndedAt: a.EndedAt, Duration: billionths(a.Duration), Tool: a.Tool, Model: a.Model,
+		Effort: a.Effort, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: billionths(a.CostNanoUSD),
+		CostSource: a.CostSource, BeforeSHA: a.BeforeSHA, AfterSHA: a.AfterSHA, LogPath: a.LogPath}
 }
 
 // orUnknown is nil for an empty text, which the store has where it always wants one.
@@ -276,9 +277,9 @@ var (
 	// because of an import are figures of their own.
 	figureColumns  = []string{"name", "value", "sample", "unknown", "partial"}
 	commonColumns  = []string{"id", "feature"}
-	attemptColumns = []string{"run_id", "task", "stage", "attempt", "risk", "outcome", "reason", "retry", "started_at",
-		"ended_at", "duration_seconds", "tool", "model", "effort", "tokens_in", "tokens_out", "cost_usd", "cost_source",
-		"before_sha", "after_sha", "log_path"}
+	attemptColumns = []string{"run_id", "task", "stage", "attempt", "risk", "outcome", "reason", "retry", "imported",
+		"started_at", "ended_at", "duration_seconds", "tool", "model", "effort", "tokens_in", "tokens_out", "cost_usd",
+		"cost_source", "before_sha", "after_sha", "log_path"}
 	interventionColumns = []string{"at", "kind", "source", "evidence", "ref", "sha"}
 )
 
@@ -375,9 +376,9 @@ func (f exportedFigures) rows() [][]string {
 func (a exportedAttempt) row() row {
 	return row{record: "attempt", common: []string{number(a.ID), field(a.Feature)}, attempt: []string{
 		number(a.RunID), field(a.Task), field(&a.Stage), number(a.Number), field(a.Risk), field(a.Outcome), field(a.Reason),
-		strconv.FormatBool(a.Retry), moment(&a.StartedAt), moment(a.EndedAt), decimal(a.Duration), field(a.Tool), field(a.Model),
-		field(a.Effort), tokens(a.TokensIn), tokens(a.TokensOut), decimal(a.Cost), field(a.CostSource), field(&a.BeforeSHA),
-		field(a.AfterSHA), field(a.LogPath)}}
+		strconv.FormatBool(a.Retry), strconv.FormatBool(a.Imported), moment(&a.StartedAt), moment(a.EndedAt), decimal(a.Duration),
+		field(a.Tool), field(a.Model), field(a.Effort), tokens(a.TokensIn), tokens(a.TokensOut), decimal(a.Cost),
+		field(a.CostSource), field(&a.BeforeSHA), field(a.AfterSHA), field(a.LogPath)}}
 }
 
 func number[N int | int64](value N) string { return strconv.FormatInt(int64(value), 10) }

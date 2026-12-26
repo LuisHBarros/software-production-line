@@ -138,6 +138,9 @@ func (a attempt) addAbout(s *sheet) {
 		outcome += ": " + *one.Reason
 	}
 	row("Outcome", outcome)
+	if one.Imported {
+		row("Imported", "from the commits, without its time or cost")
+	}
 	row("Feature", known(&one.Feature, ""))
 	row("Risk", known(one.Risk, ""))
 	row("Started", one.StartedAt.Local().Format("2006-01-02 15:04:05"))
