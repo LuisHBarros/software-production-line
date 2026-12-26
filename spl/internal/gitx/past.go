@@ -29,6 +29,11 @@ type Version struct {
 	Before []string
 }
 
+const (
+	diffTree  = "diff-tree"
+	fromInput = "--stdin" // the commits
+)
+
 // fullSHA is what Git calls an object. Anything else could be an option.
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
@@ -49,7 +54,7 @@ func (r Repository) Past(base string, tips []string) ([]Past, error) {
 		input.WriteString("^" + ref + "\n")
 	}
 	const fields = 8
-	out := git.run(input.String(), false, "rev-list", "--topo-order", "--ignore-missing", "--stdin",
+	out := git.run(input.String(), false, "rev-list", "--topo-order", "--ignore-missing", fromInput,
 		"--format=%x00%(trailers:key=Production-Line,valueonly)%x00%P%x00%ae%x00%at%x00%ct%x00%s%x00")
 	// "commit <SHA>", and the values of the format, with a NUL after each.
 	parts := strings.Split(out, "\x00")
@@ -119,7 +124,7 @@ func (r Repository) Patches(commits []string) (map[string]string, error) {
 	if err != nil || len(commits) == 0 {
 		return nil, err
 	}
-	patches := git.run(strings.Join(commits, "\n")+"\n", false, "diff-tree", "--stdin", "-r", "-p", "--root")
+	patches := git.run(strings.Join(commits, "\n")+"\n", false, diffTree, fromInput, "-r", "-p", "--root")
 	found := map[string]string{}
 	for line := range strings.Lines(git.run(patches, false, "patch-id", "--stable")) {
 		if id, commit, ok := strings.Cut(strings.TrimSpace(line), " "); ok {
@@ -146,7 +151,7 @@ type change struct {
 // changes has what diff-tree says about the files, without those that a commit deletes.
 func (r *reader) changes(commits, paths []string) []change {
 	// Of a merge -c has one line with every parent.
-	args := append([]string{"diff-tree", "--stdin", "--root", "-r", "-c", "--raw", "--no-abbrev", "-z", "--"}, paths...)
+	args := append([]string{diffTree, fromInput, "--root", "-r", "-c", "--raw", "--no-abbrev", "-z", "--"}, paths...)
 	parts := strings.Split(r.run(strings.Join(commits, "\n")+"\n", false, args...), "\x00")
 	var found []change
 	commit := ""
@@ -190,7 +195,7 @@ func (r *reader) moved(one change, parent int) string {
 	if r.sha(from) == "" {
 		return "" // the first commit
 	}
-	parts := strings.Split(r.run("", false, "diff-tree", "-r", "-M", "--diff-filter=R", "--raw", "--no-abbrev", "-z",
+	parts := strings.Split(r.run("", false, diffTree, "-r", "-M", "--diff-filter=R", "--raw", "--no-abbrev", "-z",
 		from, one.commit), "\x00")
 	for i := 0; i+2 < len(parts); i += 3 { // ":<modes> <objects> R<percent>", the old path and the new one
 		if parts[i+2] == one.path {

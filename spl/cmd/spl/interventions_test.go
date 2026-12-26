@@ -52,13 +52,13 @@ func retries(t *testing.T, project string) []string {
 }
 
 // changes commits another text in a file, and returns the short name of the commit.
-func changes(t *testing.T, project, file, old, new, subject string) string {
+func changes(t *testing.T, project, file, before, after, subject string) string {
 	t.Helper()
 	text := read(t, filepath.Join(project, file))
-	if !strings.Contains(text, old) {
-		t.Fatalf("%s has no %q", file, old)
+	if !strings.Contains(text, before) {
+		t.Fatalf("%s has no %q", file, before)
 	}
-	write(t, project, file, strings.Replace(text, old, new, 1))
+	write(t, project, file, strings.Replace(text, before, after, 1))
 	gitIn(t, project, "commit", "-qam", subject)
 	return git(t, "-C", project, "rev-parse", "HEAD")[:10]
 }
@@ -218,12 +218,12 @@ func TestASecondLoopLeavesTheCommitsOfTheFirstAlone(t *testing.T) {
 func TestLoopDoesNotWaitLongForGit(t *testing.T) {
 	program := build(t)
 	project := quick(t)
-	real, err := exec.LookPath("git")
+	installed, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
 	slow := filepath.Join(t.TempDir(), "git")
-	script := "#!/usr/bin/env bash\n[[ \" $* \" != *' --ignore-missing '* ]] || sleep 30\nexec '" + real + "' \"$@\"\n"
+	script := "#!/usr/bin/env bash\n[[ \" $* \" != *' --ignore-missing '* ]] || sleep 30\nexec '" + installed + "' \"$@\"\n"
 	if err := os.WriteFile(slow, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

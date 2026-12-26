@@ -45,14 +45,14 @@ func (s *story) git(args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func (s *story) replace(file, old, new string) {
+func (s *story) replace(file, before, after string) {
 	s.t.Helper()
 	path := filepath.Join(s.root, file)
 	text, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(text), old) {
-		s.t.Fatalf("%s has no %q, %v", file, old, err)
+	if err != nil || !strings.Contains(string(text), before) {
+		s.t.Fatalf("%s has no %q, %v", file, before, err)
 	}
-	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(text), old, new)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(text), before, after)), 0o644); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -75,14 +75,14 @@ func message(trailers []string) []string {
 }
 
 // decide changes the status of the plan or the decision of the finding, with a commit.
-func (s *story) decide(file, old, new string, trailers ...string) {
+func (s *story) decide(file, before, after string, trailers ...string) {
 	s.t.Helper()
 	key := "- Status: "
 	if file == review {
 		key = "- Decision: "
 	}
-	s.replace(file, key+old, key+new)
-	s.git(append([]string{"commit", "-qam", new}, message(trailers)...)...)
+	s.replace(file, key+before, key+after)
+	s.git(append([]string{"commit", "-qam", after}, message(trailers)...)...)
 }
 
 // revert takes the last commit back.
