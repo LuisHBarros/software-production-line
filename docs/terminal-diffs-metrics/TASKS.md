@@ -392,3 +392,237 @@ and the quality gates pass.
   Verification:
   - A test on a fixture run by the fake agent without `spl`, imported twice.
   - Tests of a decision after the last run, before and after another run, and after a rebase.
+
+## Review fixes
+
+<!-- FIX-001, FIX-002 and FIX-003 do not depend on each other. FIX-004 needs FIX-002 and FIX-003. FIX-005
+     comes after FIX-002, because both change metricsview.go. FIX-006 is the last one, because it
+     describes what the others change. -->
+
+- [ ] FIX-001 — Read the status again on the home screen
+
+  Finding: R-001
+  Severity: P2
+  Risk: Medium
+  Complexity: Medium
+  Affected files: `spl/internal/tui/tui.go`, `spl/internal/tui/keys.go`, `spl/internal/tui/tui_test.go`, `spl/internal/tui/testdata/`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  Only `Init` and the choice of a feature call `model.read` (`spl/internal/tui/tui.go`). `pressCover` sets
+  `comparing`, `reviewing` or `measuring` back to false when a person leaves a screen, and never asks for
+  the status. No key does either, so after an error only a new start of spl helps.
+
+  Expected behavior:
+  The home screen reads the status again when a person comes back to it from the findings, the metrics or
+  a diff, and when a person presses `r` there. That works after an error too.
+
+  Proposed correction:
+  Call `read` in both places, with what the last call asked for: the empty name still follows the branch,
+  and a chosen feature stays chosen. The way back to the list of features reads that again too. Give each
+  request a number, as the findings and the metrics do, and ignore the answer to an earlier one. Keep the
+  old status on the screen until the new one is there. The help names `r`. The footer names it only from
+  the width where the home screen has room, because at 60 columns it is full.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - A decision that changed while the findings were open shows after Esc, and one that changed on the home
+    screen shows after `r`.
+  - After an error, `r` shows the status once the cause is gone.
+  - An answer that comes while another screen is over the home screen neither closes nor changes that one,
+    also if it is an error. An answer to an earlier request changes nothing.
+  - The place in the list of features and the scrolled lines stay if they still exist.
+  - At 60x20 and 120x40 the footer fits.
+
+  Regression test:
+  In `spl/internal/tui/tui_test.go`, set a decision in `REVIEW.md` to `PENDING` while the findings are
+  open. After Esc the home screen says `decide`, and not the old next action. A second test does the same on
+  the home screen with `r`, and a third one with an error that is corrected in between. Before the fix all
+  three still show what was read first.
+
+- [ ] FIX-002 — Print the figures with spl metrics
+
+  Finding: R-002
+  Severity: P2
+  Risk: Low
+  Complexity: Medium
+  Affected files: `spl/cmd/spl/metrics.go`, `spl/cmd/spl/main.go`, `spl/internal/app/`, `spl/internal/tui/metricsview.go`, `spl/cmd/spl/metrics_test.go`, `spl/cmd/spl/testdata/`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `metrics` in `spl/cmd/spl/metrics.go` treats a missing `--export` as a usage error. The text of the
+  figures is only in `spl/internal/tui/metricsview.go`, which the command line does not use.
+
+  Expected behavior:
+  `spl metrics`, with or without filters, prints the figures of the metrics screen as text in 80 columns
+  and ends with 0. `--export` works as before.
+
+  Proposed correction:
+  Move the names and texts of the figures, without colors, from `figures` in `metricsview.go` to
+  `internal/app`, and use them in the screen and in the command. So the two cannot differ. Print only the
+  figures, not the lists of attempts and decisions, which the app and the exports have. The usage text shows
+  `--export` as optional.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - The text has every figure of the screen, with its sample size, its marks such as partial, and the
+    tasks that are left out.
+  - The golden files of the metrics screen do not change.
+  - A wrong option, an option that is there twice and another format are still usage errors with exit
+    code 2.
+  - A database that cannot be read is still an error with exit code 1.
+
+  Regression test:
+  A golden test of `spl metrics` in `spl/cmd/spl/metrics_test.go`, without a filter and with one, on a
+  project with imported, partial and estimated figures. It also compares each figure with the one of
+  `app.ReadMetrics`. Before the fix the command prints the usage text and ends with 2.
+
+- [ ] FIX-003 — Print no control character from a file on the command line
+
+  Finding: R-006
+  Severity: P3
+  Risk: Low
+  Complexity: Low
+  Affected files: `spl/cmd/spl/main.go`, `spl/cmd/spl/loop.go`, `spl/cmd/spl/status.go`, `spl/internal/app/text.go`, `spl/cmd/spl/main_test.go`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  Four places in `spl/cmd/spl` print a text from outside without `app.Visible`: `failed`, the warning of
+  `loop`, the directory in `version`, and `spl status --json`. The encoder of the last one escapes ESC, but
+  not the control characters from U+007F to U+009F or those that turn the order of a text. The review names
+  the first two. The other two have the same cause.
+
+  Expected behavior:
+  No output of `spl` itself has a character that a terminal obeys, but the line breaks between its lines.
+
+  Proposed correction:
+  Print errors and warnings through one function, which sends each line through `app.Visible`. The directory
+  goes through it too. Escape what is left in the JSON of the status as the export of the metrics does, so
+  that a program still reads the same text. What the loop, an agent or an adapter prints passes through as
+  it is.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - An error with several lines keeps them.
+  - A program that reads the JSON of the status gets the same texts as before.
+  - `spl loop` still prints exactly what `ralph.sh` prints.
+
+  Regression test:
+  One test with these cases: ESC in the reviewed commit of `REVIEW.md` with `spl diff reviewed head`, ESC in
+  `Base branch` with `spl status`, and a branch name with U+009B and U+202E with `spl status --json`. No
+  output has such a character, and the JSON still gives the name of the branch. Before the fix each case has
+  one.
+
+- [ ] FIX-004 — Warn about a filter value that nothing has
+
+  Finding: R-005
+  Severity: P3
+  Risk: Low
+  Complexity: Low
+  Affected files: `spl/cmd/spl/metrics.go`, `spl/internal/app/metrics.go`, `spl/cmd/spl/metrics_test.go`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `metrics.Read` applies a filter without a look at `Choices`, which has the values that there are.
+  `spl metrics` does not compare them either, so a wrong value and a feature without history look the same.
+
+  Expected behavior:
+  A value of `--feature`, `--risk`, `--stage` or `--model` that no attempt or intervention has gets a
+  warning on stderr, with the values that there are. stdout and the exit code stay as they are, because a
+  feature can be new.
+
+  Proposed correction:
+  Compare each filter with `Choices` after reading, in `internal/app`, and print one line for each wrong
+  value with the function of FIX-003. Hide secrets in it as in the exports, because old rows can have some.
+  This also needs FIX-002, whose text gets the same warning.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - The warning comes with the text, JSON and CSV, and stdout has only those.
+  - Without any attempt it says so instead of an empty list.
+  - Values that exist but never together give no warning.
+  - An empty value, which stands for unknown, is shown as such in the list.
+
+  Regression test:
+  One test in `spl/cmd/spl/metrics_test.go` that gives each of the four filters a wrong value, such as
+  `--feature tips`, `--stage test` and `--risk low`, and expects the warning with the right values. In the
+  same test a right value of each gives none. Before the fix stderr is empty every time.
+
+- [ ] FIX-005 — Mark the attempts of an import
+
+  Finding: R-004
+  Severity: P3
+  Risk: Low
+  Complexity: Medium
+  Affected files: `spl/internal/tui/metricsview.go`, `spl/internal/tui/metrics.go`, `spl/internal/tui/attempt.go`, `spl/internal/metrics/export.go`, `spl/internal/metrics/testdata/`, `spl/internal/tui/testdata/`, and their tests
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  `metrics.Attempt` has `Imported` since pull request 42, but `attemptRow`, `addAbout` and
+  `exportedAttempt` do not use it. The list turns the order of the database around, and an import adds
+  older sessions after newer ones.
+
+  Expected behavior:
+  An imported attempt says so in the list, on its own screen and in both exports. The list has the attempt
+  that started last at the top.
+
+  Proposed correction:
+  Show the word `imported` where it is not cut off at 60 columns. Add the field `imported`, true or false, to
+  each attempt after `retry` in both exports, so the CSV stays one table. Sort the list of the screen by the
+  start, and attempts with the same start by their ID. The exports keep the order of the database, and no
+  other field changes.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - From the field alone, a person can tell which finished tasks the figures leave out.
+  - Enter still opens the chosen attempt after the list is sorted.
+  - An attempt that spl recorded looks as before.
+
+  Regression test:
+  A test of the metrics screen, with a golden file at 60x20 and 120x40, that has an imported attempt which
+  is older than a recorded one but was added later. It stands below, and both its line and its screen say
+  that it is imported. The golden files of the exports have the field. Before the fix the imported attempt
+  is at the top, and nothing marks it.
+
+- [ ] FIX-006 — Describe spl in the README and in its help
+
+  Finding: R-003
+  Severity: P2
+  Risk: Low
+  Complexity: Low
+  Affected files: `README.md`, `spl/cmd/spl/main.go`, `spl/cmd/spl/main_test.go`
+  May change: none
+  Red exceptions: none
+
+  Root cause:
+  No task of the plan had a text about `spl` for a person, and pull request 42 changed what `spl import` does
+  without its line in `usage`.
+
+  Expected behavior:
+  Who reads `README.md` can build `spl`, knows what each command and screen does, and does not lose the
+  history of a branch.
+
+  Proposed correction:
+  Add a section on `spl` to `README.md`, and `spl/` to the tree under Architecture. It says that spl is
+  optional and that only it needs Go, how to build it, what each command does, what `SPL_FRAMEWORK_DIR` is
+  for, where the database and the logs are, that only `spl loop` records what a session took and cost, and
+  that `spl import` has to come before the merge. Installation names the section, so that "There is nothing
+  to build" stays true for the framework. The usage text says that `spl import` adds decisions too. This is
+  the last fix, because it describes the others.
+  New dependencies: none.
+
+  Acceptance criteria:
+  - Each command in the README was run as it stands there, from a new clone.
+  - The README names the limits that a person can run into: Linux only, as far as it was tried, and what an
+    import cannot know.
+  - `tests/text_test.sh` passes.
+
+  Regression test:
+  A test in `spl/cmd/spl/main_test.go` that takes each command from the usage text and looks for it in the
+  section of `README.md`, and that expects the word decisions in the line of `spl import`. Before the fix the
+  section is missing.
