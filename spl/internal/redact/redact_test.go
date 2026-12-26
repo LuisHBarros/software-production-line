@@ -69,6 +69,25 @@ func TestAShortValueHidesOnlyWholeWords(t *testing.T) {
 	}
 }
 
+// Many programs take a password right after a flag with one letter.
+func TestAShortValueAfterAFlag(t *testing.T) {
+	hidden := redact.New([]string{"DB_PASSWORD=hunter2", "OTHER_PASSWORD=p@s s", "TINY_PASSWORD=abc"})
+	for text, want := range map[string]string{
+		"mysql -uroot -phunter2 db":               "mysql -uroot -p[redacted] db",
+		"-Phunter2":                               "-P[redacted]",
+		`["mysql","-phunter2"]`:                   `["mysql","-p[redacted]"]`,
+		`"a\n-phunter2\n"`:                        `"a\n-p[redacted]\n"`,
+		`-pp@s\ s`:                                "-p[redacted]",
+		"--password=hunter2 --password hunter2,":  "--password=[redacted] --password [redacted],",
+		"-p 'hunter2' -p=hunter2 root:hunter2@db": "-p '[redacted]' -p=[redacted] root:[redacted]@db",
+		// Neither is a flag with this value.
+		"-phunter22 sub-phunter2 xhunter2 -pabc": "-phunter22 sub-phunter2 xhunter2 -pabc",
+	} {
+		expect(t, text, hidden.Text(text), want)
+	}
+	expect(t, "an argument", strings.Join(hidden.Args([]string{"-uroot", "-phunter2"}), " "), "-uroot -p[redacted]")
+}
+
 func TestAValueInAnotherForm(t *testing.T) {
 	encoded := func(value any) string {
 		text, err := json.Marshal(value)
