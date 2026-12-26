@@ -55,7 +55,7 @@ The contract `spl metrics` without `--export`, under API and Data Contracts, is 
 - Confidence: High
 - File: spl/internal/tui/tui.go:61
 - Requirement: AC-01
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — The app reads the status once when it opens, and again only if a person chooses a feature from
 the list. No key reads it again, and neither does the way back from the findings, the metrics or a diff. These
@@ -76,7 +76,7 @@ the home screen has the new next action.
 - Confidence: High
 - File: spl/cmd/spl/metrics.go:22
 - Requirement: PLAN.md:179, `spl metrics [--feature --risk --stage --model] [--export json|csv]`
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — In the approved contract `--export` can be left out. The command then prints the usage text and
 ends with exit code 2. T18 has only the export, and T17 only the screen, so no task made this part.
@@ -94,7 +94,7 @@ screen.
 - Confidence: High
 - File: README.md:29
 - Requirement: PLAN.md, Problem: "This phase ships the first usable `spl` build"
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — `README.md` names spl only in the table for adapters. Installation says "There is nothing to
 build" and does not name Go. Nothing says how to build spl, which commands and screens it has, what
@@ -114,7 +114,7 @@ import, and `spl/` in the tree under Architecture. The help of `spl import` name
 - Confidence: High
 - File: spl/internal/tui/metricsview.go:104
 - Requirement: AC-07, and PLAN.md, Proposed Design: "The screen and the exports say how many tasks are left out"
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — The figures say how many imported tasks they leave out. The list of attempts, the screen of an
 attempt and both exports do not say which ones that are (`exportedAttempt`, spl/internal/metrics/export.go:106).
@@ -134,7 +134,7 @@ exports, and the list goes by the start.
 - Confidence: High
 - File: spl/internal/metrics/metrics.go:155
 - Requirement: AC-07
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — APIs that are easy to use wrongly. `spl metrics --export json --feature tips` ends with exit
 code 0, 0 attempts and no message, because the feature is called `.production-line/features/tips` there.
@@ -151,7 +151,7 @@ ones there are. The export stays as it is, because a feature can be new.
 - Confidence: High
 - File: spl/cmd/spl/main.go:78
 - Requirement: the rule of `app.Visible`, spl/internal/app/text.go: text from Git and files is made safe before it is printed
-- Decision: PENDING
+- Decision: APPROVED
 
 **Problem** — `failed` prints an error as it is. Errors quote values of `REVIEW.md`, `PROJECT.md` and file
 names. The normal output and all screens replace what a terminal would obey, and this path does not. The
@@ -169,7 +169,7 @@ part of the message, when somebody runs `spl diff` or `spl status` there.
 - Confidence: High
 - File: spl/internal/loop/usage.go:65
 - Requirement: AC-05, AC-07
-- Decision: PENDING
+- Decision: DEFERRED
 
 **Problem** — If the arguments name a model, that word is stored, such as `opus`. Otherwise it is what the
 agent says, such as `claude-opus-5-20260101`. The agent says its full name in both cases, and spl drops it in
@@ -188,7 +188,7 @@ needs a rule for a session that crashed, and maybe a column. The routing of phas
 - Confidence: High
 - File: spl/internal/metrics/history.go:200
 - Requirement: AC-07, T16: "tasks accepted at attempt 1 over tasks finished"
-- Decision: PENDING
+- Decision: DEFERRED
 
 **Problem** — The metrics take a session for another task as a sign that the loop accepted the one before. That
 is wrong if a person puts a new task before one that failed, or opens an earlier one again. The comment of
@@ -207,7 +207,7 @@ for the loop say that, so the guess is no longer needed then.
 - Confidence: High
 - File: spl/internal/loop/decisions.go:164
 - Requirement: AC-06, T15
-- Decision: PENDING
+- Decision: DEFERRED
 
 **Problem** — `takenBack` looks for the commit that took a decision back only among commits that the base
 branch does not have. If an approved branch is squashed into the base, and `PROJECT.md` goes back to
@@ -225,7 +225,7 @@ refresh on the new branch, there are two.
 - Confidence: High
 - File: CLAUDE.md:82
 - Requirement: CLAUDE.md, Change these together
-- Decision: PENDING
+- Decision: APPROVED
 - Leads to: learning
 
 **Problem** — Conventions that could be automated. `spl/internal/project`, `artifacts` and `workflow` repeat the
@@ -248,7 +248,7 @@ Decision in `templates/REVIEW.md`. The tests of `artifacts`, `workflow` and `dif
 - Confidence: High
 - File: spl/go.mod:11
 - Requirement: PROJECT.md, Gate paths, and CLAUDE.md: "which only a person changes, also for a new library"
-- Decision: PENDING
+- Decision: REJECTED
 
 **Problem** — Commit 616280e adds teatest, golden and go-udiff to `spl/go.mod` and `spl/go.sum`. A session of an
 agent wrote it, and every task says `May change: none`. Luis chose "Add teatest" in the chat and merged pull
