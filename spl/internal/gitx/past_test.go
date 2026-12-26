@@ -39,8 +39,8 @@ func TestPastHasTheCommitsOfEveryTipThatAreNotInTheBase(t *testing.T) {
 	expect(t, "the parents of the merge", strings.Join(found[0].Parents, " "), second+" "+side)
 	last := found[3]
 	expect(t, "the first commit", strings.Join([]string{last.Task, last.Step, last.Subject, last.Author, strings.Join(last.Parents, " "),
-		last.Authored.String(), last.Committed.String()}, "\n"),
-		"T01\ntest\nfirst line\ntest@example.com\n"+base+"\n2026-12-01 08:00:00 +0000 UTC\n2026-12-02 10:00:00 +0000 UTC")
+		last.Authored.String(), last.Committed.String(), last.Message}, "\n"),
+		"T01\ntest\nfirst line\ntest@example.com\n"+base+"\n2026-12-01 08:00:00 +0000 UTC\n2026-12-02 10:00:00 +0000 UTC\nfirst\nline\n\nProduction-Line: tips/T01 test\n")
 }
 
 func TestVersionsHasTheFilesThatACommitChanged(t *testing.T) {

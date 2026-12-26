@@ -199,6 +199,19 @@ func TestImportKnowsCommitsThatWereWrittenAgain(t *testing.T) {
 	for name, change := range map[string]func(s *story){
 		"a rebase": (*story).rebase,
 		"a squash": squash,
+		// One of its own words has the time of the first commit and only the trailer of the last one.
+		"a squash into a commit of a person": func(s *story) {
+			s.git("reset", "-q", "--soft", "main")
+			s.git("commit", "-q", "--date", "2026-01-01T00:00:00Z", "-m", "mine\n\none\n\n"+tests+"\n\ntwo\n\n"+trailer)
+		},
+		"a squash with another message": func(s *story) {
+			squash(s)
+			s.git("commit", "-q", "--amend", "-m", "all of it", "-m", trailer)
+		},
+		"a squash as GitHub makes it": func(s *story) {
+			squash(s)
+			s.git("commit", "-q", "--amend", "--no-edit", "--reset-author")
+		},
 		"another message": func(s *story) {
 			s.git("commit", "-q", "--amend", "-m", "other words", "-m", trailer)
 		},
@@ -249,6 +262,15 @@ func TestImportAddsWhatOnlyLooksKnown(t *testing.T) {
 		"one below a recorded one": func(s *story) {
 			s.commit("one", trailer)
 			s.session("T01", "3-build", store.Accepted, func() { s.tick("T01", trailer) })
+			s.expect("the import", s.imports(), "T01 3-build 2 unknown")
+		},
+		"one that was squashed below a recorded one": func(s *story) {
+			s.commit("one", trailer)
+			s.git("commit", "-q", "--amend", "-m", "one\n\n"+trailer+"\n\ntwo\n\n"+trailer)
+			s.commit("person")
+			s.wait()
+			s.session("T01", "3-build", store.Accepted, func() { s.tick("T01", trailer) })
+			s.rebase()
 			s.expect("the import", s.imports(), "T01 3-build 2 unknown")
 		},
 		"the same task of another feature": func(s *story) {
