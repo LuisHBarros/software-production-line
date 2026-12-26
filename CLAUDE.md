@@ -83,15 +83,19 @@ language, a tool or an agent.
 
 - **The name or number of a stage:** its links in `README.md` and in the guide, the list in
   `production-line.md`, `scripts/ralph.sh`, and in `scripts/loop/` the files `commits.sh`, `recovery.sh`
-  and `verdict.sh`.
+  and `verdict.sh`. In `spl/internal/` the packages `workflow`, `loop` and `metrics`.
 - **The task line or a field of a task:** `templates/TASKS.md`, `scripts/lib.sh`,
   `scripts/artifacts.sh`, the two task examples, and in `scripts/loop/` the files `tasks.sh` for the line
-  and `commits.sh`, `start.sh`, `tasks.sh` and `verdict.sh` for the fields.
+  and `commits.sh`, `start.sh`, `tasks.sh` and `verdict.sh` for the fields. In `spl/internal/` the
+  packages `artifacts`, `workflow`, `loop` and `gitx`.
 - **A setting of `PROJECT.md`:** `templates/PROJECT.md`, the script that reads it
   (for the loop mostly `scripts/loop/start.sh`),
-  `scripts/artifacts.sh`, the skill project-discovery, and the table in `README.md`.
+  `scripts/artifacts.sh`, the skill project-discovery, the table in `README.md`, and in `spl/internal/`
+  the package `project` and those that ask it for the setting.
 - **A field or status of another template:** the stage or skill that writes it, those that read it,
-  `scripts/artifacts.sh`, and the example.
+  `scripts/artifacts.sh`, the example, and in `spl/internal/` the packages `artifacts`, `workflow`
+  and `loop`. `spl/internal/artifacts/framework_test.go` fails if `spl` does not know a status or field of
+  `scripts/artifacts.sh`, or does not find in a template a field that it reads.
 - **A message of the loop:** its test, and the table in `How to use it/README.md`.
 - **What an adapter gets:** `scripts/loop/session.sh`, `scripts/loop/prompt.sh`, every file in
   `adapters/`, `spl/internal/agents/`, and the table in `README.md`.
