@@ -396,7 +396,7 @@ tests, so no gate path, dependency or Source changes.
 ## L-009 — Compare the words of the framework with those that spl knows
 
 - Category: Consistency of repeated rules
-- Status: PROPOSED
+- Status: APPROVED
 - Occurrences: 1
 - Severity: Medium
 - Prevention: test
@@ -447,7 +447,7 @@ in any case, because `spl/go.mod` changed.
 ## L-010 — Print every text of spl through one function that makes it safe
 
 - Category: Output safety
-- Status: PROPOSED
+- Status: APPROVED
 - Occurrences: 1
 - Severity: Low
 - Prevention: test
