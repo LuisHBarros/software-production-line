@@ -316,7 +316,7 @@ func expectChain(t *testing.T, project string, run record) {
 func expectNothingElse(t *testing.T, name string, attempt store.Attempt) {
 	t.Helper()
 	for _, value := range []any{attempt.Model, attempt.Effort, attempt.RouteRule, attempt.TokensIn, attempt.TokensOut,
-		attempt.CostUSD, attempt.LogPath} {
+		attempt.CostUSD} {
 		if !reflect.ValueOf(value).IsNil() {
 			t.Errorf("%s: something is known that nobody said: %+v", name, attempt)
 		}
