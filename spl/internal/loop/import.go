@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -129,6 +130,7 @@ type recorded struct {
 	stage
 	imported bool
 	gone     bool           // HEAD does not have what it left, for example after a rebase
+	again    bool           // but it has the same in another commit
 	made     map[int64]bool // when somebody made its commits, as far as Git still has them, in seconds
 }
 
@@ -214,43 +216,69 @@ func (i *importer) readLoop() error {
 // findKnown marks the commits whose sessions the database has.
 func (i *importer) findKnown() {
 	for _, one := range i.recorded {
-		left := one.BeforeSHA
-		if one.AfterSHA != nil {
-			left = *one.AfterSHA
-			i.walk(one.BeforeSHA, left, func(made *commit) {
-				if i.isOurs(made) && made.stageOf() == one.stage {
-					i.known[made], one.made[made.Authored.Unix()] = true, true
-				}
-			})
+		if one.AfterSHA != nil && *one.AfterSHA != one.BeforeSHA { // otherwise it committed nothing
+			i.findBetween(one, *one.AfterSHA)
 		}
-		one.gone = i.missing[left] || i.commits[left] != nil && !i.commits[left].inHead
 	}
 	for _, one := range i.recorded {
-		if one.AfterSHA == nil {
-			i.follow(one.stage, one.BeforeSHA, one.lastMoment())
+		one.gone = one.gone || one.AfterSHA == nil && !i.follow(one.stage, one.BeforeSHA, one.lastMoment())
+	}
+	for _, one := range i.recorded {
+		if one.gone && one.AfterSHA == nil && i.followFrom(one) {
+			one.gone = false
 		}
 	}
 	for _, one := range i.ours {
-		if i.known[one] {
-			continue
+		if !i.known[one] {
+			i.findRewritten(one)
 		}
-		if from := i.rewritten(one); from != nil {
-			i.known[one] = true
-			if from.imported && len(from.made) == 0 {
-				i.follow(from.stage, one.SHA, nil) // only the time of the first commit is known
-			}
-		}
+	}
+	// After all others, because a session that has a commit of its own was not squashed.
+	for _, one := range i.ours {
+		i.known[one] = i.known[one] || i.squashed(one)
 	}
 }
 
-// follow marks the commits of a stage that come one after the other after this one, up to a moment.
-func (i *importer) follow(of stage, sha string, until *time.Time) {
+// findBetween marks the commits of a session up to its last one.
+func (i *importer) findBetween(session *recorded, last string) {
+	i.walk(session.BeforeSHA, last, func(one *commit) {
+		if i.isOurs(one) && one.stageOf() == session.stage {
+			i.known[one], session.made[one.Authored.Unix()] = true, true
+		}
+	})
+	session.gone = i.missing[last] || i.commits[last] != nil && !i.commits[last].inHead
+}
+
+func (i *importer) findRewritten(one *commit) {
+	from := i.rewritten(one)
+	if from == nil {
+		return
+	}
+	i.known[one] = true
+	if from.imported && len(from.made) == 0 {
+		i.follow(one.stageOf(), one.SHA, nil) // only the time of the first commit is known
+	}
+}
+
+// follow marks the commits of a stage that come one after the other after this one, up to a moment. It is false if
+// there is none.
+func (i *importer) follow(of stage, sha string, until *time.Time) (found bool) {
 	for _, one := range i.ours {
 		if !i.known[one] && one.stageOf() == of && len(one.Parents) == 1 && one.Parents[0] == sha &&
 			(until == nil || !one.Authored.After(*until)) {
-			i.known[one], sha = true, one.SHA
+			i.known[one], sha, found = true, one.SHA, true
 		}
 	}
+	return found
+}
+
+// followFrom does the same for a session that started at another commit than those that HEAD has, for example before a
+// rebase: its commits are the first ones that somebody made after its start.
+func (i *importer) followFrom(session *recorded) (found bool) {
+	start := session.StartedAt.Truncate(time.Second) // Git has whole seconds
+	first := slices.IndexFunc(i.line, func(one *commit) bool { return !one.Authored.Before(start) })
+	return first >= 0 && len(i.line[first].Parents) == 1 && i.isOurs(i.line[first]) &&
+		i.follow(session.stage, i.line[first].Parents[0], session.lastMoment())
 }
 
 // lastMoment is when a session without a last commit can have committed for the last time. It is nil if nobody saw its
@@ -262,36 +290,45 @@ func (r *recorded) lastMoment() *time.Time {
 	return r.EndedAt
 }
 
-// rewritten is the attempt of a commit that was written again, for example by a rebase, or nil. The time when somebody
-// made it stays. A commit that was squashed into others has the time of the first of them, which can be of an earlier
-// attempt.
+// trailers finds those of the commits that were squashed into one, whose messages it has one after the other. Only the
+// last one is a trailer for Git.
+var trailers = regexp.MustCompile(`(?m)^\s*Production-Line: `)
+
+// squashed says if a commit has the ones of a session that the database has, among others. Its time can be any.
+func (i *importer) squashed(one *commit) bool {
+	return len(trailers.FindAllStringIndex(one.Message, 2)) == 2 && slices.ContainsFunc(i.recorded, func(attempt *recorded) bool {
+		return attempt.gone && !attempt.again && attempt.stage == one.stageOf()
+	})
+}
+
+// rewritten is the attempt that made a commit, which was written again later, for example by a rebase, or nil. The time
+// when somebody made it stays. If commits were squashed, the new one has the time of the first of them, which can be
+// of an earlier attempt than the one for its stage.
 func (i *importer) rewritten(one *commit) *recorded {
 	for _, attempt := range i.recorded {
-		if attempt.gone && attempt.stage == one.stageOf() && slices.ContainsFunc(i.recorded, func(first *recorded) bool {
-			return first.gone && !first.StartedAt.After(attempt.StartedAt) && first.madeAt(one.Authored, first == attempt)
-		}) {
-			return attempt
+		if !attempt.gone || attempt.stage != one.stageOf() {
+			continue
+		}
+		for _, first := range i.recorded {
+			if first.gone && !first.StartedAt.After(attempt.StartedAt) && first.madeAt(one.Authored) {
+				attempt.again = true
+				return first
+			}
 		}
 	}
 	return nil
 }
 
-// madeAt says if the session made a commit at this time. For a session whose end nobody knows, that is true for every
-// later time if open is.
-func (r *recorded) madeAt(at time.Time, open bool) bool {
-	start := r.StartedAt.Truncate(time.Second) // Git has whole seconds
-	switch {
-	case r.made[at.Unix()]:
-		return true
-	case r.imported:
-		return at.Equal(start)
-	case r.EndedAt == nil:
-		return open && !at.Before(start)
+// madeAt says if the session made a commit at this time, as far as somebody knows.
+func (r *recorded) madeAt(at time.Time) bool {
+	start := r.StartedAt.Truncate(time.Second)
+	if r.imported || r.EndedAt == nil {
+		return r.made[at.Unix()] || r.imported && at.Equal(start)
 	}
-	return !at.Before(start) && !at.After(*r.EndedAt)
+	return r.made[at.Unix()] || !at.Before(start) && !at.After(*r.EndedAt)
 }
 
-// session has the commits of one session, each one after its parent.
+// madeBySession has the commits of one session, each one after its parent.
 type madeBySession struct {
 	stage
 	commits []*commit

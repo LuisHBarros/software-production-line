@@ -18,6 +18,7 @@ type Past struct {
 	Authored  time.Time // it stays when the commit is written again, for example by a rebase
 	Committed time.Time
 	Subject   string
+	Message   string // all of it
 }
 
 // Version is a file as a commit left it.
@@ -53,16 +54,16 @@ func (r Repository) Past(base string, tips []string) ([]Past, error) {
 	for _, ref := range git.bases(base) {
 		input.WriteString("^" + ref + "\n")
 	}
-	const fields = 8
+	const fields = 9
 	out := git.run(input.String(), false, "rev-list", "--topo-order", "--ignore-missing", fromInput,
-		"--format=%x00%(trailers:key=Production-Line,valueonly)%x00%P%x00%ae%x00%at%x00%ct%x00%s%x00")
+		"--format=%x00%(trailers:key=Production-Line,valueonly)%x00%P%x00%ae%x00%at%x00%ct%x00%s%x00%B%x00")
 	// "commit <SHA>", and the values of the format, with a NUL after each.
 	parts := strings.Split(out, "\x00")
 	var found []Past
 	for ; len(parts) >= fields-1; parts = parts[fields-1:] {
 		sha := strings.TrimPrefix(strings.TrimSpace(parts[0]), "commit ")
 		found = append(found, Past{Commit: newCommit(sha, parts[1]), Parents: strings.Fields(parts[2]),
-			Author: parts[3], Authored: seconds(parts[4]), Committed: seconds(parts[5]), Subject: parts[6]})
+			Author: parts[3], Authored: seconds(parts[4]), Committed: seconds(parts[5]), Subject: parts[6], Message: parts[7]})
 	}
 	return found, git.err
 }

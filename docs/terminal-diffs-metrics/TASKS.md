@@ -368,7 +368,7 @@ and the quality gates pass.
   - A test that a run whose adapter prints a made-up secret and fails leaves nothing of it in either
     format.
 
-- [ ] T19 — Import the history of a feature from Git
+- [x] T19 — Import the history of a feature from Git
 
   Requirements: AC-05
   Depends on: T15
