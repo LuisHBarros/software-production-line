@@ -279,7 +279,7 @@ spl diff merge-base worktree
 spl loop .production-line/features/bookmarks 3
 spl import .production-line/features/bookmarks
 spl metrics --feature .production-line/features/bookmarks
-spl metrics --export csv > metrics.csv
+spl metrics --export csv > ~/metrics.csv
 ```
 
 ### The screens
