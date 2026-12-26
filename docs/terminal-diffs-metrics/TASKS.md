@@ -441,7 +441,7 @@ and the quality gates pass.
   the home screen with `r`, and a third one with an error that is corrected in between. Before the fix all
   three still show what was read first.
 
-- [ ] FIX-002 — Print the figures with spl metrics
+- [x] FIX-002 — Print the figures with spl metrics
 
   Finding: R-002
   Severity: P2
