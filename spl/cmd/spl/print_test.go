@@ -103,15 +103,15 @@ func TestPrintsFindsEachWayToPrint(t *testing.T) {
 	}
 }
 
-// print is a call that prints.
-type print struct {
+// printed is a call that prints.
+type printed struct {
 	line           int
 	function, call string
 }
 
 // prints has each call in a Go file that writes to stdout or stderr, or gives one of them to code that is not of spl.
 // The code of spl that gets one is read itself. The source is nil to read the file.
-func prints(path string, source any) ([]print, error) {
+func prints(path string, source any) ([]printed, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, path, source, 0)
 	if err != nil {
@@ -126,7 +126,7 @@ func prints(path string, source any) ([]print, error) {
 		}
 		imported[name] = path
 	}
-	var found []print
+	var found []printed
 	for _, declaration := range file.Decls {
 		in := scope{imported: imported}
 		function := "a variable"
@@ -136,7 +136,7 @@ func prints(path string, source any) ([]print, error) {
 		}
 		ast.Inspect(declaration, func(node ast.Node) bool {
 			if call, ok := node.(*ast.CallExpr); ok && in.printing(call) {
-				found = append(found, print{files.Position(call.Pos()).Line, function, nameOf(call.Fun)})
+				found = append(found, printed{files.Position(call.Pos()).Line, function, nameOf(call.Fun)})
 			}
 			return true
 		})
