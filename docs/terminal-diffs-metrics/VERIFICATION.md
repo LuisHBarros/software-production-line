@@ -1,21 +1,23 @@
 # Verification — terminal-diffs-metrics
 
 - Reviewed commit: 1337c8bbb73f79246c07601df7016bbb388d9b6c
-- Verified commit: 6589ecd537e3a8a96047a3aaf0533b8525bcc6cd
-- Executed on the verified commit: all 456 Go tests of `spl/`, in parts, `go vet ./...`, `gofmt -l` and `bash -n`
-  on all scripts. All pass. `tests/run.sh`: 659 of 661 pass. The two others fail only because of this machine:
-  `test_typescript_completes` needs a newer Node.js than 22, and `test_warns_without_flock` meets a wrapper around
-  `rm`. Both pass in CI.
-- Executed on both commits: the same scripts with a build of each, in copies of the Go fixture, with a stub in
-  place of the agent. They reproduce R-001, R-002, R-004, R-005 and R-006.
-- Executed at the test commit of each fix, in a worktree of its own: the regression tests, seen failing.
-- CI, not run here: `check` and SonarCloud passed on 7b2b0f13, which has the same files as the verified commit
-  (`git diff` is empty). ShellCheck is only from there: the 0.9 of this machine reports infos that the version of
-  CI does not. No script changed since the review.
+- Verified commit: 89a95643cbbece904e74a6d6e04af103dcea7328
+- The first verification was at 6589ecd537e3a8a96047a3aaf0533b8525bcc6cd and found R-006 only partly resolved. FIX-007
+  came after it. In `spl/`, only the seven files of that fix differ between the two commits. This second one
+  verified R-006 again and looked for effects of FIX-007 on the other findings. What was run only at the first
+  commit says so.
+- Executed on the verified commit: all 459 Go tests of `spl/`, in parts, `go vet ./...`, `gofmt -l`, `bash -n` on all
+  scripts, and `text_test.sh`, `artifacts_test.sh` and `adapters_test.sh`. All pass.
+- Executed on the reviewed and the verified commit: the same scripts with a build of each, in copies of the Go
+  fixture, with a stub in place of the agent. They reproduce R-001, R-002, R-004, R-005 and R-006.
+- Executed at the test commit of each fix, in a worktree of its own: the regression tests, seen failing. Those of
+  FIX-001 to FIX-006 only during the first verification.
+- CI, not run here: `check`, with the other shell tests and ShellCheck, and SonarCloud passed on a9eb92d8, the last
+  commit of FIX-007. The verified commit differs from it only in `docs/terminal-status.md`.
 - Inspection only: every change to the code since the review, and the original failure of R-003.
 - Not tried: a real agent, macOS and Windows. `How to use it/` was not read, since agents may not open it.
 
-This session wrote and reviewed none of the fixes.
+Neither of the two sessions that verified wrote a fix.
 
 ## R-001 — The home screen never reads the status again
 
@@ -27,7 +29,8 @@ Evidence:
 - Now it says `decide` after Esc from the findings, the metrics and a diff, and after `r`. After an error it shows
   the status again with `r` once the cause is gone. The help names `r`, and the footer fits at both sizes.
 - Every way back goes through `pressCover` in `spl/internal/tui/tui.go`, so no screen can miss it.
-- 139,400 random steps with late answers, errors and other branches, on the code with all six fixes: no wrong screen.
+- At 6589ecd, 139,400 random steps with late answers, errors and other branches: no wrong screen. No file of
+  `spl/internal/tui` has changed since.
 
 Regression test:
 - Yes. At `072ba50` 14 tests fail beside those of the two golden files, for the reported reason.
@@ -65,10 +68,12 @@ Evidence:
 - Original failure, read: in the README only the two lines on variables of an adapter name `spl`, and the usage text
   of `spl import` names only sessions.
 - Now `README.md` has the section "The terminal app". Every command in its `sh` blocks was run as it stands there,
-  from a new clone in an empty home directory: build, version, status, diff, loop, import, metrics and the export.
-  Each ends with 0 and does what the text says. The database and the logs are where it says, with mode 600 for logs.
+  at 6589ecd, from a new clone in an empty home directory: build, version, status, diff, loop, import, metrics and
+  the export. Each ends with 0 and does what the text says. The database and the logs are where it says, with mode
+  600 for logs.
 - It says that only `spl loop` records costs and that an import comes before the merge. `spl/` is in the tree under
   Architecture, Installation names the section, and the usage text names the decisions.
+- `README.md` and the usage text have not changed since. `spl` still has the same commands and options.
 - What it says about filters, imported attempts and the key `r` fits what the other five fixes do.
 
 Regression test:
@@ -116,43 +121,54 @@ Remaining risks:
 
 ## R-006 — Error messages of the command line print control characters from files
 
-Status: PARTIALLY_RESOLVED
+Status: RESOLVED
 
 Evidence:
 - Original failure, run: `spl diff reviewed head` with ESC in the reviewed commit, and `spl status` with ESC in
-  `Base branch`, print it on stderr.
-- Both are safe now. So are the version, the JSON of the status and every other command that was tried, with ESC,
-  U+009B and U+202E in branches, files, commit subjects, settings, decisions and arguments. Only what `ralph.sh`
-  itself prints passes through `spl loop` unchanged, as planned. A program still reads the right branch from the JSON.
-- **One message of spl still prints such characters:** the warning in `spl/internal/agents/session.go:73`, that the
-  tokens and the cost of a session are unknown. It has the path of the usage file, which is in the Git directory. In
-  a submodule that path has a name from `.gitmodules` of the cloned repository.
-- Reproduction, run on both commits with the same result: clone a repository with a submodule whose
-  name has ESC, run `spl loop` in the submodule, and let the session put a directory in place of
-  `spl/usage-*/usage.jsonl`. stderr has `spl: warning: …/modules/red` with the raw ESC.
-- The finding expects that every message goes through `app.Visible`, and FIX-003 that no output of `spl` itself has
-  such a character. FIX-003 found four places in `spl/cmd/spl` and did not look in `internal/agents`.
-- The message in line 103 of the same file is printed the same way. It has only the path of the agent from `PATH`, so
-  no file of a repository can change it. Read, not run.
+  `Base branch`, print it on stderr. Both are safe since FIX-003.
+- The first verification found one message that was still raw: the warning of `spl/internal/agents/session.go` that the
+  tokens and the cost of a session are unknown. FIX-007 found two more, that an agent cannot start and that nothing
+  differs between two points of `spl diff`.
+- Reproduction of the first, run on the reviewed commit, before FIX-007 and now: clone a repository with a submodule
+  whose name in `.gitmodules` has ESC, run `spl loop` in the submodule, and let the session put a directory in place
+  of `spl/usage-*/usage.jsonl`. The first two print the raw ESC, on stdout, because `ralph.sh` puts the stderr of
+  its sessions there. Now the warning says `…/modules/red?[31m?]0;title?/spl/usage-…`.
+- The other two, run on both sides of FIX-007: `spl usage` with an agent that is not there or may not be executed, and
+  `spl diff` with a branch that has U+009B and U+202E in its name. They were raw, and are safe now.
+- The cause is gone: `spl/internal/visible` has the rule and imports nothing of `spl`, so `internal/agents` can use it
+  too. `app.Visible` and `app.VisibleLines` call it. Both messages of a session go through `say`.
+- Other places with the same cause: every place in `spl/` that prints was read, and what the screens draw. No raw one
+  was found. ESC, U+009B and U+202E in branches, files, commit subjects, settings, decisions, findings, paths and
+  arguments were tried, and every command ran with some of them. In a real terminal of 60x20 and 120x40 the screens
+  for the status, the findings, the metrics, an attempt with its log, and the diff had such texts too. No such
+  character reached it.
+- What is not a text of `spl` passes through as before: the output of a loop whose agent prints ESC, U+202E and a
+  single byte 0x9B on stdout and stderr is the same with the builds before and after FIX-007, but for a duration.
 
 Regression test:
-- Yes, for the places that were fixed: at `22507c8` four tests fail. No test covers the warning above.
+- Yes. At `22507c8` four tests fail (first verification). At `16d6e18` the three tests of FIX-007 fail, each because
+  of the raw character. `a9eb92d` changed no test.
 
 Remaining risks:
-- Small. The warning needs a usage file that cannot be written, and `ralph.sh` prints the same path as it is, which
-  the plan allows. `internal/agents` cannot import `app`, so a correction needs another way to the same function.
+- `ralph.sh` itself prints the path of the Red evidence and the arguments as they are, also through `spl loop`. The
+  plan allows it.
 - A file name with a line break makes a second line in an error.
+- `spl/internal/metrics/export.go` has its own copy of the rule, with the same result. A change has to go to both.
 
 ## New defects
 
-None. The open message of R-006 is older than the fixes.
+None. FIX-007 changes only how the three messages show such characters. In the two messages of a session a tab is four
+spaces now, as in the other errors.
+
+The package `spl/internal/visible` is not in the list under Proposed Design in `PLAN.md`. No rule of the project is
+against it: it imports nothing of `spl`, and `internal/tui` still imports only `app`. FIX-007 in `TASKS.md` describes
+it.
 
 The fixes were also tried together: the text, both exports and the screen on the same imported and recorded
 attempts, warnings beside each format, and the home screen after the changed metrics screen.
 
 ## Recommendation
 
-REQUEST_CHANGES — R-001 to R-005 are resolved. R-006 is still open in one warning,
-`spl/internal/agents/session.go:73`. It is P3 and hard to reach, but the finding covers it.
+APPROVE — R-001 to R-006 are resolved, and the fixes introduced no defect.
 
 R-010 leads to a learning and has no section. R-007 to R-009 are deferred, and R-011 is rejected.
