@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +74,37 @@ func TestInterruptingTheLoop(t *testing.T) {
 			expect(t, "the end", run.ending(), cancelled)
 			expect(t, "the attempts", run.summary(), cancelledRow)
 		})
+	}
+}
+
+// A terminal sends Ctrl+C to spl and to the loop. If the loop gets the one of spl right after its own, Bash
+// can skip the next wait, in which the session cleans up. So this loop counts what comes at that time.
+func TestTheLoopGetsCtrlCOnlyOnceAtATime(t *testing.T) {
+	program := build(t)
+	const presses = 8
+	framework := t.TempDir()
+	if err := os.Mkdir(filepath.Join(framework, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// kill sends the signal to the same processes as a terminal does.
+	script := fmt.Sprintf(`#!/usr/bin/env bash
+for press in {1..%d}; do
+  times=0
+  trap 'times=$((times + 1))' INT
+  (sleep 0.02; kill -INT 0; sleep 0.02) & session=$!
+  until wait "$session"; do :; done
+  trap '' INT
+  echo "interrupted $times"
+  sleep 0.5
+done
+`, presses)
+	if err := os.WriteFile(filepath.Join(framework, "scripts", "ralph.sh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(variable, framework)
+	out, _ := inTerminal(t, quick(t), program, "", nil, "loop", tips)
+	if got := strings.Count(out, "interrupted 1\n"); got != presses {
+		t.Errorf("%d of %d times it gets the signal once. It prints\n%s", got, presses, out)
 	}
 }
 
