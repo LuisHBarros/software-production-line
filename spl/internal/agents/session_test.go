@@ -376,6 +376,34 @@ func TestAFileThatIsGone(t *testing.T) {
 	}
 }
 
+// A submodule has the name that the cloned repository gives it, and the usage file is in its Git directory.
+func TestASessionSaysNothingThatATerminalObeys(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "red\x1b[31m\u202e")
+	if err := os.Mkdir(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shown := strings.TrimSuffix(directory, "\x1b[31m\u202e") + "?[31m?"
+	none := filepath.Join(directory, "none")
+	for name, test := range map[string]struct{ program, file, want string }{
+		"the usage file is a directory": {"/bin/true", directory,
+			"spl: warning: the tokens and the cost of this session are unknown: open " + shown + ": is a directory\n"},
+		"the agent is not there": {none, filepath.Join(directory, "usage"),
+			"spl: fork/exec " + shown + "/none: no such file or directory\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			problems := filepath.Join(t.TempDir(), "problems")
+			session := agents.Session{Tool: "claude", Command: []string{test.program, "-p"}, File: test.file,
+				Stdin: os.Stdin, Stdout: os.Stdout, Stderr: create(t, problems)}
+			if _, err := session.Run(); err != nil {
+				t.Fatal(err)
+			}
+			if got := text(t, problems); got != test.want {
+				t.Errorf("stderr is %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 // ends fails if a session does not end.
 func ends(t *testing.T, session agents.Session) int {
 	t.Helper()
