@@ -160,8 +160,9 @@ These need a decision before phase 2 changes or phase 2.5 gets a plan.
     The brief and phase 2 do not say how `-- --model opus` ranks against a route.
 11. **Order of the phases.** The brief needs a cost limit and separate checkouts, which phase 3 has in T05 and T08.
     The roadmap and the plan of phase 3 know no phase 2.5.
-12. **A library for TOML.** `spl/go.mod` has none for `config.toml`, which phase 2 also needs. Only a person adds
-    one. An embedded terminal needs none on Linux: `spl/internal/loop/terminal_linux.go` already opens one.
+12. **Libraries.** `spl/go.mod` has none for TOML (`config.toml`, also in phase 2), and none that shows the screen of
+    another program inside `spl`, as an embedded terminal does. Only a person adds one. Opening a PTY needs none on
+    Linux: `spl/internal/loop/terminal_linux.go` already does it.
 13. **Approving a new plan.** `CLAUDE.md` and phase 2 (AC-07, T09) commit only the file with the decision, `PLAN.md`.
     The loop does not start until `TASKS.md` is committed too, and no task of phase 2 commits it then.
 14. **Versions of a plan.** The brief keeps the first request and every revision. Stage 1 commits nothing
