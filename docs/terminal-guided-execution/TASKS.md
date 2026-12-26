@@ -193,6 +193,31 @@ and the quality gates pass.
   Verification:
   - Tests on a copy of a fixture without `PROJECT.md`, and on a protected branch.
 
+- [ ] T15 — Let the loop write its events to a file
+
+  Requirements: AC-09, AC-10
+  Depends on: none
+  Risk: High
+  May change: none
+  Red exceptions: none
+
+  Expected behavior:
+  - With `PL_EVENTS_FILE` set, `ralph.sh` writes the events of the plan as JSON, with quotes,
+    backslashes and control characters escaped. No session, check or test sees the variable.
+  - Without it, the output and the exit codes stay the same.
+  - `spl loop` uses the events, and reads the output only if there are none that it can read. Every text
+    of an event goes through the redaction of phase 1 before it is stored.
+
+  Verification:
+  - Shell tests of the events of a run that ends DONE, LIMIT, FAILED, CANCELLED and USAGE, of a
+    rejected Red, and of a session that looks for the variable.
+  - Go tests with the real `ralph.sh`: a session that prints lines like those of the loop and like the
+    events, a made-up secret in a reason, a killed loop, a cut line and an unknown event. No run that
+    did not end with DONE is stored as DONE.
+  - Tests with a loop that writes no events and with one of another version: the same rows as in
+    phase 1, each of them once.
+  - README's section on the loop names the variable.
+
 - [ ] T12 — Stream logs, cancel and explain recovery
 
   Requirements: AC-06
