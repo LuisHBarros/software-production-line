@@ -41,7 +41,11 @@ func ReadMetrics(ctx context.Context, directory string, filter MetricsFilter) (*
 
 // ExportMetrics has the same figures, and what they are about, in this format: json or csv. See metrics.Export.
 func ExportMetrics(ctx context.Context, directory string, filter MetricsFilter, format string) ([]byte, error) {
-	return nil, nil
+	found, err := ReadMetrics(ctx, directory, filter)
+	if err != nil {
+		return nil, err
+	}
+	return found.Export(metrics.Format(format))
 }
 
 // recordedAs is how the database names a feature, also if its directory is gone.

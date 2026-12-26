@@ -29,6 +29,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return status(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "diff":
 		return diff(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "metrics":
+		return metrics(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "loop":
 		return loop(args[1:], stdout, stderr)
 	case len(args) > 2 && args[0] == "usage":
@@ -63,6 +65,7 @@ func usage(stderr io.Writer) int {
 	fmt.Fprintln(stderr, "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
+		"       spl metrics --export json|csv [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]\n"+
 		"       spl (in a terminal, to open the app)")
 	return 2
 }
