@@ -248,6 +248,11 @@ func TestTheOutputStaysReadable(t *testing.T) {
 		"that format with an =":       {prints: result(`"n":1`), args: []string{"-p", "--output-format=json"}, stdout: result(`"n":1`)},
 		"the JSON that they want":     {tool: "codex", prints: turn, args: []string{"exec", "--json", "-"}, stdout: turn},
 		"a command that fails":        {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"make","aggregated_output":"no rule","exit_code":2,"status":"failed"}}` + "\n", stderr: []string{"make\nno rule\n", "exit code 2\n"}},
+		"a command that they refuse":  {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"rm x","aggregated_output":"","exit_code":null,"status":"declined"}}` + "\n", stderr: []string{"rm x\n", "declined\n"}},
+		"a command without a code":    {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"command_execution","command":"rm x","aggregated_output":"","exit_code":null,"status":"failed"}}` + "\n", stderr: []string{"rm x\n", "failed\n"}},
+		"a change that fails":         {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"file_change","changes":[{"path":"a.go","kind":"update"}],"status":"failed"}}` + "\n", stderr: []string{"file changes failed\nupdate a.go\n"}},
+		"a tool that fails":           {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"mcp_tool_call","server":"s","tool":"t","arguments":{},"result":null,"error":{"message":"server died"},"status":"failed"}}` + "\n", stderr: []string{"tool s.t failed: server died\n"}},
+		"a tool that works":           {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"mcp_tool_call","server":"s","tool":"t","arguments":{},"result":{},"error":null,"status":"completed"}}` + "\n", stderr: []string{"tool s.t\n"}},
 		"a turn that fails":           {tool: "codex", prints: `{"type":"turn.failed","error":{"message":"no credits"}}` + "\n", stderr: []string{"no credits\n"}},
 		"an item that nobody expects": {tool: "codex", prints: `{"type":"item.completed","item":{"id":"1","type":"new_thing","secret":"hunter2"}}` + "\n", stderr: []string{"new_thing\n"}},
 	} {
@@ -293,6 +298,47 @@ func TestAnAgentThatCannotStart(t *testing.T) {
 		strings.Repeat(`{"task":null,"stage":null,"tool":"claude",`+allUnknown+"\n", 2))
 }
 
+// Without spl the adapter starts the agent with exec of Bash, which also takes one from a relative entry in PATH,
+// and a script that does not say what runs it.
+func TestAnAgentStartsAsWithBash(t *testing.T) {
+	const first = "#!/usr/bin/env bash\n"
+	for name, test := range map[string]struct{ entry, first, script, stdout string }{
+		"from a relative entry":      {"../bin", first, `echo "$*"`, "a b *\n"},
+		"from the current directory": {".", first, `echo "$*"`, "a b *\n"},
+		"from an empty entry":        {"", first, `echo "$*"`, "a b *\n"},
+		"without a first line":       {"/bin", "", `echo "$*" "${BASH_VERSION:+in Bash}"`, "a b * in Bash\n"},
+		"without one, from here":     {".", "", `echo "$*"`, "a b *\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			for _, one := range []string{"bin", "project"} {
+				if err := os.Mkdir(filepath.Join(directory, one), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(filepath.Join(directory, "project"))
+			if test.entry == "/bin" {
+				test.entry = filepath.Join(directory, "bin")
+			}
+			if err := os.WriteFile(filepath.Join(test.entry, "spl-test-agent"), []byte(test.first+test.script+"\nexit 7\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", test.entry+string(os.PathListSeparator)+os.Getenv("PATH"))
+			out, problems := filepath.Join(directory, "out"), filepath.Join(directory, "problems")
+			session := agents.Session{Tool: "claude", Command: []string{"spl-test-agent", "a b", "*", "--output-format=text"},
+				File: filepath.Join(directory, "usage"), Stdin: os.Stdin, Stdout: create(t, out), Stderr: create(t, problems)}
+
+			end, err := session.Run()
+
+			if err != nil || end.Code != 7 {
+				t.Errorf("it ends with %v, %v, want the exit code 7", end, err)
+			}
+			same(t, "stdout", text(t, out), strings.Replace(test.stdout, "*", "* --output-format=text", 1))
+			same(t, "stderr", text(t, problems), "")
+		})
+	}
+}
+
 func TestAnUnknownToolIsAnError(t *testing.T) {
 	if end, err := (agents.Session{Tool: "other", Command: []string{"/bin/true"}}).Run(); err == nil {
 		t.Errorf("no error, and it ended with %v", end)
@@ -301,6 +347,13 @@ func TestAnUnknownToolIsAnError(t *testing.T) {
 
 // What a session starts could write lines too, so it does not learn where.
 func TestTheAgentDoesNotLearnOfTheFile(t *testing.T) {
+	// The test itself can run in a session of the loop, which has more of them.
+	for _, entry := range os.Environ() {
+		if name, value, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "PL_") {
+			t.Setenv(name, value) // restores it after the test
+			os.Unsetenv(name)
+		}
+	}
 	t.Setenv(agents.FileVariable, "/file")
 	t.Setenv(agents.ReaderVariable, "/reader")
 	t.Setenv("PL_TASK", "T01")
