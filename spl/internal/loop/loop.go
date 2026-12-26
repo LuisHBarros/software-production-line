@@ -104,7 +104,9 @@ func (l Loop) passOn(received os.Signal, process *os.Process, outputs [2]*output
 	case syscall.SIGPIPE:
 	case syscall.SIGWINCH:
 		for _, out := range outputs {
-			out.resized()
+			if out.resized != nil {
+				out.resized()
+			}
 		}
 	default:
 		if err := process.Signal(received); errors.Is(err, os.ErrProcessDone) && recorder != nil {

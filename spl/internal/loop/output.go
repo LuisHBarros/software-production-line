@@ -15,7 +15,7 @@ import (
 type output struct {
 	ours, loops *os.File
 	to          *os.File
-	resized     func()            // after the terminal of spl got another size
+	resized     func()            // for when the terminal of spl gets another size, or nil
 	hear        func(line string) // gets each line, or is nil
 
 	line []byte // what came after the last line break
@@ -25,7 +25,7 @@ type output struct {
 // newOutput makes a terminal if spl prints to one, because many programs look for that: for colors, and
 // to print a line as soon as it is there. Where that does not work, and otherwise, it is a pipe.
 func newOutput(to *os.File, hear func(string)) (*output, error) {
-	out := &output{to: to, hear: hear, resized: func() {}}
+	out := &output{to: to, hear: hear}
 	if term.IsTerminal(int(to.Fd())) && out.openTerminal() == nil {
 		return out, nil
 	}
