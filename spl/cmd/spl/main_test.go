@@ -144,6 +144,56 @@ func TestRefusesOtherArguments(t *testing.T) {
 	}
 }
 
+// The usage text is the one list of the commands, so a new one has to be there and in the README.
+func TestTheReadmeHasEveryCommand(t *testing.T) {
+	const heading = "\n## The terminal app\n"
+	_, section, found := strings.Cut(read(t, "../../../README.md"), heading)
+	if !found {
+		t.Fatalf("README.md has no section %q", strings.TrimSpace(heading))
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	commands := commandsInUsage(t)
+	if len(commands) < 7 {
+		t.Errorf("the usage text has only the commands %q", commands)
+	}
+	for _, command := range commands {
+		if !strings.Contains(section, "\n- `"+command+"`") {
+			t.Errorf("the section has no item for `%s`", command)
+		}
+	}
+}
+
+func TestTheUsageSaysThatAnImportAddsDecisions(t *testing.T) {
+	for line := range strings.Lines(usageText(t)) {
+		if strings.Contains(line, "spl import ") {
+			if !strings.Contains(line, "decisions") {
+				t.Errorf("it says only %q", strings.TrimSpace(line))
+			}
+			return
+		}
+	}
+	t.Error("the usage text has no spl import")
+}
+
+func usageText(t *testing.T) string {
+	t.Helper()
+	_, stderr, _ := run(t, build(t), "")
+	return stderr
+}
+
+// commandsInUsage are the commands with their arguments, without what the text says about them in brackets.
+func commandsInUsage(t *testing.T) []string {
+	t.Helper()
+	var commands []string
+	for line := range strings.Lines(usageText(t)) {
+		command, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, "usage: ")), " (")
+		if command == "spl" || strings.HasPrefix(command, "spl ") {
+			commands = append(commands, command)
+		}
+	}
+	return commands
+}
+
 // A file of a project that somebody cloned must not change the terminal, or hide a part of a message there.
 func TestPrintsNothingThatATerminalObeys(t *testing.T) {
 	program := build(t)
