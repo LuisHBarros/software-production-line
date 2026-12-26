@@ -206,5 +206,8 @@ func TestImportSaysWhatIsWrong(t *testing.T) {
 			t.Errorf("import %q: exit code %d, stdout %q, stderr %q", test.args, code, stdout, stderr)
 		}
 	}
+	gitIn(t, project, "switch", "-q", "main")
+	expect(t, "in the base branch", succeeds(t, project, program, "import", tips),
+		tips+": no session to add. Commits in main do not count: switch to the branch of the feature\n")
 	expect(t, "the runs", records(t, project), []record(nil))
 }
