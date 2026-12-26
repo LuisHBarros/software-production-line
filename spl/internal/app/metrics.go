@@ -53,13 +53,18 @@ func ReadMetrics(ctx context.Context, directory string, filter MetricsFilter) (*
 	return found, nil
 }
 
-// ExportMetrics has the same figures, and what they are about, in this format: json or csv. See metrics.Export. It
-// hides the secrets that are known now, also in what was stored before.
+// ExportMetrics reads the same figures and exports them. See Export.
 func ExportMetrics(ctx context.Context, directory string, filter MetricsFilter, format string) ([]byte, error) {
 	found, err := ReadMetrics(ctx, directory, filter)
 	if err != nil {
 		return nil, err
 	}
+	return Export(found, format)
+}
+
+// Export has the figures, and what they are about, in this format: json or csv. See metrics.Export. It hides the
+// secrets that are known now, also in what was stored before.
+func Export(found *Metrics, format string) ([]byte, error) {
 	return found.Export(metrics.Format(format), redact.New(os.Environ()).Text)
 }
 

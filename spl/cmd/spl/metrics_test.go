@@ -46,12 +46,29 @@ func TestMetricsCountATaskThatAPersonCorrected(t *testing.T) {
 	expect(t, "the first pass after the correction", firstPass(), "1 of 2")
 }
 
-// exports are what spl metrics prints in a project with these options, in JSON and in CSV. It checks that both can be
-// read.
+// measures runs spl metrics, which has to end with 0, and returns its warnings too.
+func measures(t *testing.T, project, program string, options ...string) (stdout, stderr string) {
+	t.Helper()
+	stdout, stderr, code := runIn(t, project, program, "", append([]string{"metrics"}, options...)...)
+	if code != 0 {
+		t.Fatalf("spl metrics %q: exit code %d, stderr %q, want 0", options, code, stderr)
+	}
+	return stdout, stderr
+}
+
+// exports are what spl metrics prints in a project with these options, in JSON and in CSV, without a warning.
 func exports(t *testing.T, project, program string, options ...string) (asJSON, asCSV string) {
 	t.Helper()
+	return exportsWith(t, "", project, program, options...)
+}
+
+// exportsWith expects this on stderr for both formats. It checks that both can be read.
+func exportsWith(t *testing.T, warning, project, program string, options ...string) (asJSON, asCSV string) {
+	t.Helper()
 	export := func(format string) string {
-		return succeeds(t, project, program, append([]string{"metrics", "--export", format}, options...)...)
+		stdout, stderr := measures(t, project, program, append([]string{"--export", format}, options...)...)
+		expect(t, "the warning with "+format, stderr, warning)
+		return stdout
 	}
 	asJSON, asCSV = export("json"), export("csv")
 	if !json.Valid([]byte(asJSON)) {
@@ -84,19 +101,21 @@ func TestMetricsExportsWhatTheLoopRecorded(t *testing.T) {
 	project := quick(t)
 	starts(t, project, program, "loop", "--agent", player(t, "work"), tips)
 	for name, test := range map[string]struct {
-		options []string
-		want    string
+		options       []string
+		want, warning string
 	}{
-		"everything":      {nil, "T01 2-test red_valid\nT01 3-build accepted\nFIX-001 6-fix-execution accepted"},
-		"a stage":         {[]string{"--stage", "3-build"}, "T01 3-build accepted"},
-		"with =":          {[]string{"--stage=2-test", "--feature=" + tips + "/"}, "T01 2-test red_valid"},
-		"another feature": {[]string{"--feature", "docs/other"}, ""},
-		"another risk":    {[]string{"--risk", "None"}, ""},
-		"an unknown model": {[]string{"--model", "", "--stage", "6-fix-execution"},
-			"FIX-001 6-fix-execution accepted"},
+		"everything": {want: "T01 2-test red_valid\nT01 3-build accepted\nFIX-001 6-fix-execution accepted"},
+		"a stage":    {options: []string{"--stage", "3-build"}, want: "T01 3-build accepted"},
+		"with =":     {options: []string{"--stage=2-test", "--feature=" + tips + "/"}, want: "T01 2-test red_valid"},
+		"another feature": {options: []string{"--feature", "docs/other"},
+			warning: "spl: warning: no attempt or intervention has the feature \"docs/other\", only \"" + tips + "\"\n"},
+		"another risk": {options: []string{"--risk", "None"},
+			warning: "spl: warning: no attempt has the risk \"None\", only \"Low\"\n"},
+		"an unknown model": {options: []string{"--model", "", "--stage", "6-fix-execution"},
+			want: "FIX-001 6-fix-execution accepted"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			asJSON, asCSV := exports(t, project, program, test.options...)
+			asJSON, asCSV := exportsWith(t, test.warning, project, program, test.options...)
 			expect(t, "the attempts", attemptsIn(t, asJSON), test.want)
 			expect(t, "the number of them in CSV", strings.Count(asCSV, "\nattempt,"), len(strings.Fields(test.want))/3)
 		})
@@ -227,7 +246,7 @@ func TestMetricsPrintsTheFigures(t *testing.T) {
 // The value of a filter can be anything, and a name can be longer than a line.
 func TestMetricsPrintsAnyFilterIn80Columns(t *testing.T) {
 	feature := strings.Repeat("long-name/", 12) + "tips"
-	got := succeeds(t, quick(t), build(t), "metrics", "--feature", feature, "--risk", "", "--model", "red\x1b[31m")
+	got, _ := measures(t, quick(t), build(t), "--feature", feature, "--risk", "", "--model", "red\x1b[31m")
 	for line := range strings.Lines(got) {
 		if width := lipgloss.Width(strings.TrimSuffix(line, "\n")); width > 80 {
 			t.Errorf("%d columns: %s", width, line)
@@ -237,6 +256,113 @@ func TestMetricsPrintsAnyFilterIn80Columns(t *testing.T) {
 	if want := "Filterfeature" + feature + "·unknownrisk·modelred?[31mAttempts0·0retries"; !strings.HasPrefix(joined, want) {
 		t.Errorf("without the spaces it does not start with %q:\n%s", want, got)
 	}
+}
+
+// A value that is not there can be a typing error, or a feature that nobody has worked on yet. What spl prints on
+// stdout is the same as without the warning.
+func TestMetricsWarnsAboutAValueThatNothingHas(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	counted(t, project)
+	const (
+		start    = "spl: warning: no attempt "
+		features = "or intervention has the feature %q, only \"" + tips + "\", \"docs/archive\"\n"
+		risks    = "has the risk %q, only \"\" (unknown), \"High\", \"Low\"\n"
+		stages   = "has the stage %q, only \"2-test\", \"3-build\"\n"
+		models   = "has the model %q, only \"\" (unknown), \"opus\", \"sonnet\"\n"
+	)
+	warning := func(rest, value string) string { return start + fmt.Sprintf(rest, value) }
+	for _, test := range []struct {
+		options []string
+		want    string
+	}{
+		{[]string{"--feature", "tips"}, warning(features, "tips")},
+		{[]string{"--risk", "low"}, warning(risks, "low")},
+		{[]string{"--stage", "test"}, warning(stages, "test")},
+		{[]string{"--model", "Opus"}, warning(models, "Opus")},
+		{[]string{"--stage", ""}, start + "has the stage \"\" (unknown), only \"2-test\", \"3-build\"\n"},
+		{[]string{"--model", "gpt", "--stage", "3-build", "--risk", "Lo", "--feature", "docs"},
+			warning(features, "docs") + warning(risks, "Lo") + warning(models, "gpt")},
+		{[]string{"--feature", tips}, ""},
+		{[]string{"--risk", "Low"}, ""},
+		{[]string{"--risk", ""}, ""},
+		{[]string{"--stage", "2-test"}, ""},
+		{[]string{"--model", "sonnet"}, ""},
+		{[]string{"--feature", "docs/archive", "--risk", "Low", "--stage", "2-test"}, ""}, // never together
+	} {
+		var filter app.MetricsFilter
+		values := map[string]**string{"--feature": &filter.Feature, "--risk": &filter.Risk, "--stage": &filter.Stage, "--model": &filter.Model}
+		for i := 0; i < len(test.options); i += 2 {
+			*values[test.options[i]] = &test.options[i+1]
+		}
+		found, err := app.ReadMetrics(t.Context(), project, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text, stderr := measures(t, project, program, test.options...)
+		expect(t, fmt.Sprintf("the warning for %q", test.options), stderr, test.want)
+		if want := fmt.Sprintf("Attempts   %d · ", len(found.Attempts)); !strings.Contains(text, want) {
+			t.Errorf("spl metrics %q does not print %q:\n%s", test.options, want, text)
+		}
+		for _, format := range []string{"json", "csv"} {
+			export, err := app.ExportMetrics(t.Context(), project, filter, format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stdout, stderr := measures(t, project, program, append([]string{"--export", format}, test.options...)...)
+			expect(t, fmt.Sprintf("the warning for %q in %s", test.options, format), stderr, test.want)
+			expect(t, fmt.Sprintf("the %s for %q", format, test.options), stdout, string(export))
+		}
+	}
+}
+
+func TestMetricsWarnsWithoutAnyAttempt(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	warnings := func() string {
+		t.Helper()
+		_, stderr := measures(t, project, program, "--feature", tips, "--risk", "Low")
+		return stderr
+	}
+	const noRisk = "spl: warning: no attempt has the risk \"Low\", because there is no attempt yet\n"
+	expect(t, "the warnings without anything", warnings(), "spl: warning: no attempt or intervention has the feature \""+tips+
+		"\", because there is no attempt or intervention yet\n"+noRisk)
+
+	db, err := store.Open(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	decision := store.Intervention{Feature: tips, Kind: store.Decision, Source: store.Explicit, At: time.Now(), Evidence: "seen", Ref: "a1"}
+	if err := db.AddIntervention(t.Context(), &decision); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "the warnings with only a decision", warnings(), noRisk)
+}
+
+// The values of old rows can have a secret, and any value can have what a terminal obeys.
+func TestMetricsWarnsWithoutSecretsAndControlCharacters(t *testing.T) {
+	project := quick(t)
+	db, err := store.Open(t.Context(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	at := time.Now()
+	run := store.Run{Kind: store.Loop, Feature: tips, Worktree: project, StartSHA: "a1", Adapter: new("stub"), StartedAt: at}
+	if err := db.AddRun(t.Context(), &run); err != nil {
+		t.Fatal(err)
+	}
+	token := "ghp" + "_" + strings.Repeat("MADEUP", 6)
+	t.Setenv("DEPLOY_PASSWORD", "made up password")
+	for _, model := range []string{"a " + token, "b\x1b[31m\u202e\nred"} {
+		attempt := store.Attempt{RunID: run.ID, Stage: "4-review", BeforeSHA: "a1", StartedAt: at, Model: &model}
+		if err := db.StartAttempt(t.Context(), &attempt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, stderr := measures(t, project, build(t), "--model", "c\tmade up password\n")
+	expect(t, "the warning", stderr, "spl: warning: no attempt has the model \"c?"+mark+"?\", only \"a "+mark+"\", \"b?[31m??red\"\n")
 }
 
 func TestMetricsPrintsAProjectWithoutARun(t *testing.T) {
