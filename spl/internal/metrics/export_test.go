@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -131,6 +132,21 @@ func TestExport(t *testing.T) {
 	}
 }
 
+// expectRow compares the fields of an object in JSON with those of its row in CSV.
+func expectRow(t *testing.T, name string, row map[string]string, object map[string]any) {
+	t.Helper()
+	for field, value := range object {
+		if field == "reason" || field == "model" {
+			continue // their texts are not easy, see TestTextsInAnExport
+		}
+		want := ""
+		if value != nil {
+			want = fmt.Sprint(value)
+		}
+		expect(t, "the "+field+" of "+name, row[field], want)
+	}
+}
+
 // A field of an attempt is in both formats under the same name, and what is null in one is empty in the other.
 func TestBothExportsSayTheSame(t *testing.T) {
 	db := open(t)
@@ -143,16 +159,7 @@ func TestBothExportsSayTheSame(t *testing.T) {
 			t.Fatalf("there are %d %s in JSON and %d in CSV", len(objects), name, len(fromCSV))
 		}
 		for i, one := range objects {
-			for field, value := range one.(map[string]any) {
-				if field == "reason" || field == "model" {
-					continue // their texts are not easy, see TestTextsInAnExport
-				}
-				want := ""
-				if value != nil {
-					want = fmt.Sprint(value)
-				}
-				expect(t, fmt.Sprintf("the %s of %s %d", field, kind, i+1), fromCSV[i][field], want)
-			}
+			expectRow(t, fmt.Sprintf("%s %d", kind, i+1), fromCSV[i], one.(map[string]any))
 		}
 	}
 	figures := map[string]string{}
@@ -194,10 +201,8 @@ func TestTextsInAnExport(t *testing.T) {
 
 			asJSON := export(t, db, metrics.Filter{}, metrics.JSON)
 			expect(t, "the text in JSON", at(t, at(t, object(t, asJSON), "attempts").([]any)[0], "reason"), any(text))
-			for _, char := range asJSON {
-				if char != '\n' && (char < ' ' || char >= 0x7f && char < 0xa0 || char >= 0x202a && char <= 0x202e || char >= 0x2066 && char <= 0x2069) {
-					t.Errorf("the JSON has %U, which a terminal can obey", char)
-				}
+			if harmful := regexp.MustCompile(`[\x00-\x09\x0b-\x1f\x7f-\x{9f}\x{202a}-\x{202e}\x{2066}-\x{2069}]`).FindString(asJSON); harmful != "" {
+				t.Errorf("the JSON has %q, which a terminal can obey", harmful)
 			}
 			expect(t, "the text in CSV", recordsOf(table(t, export(t, db, metrics.Filter{}, metrics.CSV)), "attempt")[0]["reason"], inCSV)
 		})
