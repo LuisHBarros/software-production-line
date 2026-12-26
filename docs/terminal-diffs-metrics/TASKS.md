@@ -262,7 +262,7 @@ and the quality gates pass.
     that a cost of 0 and an unknown cost read back as they were written, and that an intervention
     added twice is there once.
 
-- [ ] T14 — Let adapters report tokens and cost
+- [x] T14 — Let adapters report tokens and cost
 
   Requirements: AC-06
   Depends on: T20

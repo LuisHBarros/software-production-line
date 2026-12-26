@@ -30,6 +30,7 @@ const (
 type writer struct {
 	root    string
 	secrets *redact.Secrets
+	reports *usageFile
 	run     int64 // the ID of the run. Only the steps use it, one after the other
 	logs    []*sessionLog
 
@@ -51,9 +52,9 @@ type row struct {
 	number int
 }
 
-func newWriter(root string, secrets *redact.Secrets) *writer {
+func newWriter(root string, secrets *redact.Secrets, reports *usageFile) *writer {
 	ctx, stop := context.WithCancel(context.Background())
-	w := &writer{root: root, secrets: secrets, more: make(chan struct{}, 1), ended: make(chan struct{}),
+	w := &writer{root: root, secrets: secrets, reports: reports, more: make(chan struct{}, 1), ended: make(chan struct{}),
 		result: make(chan error, 1), stop: stop, stopped: ctx.Done()}
 	go func() { w.result <- w.write(ctx) }()
 	return w
@@ -133,9 +134,13 @@ func (w *writer) startAttempt(attempt store.Attempt) *row {
 	return started
 }
 
+// updateAttempt also adds the tokens and the cost. The adapter has written them by then, because an attempt gets
+// its outcome after its session.
 func (w *writer) updateAttempt(started *row, attempt store.Attempt) {
 	w.add(func(ctx context.Context, db *store.Store) error {
-		attempt := w.hideAttempt(attempt)
+		attempt := attempt
+		w.reports.fill(&attempt)
+		attempt = w.hideAttempt(attempt)
 		attempt.ID, attempt.RunID, attempt.Number = started.id, w.run, started.number
 		return db.UpdateAttempt(ctx, attempt)
 	})

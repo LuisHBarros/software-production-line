@@ -43,6 +43,7 @@ type Recorder struct {
 	secrets     *redact.Secrets
 	model       *string
 	effort      *string
+	reports     *usageFile // of the tokens and costs, or nil
 
 	mutex   sync.Mutex // the output has two streams
 	out     *writer
@@ -110,9 +111,22 @@ func commitOf(framework string) *string {
 	return &head
 }
 
+// usageFile makes the file for the tokens and costs of the run. Without one the loop goes on.
+func (r *Recorder) usageFile() *usageFile {
+	if r == nil {
+		return nil
+	}
+	file, err := newUsageFile(filepath.Dir(r.logs))
+	if err != nil {
+		r.unknown = fmt.Errorf("the tokens and the costs: %w", err)
+	}
+	r.reports = file
+	return file
+}
+
 func (r *Recorder) started(at time.Time) {
 	r.run.StartedAt = at
-	r.out = newWriter(r.about.Root, r.secrets)
+	r.out = newWriter(r.about.Root, r.secrets, r.reports)
 	r.out.addRun(r.run, r.about.Args)
 }
 
