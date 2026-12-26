@@ -109,20 +109,26 @@ fi`)
 			want.stdout = process.ReplaceAllString(want.stdout, "")
 			got.stdout = process.ReplaceAllString(got.stdout, "")
 			expect(t, "what it does", got, want)
-			run := onlyRecord(t, directories[1])
-			cost := "0 estimated"
-			if name != "DONE" && name != "a session that did nothing" {
-				cost = "unknown unknown"
-			}
-			if len(run.attempts) == 0 {
-				t.Error("there is no attempt")
-			}
-			for _, line := range strings.Split(run.figures(), "\n") {
-				if !strings.HasSuffix(line, ", unknown in, unknown out, "+cost) {
-					t.Errorf("the figures are %s, want the cost %s", line, cost)
-				}
-			}
+			expectOnlyCost(t, onlyRecord(t, directories[1]), name == "DONE" || name == "a session that did nothing")
 		})
+	}
+}
+
+// expectOnlyCost checks that every attempt has a cost of 0 or, if nobody said it, an unknown one. The tokens are
+// unknown.
+func expectOnlyCost(t *testing.T, run record, said bool) {
+	t.Helper()
+	cost := "unknown unknown"
+	if said {
+		cost = "0 estimated"
+	}
+	if len(run.attempts) == 0 {
+		t.Error("there is no attempt")
+	}
+	for _, line := range strings.Split(run.figures(), "\n") {
+		if !strings.HasSuffix(line, ", unknown in, unknown out, "+cost) {
+			t.Errorf("the figures are %s, want the cost %s", line, cost)
+		}
 	}
 }
 
