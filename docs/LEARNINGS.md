@@ -393,6 +393,105 @@ tests, so no gate path, dependency or Source changes.
   constant, behind another import name, or in an `exec.Cmd` that is filled in by hand. It covers `spl/`
   only, not its tests or the scripts, and no other rule of SonarCloud.
 
+## L-009 — Compare the words of the framework with those that spl knows
+
+- Category: Consistency of repeated rules
+- Status: PROPOSED
+- Occurrences: 1
+- Severity: Medium
+- Prevention: test
+- Mechanism: a new test in `spl/internal/artifacts/`, and Change these together in `CLAUDE.md`
+- First observed: 2026-12-26
+- Last observed: 2026-12-26
+- Enforcement commit: none
+
+### Evidence
+
+- terminal-diffs-metrics/R-010
+
+### Root cause
+
+`spl` repeats rules of the scripts in Go, as its plan wants: which statuses and fields there are, and which
+stage comes next. The tasks that wrote this code did not add it to the list in `CLAUDE.md` of what changes
+together. That list is kept by hand, and nothing compares it with the code.
+
+No check noticed. The Go tests compare `spl` with `scripts/lib.sh` and with the messages of the loop, but not
+with `templates/` or with the words that `scripts/artifacts.sh` accepts. So a new status passes the gate, and
+`spl status` gives a wrong next action.
+
+### Action
+
+A Go test reads `scripts/artifacts.sh` and compares each list of statuses, and each field that it looks for,
+with a list in the test of those that `spl` handles. It also fills in the placeholders of the templates, reads
+them with `artifacts.Read`, and expects a value for each field that `spl` uses. A failure names the word, the
+file and the Go packages to change. In `CLAUDE.md`, the entries on stages, tasks, settings, and fields and
+statuses name the Go packages with the same rules.
+
+`CLAUDE.md` is a Source of `PROJECT.md`, which needs a refresh and an approval before the loop runs here again
+in any case, because `spl/go.mod` changed.
+
+### Verification
+
+- Not implemented. In a trial outside the branch, the comparison passed with the current files, failed for a new
+  decision `DUPLICATE` in `scripts/artifacts.sh`, and failed when Decision had another name in
+  `templates/REVIEW.md`. The tests of `artifacts`, `project` and `diffs` passed with both changes.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: The list in the test is written by hand, so somebody can add a word there without a rule
+  for it in `spl`. The test does not see a rule that keeps its words and changes its meaning. It depends on how
+  `scripts/artifacts.sh` writes its lists.
+
+## L-010 — Print every text of spl through one function that makes it safe
+
+- Category: Output safety
+- Status: PROPOSED
+- Occurrences: 1
+- Severity: Low
+- Prevention: test
+- Mechanism: a new test in `spl/cmd/spl/`, beside `say` in `spl/cmd/spl/main.go`
+- First observed: 2026-12-26
+- Last observed: 2026-12-26
+- Enforcement commit: none
+
+### Evidence
+
+- terminal-diffs-metrics/R-006
+
+### Root cause
+
+Whoever prints a text from a file or from Git has to remember `app.Visible`. Several tasks forgot it, in seven
+places. The review named two of them, and FIX-003 found two more, but searched only `spl/cmd/spl` and missed one
+even there. FIX-007 corrected the last three.
+
+No check noticed. A raw text looks right in every test that has no control character, and no test asked how a
+text gets to the terminal. The comment of `say` has said since FIX-003 that nothing else may print a message, and
+two places still did.
+
+### Action
+
+Text on stdout gets one function too, as `say` is for stderr. A Go test reads every Go file of `spl/` that is not
+a test, and fails for any other call that writes to stdout or stderr, or that gives one of them to a library, such
+as an encoder of JSON. It names the file and the line. The exceptions are in the test, each with its reason: what an agent prints, the exports and the JSON of the status,
+and the usage text. A second test runs the rule on the original mistakes and on code that is right.
+
+### Verification
+
+- Not implemented. A trial outside the repository listed the calls that write to one of the two. In the reviewed
+  commit six of the seven raw places are among them, and in the code after FIX-003 all three that were left. It did
+  not look for an encoder, which was the seventh. In the current code it lists 21 calls: 16 in `spl/cmd/spl`, and 5
+  that pass on what an agent prints.
+
+### Effectiveness
+
+- Recurrences after enforcement: 0
+- False positives: 0
+- Remaining limitations: The test does not see what the screens draw, where `app.Wrap` and `app.Visible` stay a rule
+  for people. It sees a stream by its name, so one behind another name gets past it. A text in an exception is
+  not checked.
+
 ## Without a learning
 
 - red-verification-contract/R-001: Amendment A and FIX-017 already test an unrelated source failure against a changed test that fails in isolation. Stage 7 case 4 needs a separate decision on whether rule 4 rejects an error on another ID in the tests-only report.
@@ -400,3 +499,8 @@ tests, so no gate path, dependency or Source changes.
 - red-verification-contract/R-010: FIX-006 already checks exact and trimmed exception IDs with leading, trailing and inline spaces. Stage 7 found no remaining gap in that syntax.
 - split-ralph/R-002: FIX-001 and FIX-003 already added the prevention, `.production-line/check-loop-variables.sh`, which `tests/loop_files_test.sh` runs in the gate. `PLAN.md` names the forms that it does not cover.
 - split-ralph/R-003: One missing comment with low severity, corrected in FIX-002. No check can tell if a comment is complete, and `CLAUDE.md` already has the rule that such a function says so.
+- terminal-diffs-metrics/R-001: One forgotten case, corrected in FIX-001. Every way back to the home screen goes through one function now, and its tests cover each of them.
+- terminal-diffs-metrics/R-002: Two tasks each had a part of the contract, and none had the rest. No tool can compare a contract in prose with the tasks. The review of the whole feature is the check for that, and it found the gap before the merge.
+- terminal-diffs-metrics/R-003: The plan had no task for a text for persons, which the review of the whole feature found too. FIX-006 already added a test that every command of the usage text is in `README.md`.
+- terminal-diffs-metrics/R-004: One missing mark with low severity, corrected in FIX-005. Golden files of the screen and of both exports have an imported attempt now.
+- terminal-diffs-metrics/R-005: One command with low severity, corrected in FIX-004. A test gives each of the four filters a wrong value.
