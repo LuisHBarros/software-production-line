@@ -61,6 +61,13 @@ func (d diff) openFinding(directory, feature string, review app.Review, finding 
 	return d.readFiles()
 }
 
+// openPoints compares two commits that belong together, like those before and after a session.
+func (d diff) openPoints(directory, feature string, from, to app.Point) (diff, tea.Cmd) {
+	d = d.clear(directory, feature)
+	d.from, d.to = &from, &to
+	return d.readFiles()
+}
+
 // clear is the screen without a diff. The answers to what it asked before come too late.
 func (d diff) clear(directory, feature string) diff {
 	return diff{directory: directory, feature: feature, width: d.width, height: d.height,

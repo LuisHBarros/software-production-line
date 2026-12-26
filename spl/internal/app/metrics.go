@@ -14,6 +14,18 @@ type (
 	Metrics = metrics.Metrics
 	// MetricsFilter says which attempts count. See metrics.Filter.
 	MetricsFilter = metrics.Filter
+	// Choices are the values that a filter can have. See metrics.Choices.
+	Choices = metrics.Choices
+	// Outcomes counts the attempts by how they ended. See metrics.Outcomes.
+	Outcomes = metrics.Outcomes
+	// FirstPass says how many tasks needed no second attempt. See metrics.FirstPass.
+	FirstPass = metrics.FirstPass
+	// Durations is about how long the attempts took. See metrics.Durations.
+	Durations = metrics.Durations
+	// Cost is about what the attempts cost. See metrics.Cost.
+	Cost = metrics.Cost
+	// Amount is the sum of the costs from one source. See metrics.Amount.
+	Amount = metrics.Amount
 )
 
 // ReadMetrics has the figures about the attempts that the filter lets through, in the project that has this

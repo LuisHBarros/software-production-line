@@ -331,7 +331,7 @@ and the quality gates pass.
   - Table tests on a seeded database, with ties, a sample of one, costs partly unknown, and
     thousands of small costs whose total has to be exact.
 
-- [ ] T17 — Show the metrics in the TUI with drill-down
+- [x] T17 — Show the metrics in the TUI with drill-down
 
   Requirements: AC-02, AC-07
   Depends on: T09, T16

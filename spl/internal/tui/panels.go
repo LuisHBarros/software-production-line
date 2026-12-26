@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
@@ -18,15 +19,28 @@ type panel struct {
 func inner(width int) int { return width - 4 }
 
 func (p panel) draw(width int) []string {
-	border := lipgloss.RoundedBorder()
-	rule := strings.Repeat(border.Top, max(width-lipgloss.Width(p.title)-5, 0))
-	lines := []string{faint.Render(border.TopLeft+border.Top) + " " + accent.Render(p.title) + " " +
-		faint.Render(rule+border.TopRight)}
+	lines := []string{topOf(p.title, width)}
 	for _, line := range p.lines {
-		space := strings.Repeat(" ", max(inner(width)-lipgloss.Width(line), 0))
-		lines = append(lines, faint.Render(border.Left)+" "+line+space+" "+faint.Render(border.Right))
+		lines = append(lines, sidesOf(line, width))
 	}
-	return append(lines, faint.Render(border.BottomLeft+strings.Repeat(border.Bottom, width-2)+border.BottomRight))
+	return append(lines, bottomOf(width))
+}
+
+var border = lipgloss.RoundedBorder()
+
+func topOf(title string, width int) string {
+	title = ansi.Truncate(title, width-5, "…")
+	rule := strings.Repeat(border.Top, max(width-lipgloss.Width(title)-5, 0))
+	return faint.Render(border.TopLeft+border.Top) + " " + accent.Render(title) + " " + faint.Render(rule+border.TopRight)
+}
+
+func sidesOf(line string, width int) string {
+	space := strings.Repeat(" ", max(inner(width)-lipgloss.Width(line), 0))
+	return faint.Render(border.Left) + " " + line + space + " " + faint.Render(border.Right)
+}
+
+func bottomOf(width int) string {
+	return faint.Render(border.BottomLeft + strings.Repeat(border.Bottom, width-2) + border.BottomRight)
 }
 
 // pair draws two panels beside each other, or below each other on a narrow terminal. The second one

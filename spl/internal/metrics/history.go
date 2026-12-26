@@ -110,7 +110,7 @@ func (h *history) finishers() map[int64]bool {
 //
 // The loop starts a session only for the first open task of TASKS.md, after it has accepted what the runs before it
 // left. So a session for another task, or no open task, says that the task was finished. This is wrong only while a
-// person has put a new task before one that failed.
+// person has put a new task before one that failed, or has opened an earlier one again.
 type later map[place]*progress
 
 // place is where a run can go on with what another one left: in the same worktree, or on the same branch

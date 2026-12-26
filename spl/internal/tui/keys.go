@@ -18,6 +18,8 @@ var (
 	diffKey = bind("d")
 
 	findingsKey = bind("f")
+	metricsKey  = bind("m")
+	filterKey   = bind("f") // on the screen with the metrics
 
 	pageUpKey    = bind("pgup", "b")
 	pageDownKey  = bind("pgdown", "space")
@@ -39,8 +41,18 @@ func bind(keys ...string) key.Binding { return key.NewBinding(key.WithKeys(keys.
 
 // These are the same in the help of every screen.
 const (
-	upKeys   = "↑ or k"
-	downKeys = "↓ or j"
+	upKeys       = "↑ or k"
+	downKeys     = "↓ or j"
+	pageUpKeys   = "pgup or b"
+	pageDownKeys = "pgdn or space"
+	startKeys    = "home or g"
+	endKeys      = "end or G"
+
+	onePageUp   = "one page up"
+	onePageDown = "one page down"
+	toTheStart  = "go to the start"
+	toTheEnd    = "go to the end"
+	goBack      = "go back"
 )
 
 var (
@@ -55,6 +67,7 @@ var homeHelp = [][2]string{
 	{"enter", "open the chosen feature"},
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
+	{"m", "show the metrics of the feature, or of the project"},
 	{"esc", "close the help, or go back to the features"},
 	helpOfHelp, helpOfQuit,
 }
@@ -65,7 +78,38 @@ var findingsHelp = [][2]string{
 	{downKeys, "scroll down, or choose the finding or point below"},
 	{"enter", "open the diff at the line of the finding, or take the chosen point"},
 	{"p", "choose the point to compare the reviewed commit with"},
-	{"esc", "go back"},
+	{"esc", goBack},
+	helpOfHelp, helpOfQuit,
+}
+
+// metricsHelp is the same for the screen with the metrics.
+var metricsHelp = [][2]string{
+	{upKeys, "scroll up, or choose the line above"},
+	{downKeys, "scroll down, or choose the line below"},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd},
+	{"tab", "next list: attempts, decisions, interventions"},
+	{"shift+tab", "start of the list, or the list before"},
+	{"enter", "open the chosen attempt, or take the chosen filter"},
+	{"f", "filter by feature, risk, stage or model"},
+	{"esc", goBack},
+	helpOfHelp, helpOfQuit,
+}
+
+// attemptHelp is the same for the screen with an attempt.
+var attemptHelp = [][2]string{
+	{upKeys, "scroll up"},
+	{downKeys, "scroll down"},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd},
+	{"tab", "next part: events, Red evidence, log"},
+	{"shift+tab", "part before"},
+	{"d", "show what its commits change"},
+	{"esc", goBack},
 	helpOfHelp, helpOfQuit,
 }
 
@@ -73,10 +117,10 @@ var findingsHelp = [][2]string{
 var diffHelp = [][2]string{
 	{upKeys, "scroll up, or choose the point above"},
 	{downKeys, "scroll down, or choose the point below"},
-	{"pgup or b", "one page up"},
-	{"pgdn or space", "one page down"},
-	{"home or g", "go to the start"},
-	{"end or G", "go to the end"},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd},
 	{"→ or l", "next file"},
 	{"← or h", "start of the file, or the file before"},
 	{"tab", "next hunk"},
@@ -88,7 +132,7 @@ var diffHelp = [][2]string{
 	{"w", "ignore changes of spaces, or show them"},
 	{"p", "choose the two points to compare"},
 	{"enter", "take the chosen point"},
-	{"esc", "go back"},
+	{"esc", goBack},
 	helpOfHelp, helpOfQuit,
 }
 
@@ -109,24 +153,43 @@ func (m model) footer(overflows bool) string {
 		hints = append(m.diff.hints(overflows), helpHint, quitHint)
 	case m.reviewing:
 		hints = append(m.findings.hints(overflows, m.width), helpHint, quitHint)
+	case m.measuring:
+		hints = append(m.metrics.hints(overflows, m.width), helpHint, quitHint)
 	default:
-		if m.choosing() {
-			hints = append(hints, hint("↑/↓", "choose"), hint("enter", "open"))
-		} else if m.width >= sideBySide || !m.canGoBack() { // else there is no room
-			hints = scrollHint(overflows)
-		}
-		if m.canCompare() {
-			hints = append(hints, hint("d", "diff"), hint("f", "findings"))
-		}
-		if m.canGoBack() {
-			hints = append(hints, hint("esc", "features"))
-		}
-		hints = append(hints, helpHint, quitHint)
+		hints = append(m.homeHints(overflows), helpHint, quitHint)
 	}
 	view := help.New()
 	view.Styles = help.Styles{ShortKey: bold, ShortDesc: faint, ShortSeparator: faint, Ellipsis: faint}
 	view.SetWidth(m.width)
 	return view.ShortHelpView(hints)
+}
+
+// homeHints fit in 60 columns with those for the help and to quit, also with the way back to the features.
+func (m model) homeHints(overflows bool) []key.Binding {
+	var hints []key.Binding
+	wide := m.width >= sideBySide
+	switch {
+	case m.choosing():
+		hints = append(hints, hint("↑/↓", "choose"), hint("enter", "open"))
+	case wide:
+		hints = scrollHint(overflows)
+	case overflows && !m.canGoBack(): // else there is no room
+		hints = append(hints, hint("↑/↓", "more"))
+	}
+	if m.canCompare() {
+		hints = append(hints, hint("d", "diff"), hint("f", "findings"))
+	}
+	if m.canMeasure() {
+		hints = append(hints, hint("m", "metrics"))
+	}
+	if m.canGoBack() {
+		where := "features"
+		if !wide {
+			where = "back"
+		}
+		hints = append(hints, hint("esc", where))
+	}
+	return hints
 }
 
 var (
@@ -157,6 +220,43 @@ func (f findings) hints(overflows bool, width int) []key.Binding {
 		hints = append(hints, hint("p", "point"))
 	}
 	return append(hints, back)
+}
+
+// hints fit in 60 columns, as those of the diff.
+func (m metrics) hints(overflows bool, width int) []key.Binding {
+	back := hint("esc", "back")
+	switch {
+	case m.inside:
+		return append(m.attempt.hints(overflows), back)
+	case m.picker != nil && !m.picker.inside:
+		return []key.Binding{hint("↑/↓", "choose"), hint("enter", "values"), back}
+	case m.picker != nil:
+		return []key.Binding{hint("↑/↓", "choose"), hint("enter", "take"), back}
+	case !m.ready():
+		return append(scrollHint(overflows), back)
+	}
+	var hints []key.Binding
+	if width >= widest {
+		hints = append(hints, hint("↑/↓", "choose"))
+	}
+	if m.chosen() != nil {
+		hints = append(hints, hint("enter", "open"))
+	}
+	if width >= widest {
+		hints = append(hints, hint("tab", "list"))
+	}
+	return append(hints, hint("f", "filter"), back)
+}
+
+func (a attempt) hints(overflows bool) []key.Binding {
+	if !a.ready() {
+		return scrollHint(overflows)
+	}
+	hints := []key.Binding{hint("↑/↓", "scroll"), hint("tab", "part")}
+	if a.canCompare() {
+		hints = append(hints, hint("d", "diff"))
+	}
+	return hints
 }
 
 // hints fit in 60 columns with those for the help and to quit. The help has the other keys.
