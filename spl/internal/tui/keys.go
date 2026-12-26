@@ -19,6 +19,7 @@ var (
 
 	findingsKey = bind("f")
 	metricsKey  = bind("m")
+	againKey    = bind("r")
 	filterKey   = bind("f") // on the screen with the metrics
 
 	pageUpKey    = bind("pgup", "b")
@@ -69,6 +70,7 @@ var homeHelp = [][2]string{
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
+	{"r", "read the status again"},
 	{"esc", "close the help, or go back to the features"},
 	helpOfHelp, helpOfQuit,
 }
@@ -166,22 +168,23 @@ func (m model) footer(overflows bool) string {
 }
 
 // homeHints fit in 60 columns with those for the help and to quit, also with the way back to the features.
+// Beside an error a narrow screen has the ones that can help.
 func (m model) homeHints(overflows bool) []key.Binding {
 	var hints []key.Binding
-	wide := m.width >= sideBySide
+	wide, failed := m.width >= sideBySide, m.err != nil
 	switch {
 	case m.choosing():
 		hints = append(hints, hint("↑/↓", "choose"), hint("enter", "open"))
 	case wide:
 		hints = scrollHint(overflows)
-	case overflows && !m.canGoBack(): // else there is no room
+	case overflows && (failed || !m.canGoBack()): // else there is no room
 		hints = append(hints, hint("↑/↓", "more"))
 	}
-	if m.canCompare() {
-		hints = append(hints, hint("d", "diff"), hint("f", "findings"))
+	if !failed || m.width >= widest {
+		hints = append(hints, m.screenHints()...)
 	}
-	if m.canMeasure() {
-		hints = append(hints, hint("m", "metrics"))
+	if failed || m.width >= widest {
+		hints = append(hints, hint("r", "refresh"))
 	}
 	if m.canGoBack() {
 		where := "features"
@@ -189,6 +192,18 @@ func (m model) homeHints(overflows bool) []key.Binding {
 			where = "back"
 		}
 		hints = append(hints, hint("esc", where))
+	}
+	return hints
+}
+
+// screenHints are the keys that open another screen over the home screen.
+func (m model) screenHints() []key.Binding {
+	var hints []key.Binding
+	if m.canCompare() {
+		hints = append(hints, hint("d", "diff"), hint("f", "findings"))
+	}
+	if m.canMeasure() {
+		hints = append(hints, hint("m", "metrics"))
 	}
 	return hints
 }
