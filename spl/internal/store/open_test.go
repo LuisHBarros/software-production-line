@@ -101,6 +101,9 @@ func TestTwoThatMakeTheDatabaseWaitForEachOther(t *testing.T) {
 	first, err := raw(t, path).Conn(t.Context())
 	check(t, err)
 	defer first.Close()
+	// The second one reads the file again and again, and the commit has to wait for that.
+	_, err = first.ExecContext(t.Context(), "PRAGMA busy_timeout = 10000")
+	check(t, err)
 	_, err = first.ExecContext(t.Context(), "BEGIN IMMEDIATE")
 	check(t, err)
 

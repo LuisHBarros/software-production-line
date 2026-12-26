@@ -21,6 +21,10 @@ func (m model) View() tea.View {
 		view.SetContent(m.diff.view() + "\n" + m.footer(false))
 		return view
 	}
+	if m.measuring && !m.comparing && !m.help && m.metrics.ready() {
+		view.SetContent(m.metrics.view() + "\n" + m.footer(false))
+		return view
+	}
 	lines, chosen := m.body()
 	rows, top := m.rows(), m.offset
 	if m.choosing() || !m.help && m.inList() {
@@ -38,6 +42,9 @@ func (m model) inList() bool {
 	if m.comparing {
 		return m.diff.picker != nil
 	}
+	if m.measuring {
+		return !m.metrics.inside && m.metrics.picker != nil
+	}
 	return m.reviewing && (m.findings.picker != nil || m.findings.ready())
 }
 
@@ -45,22 +52,18 @@ func (m model) inList() bool {
 func (m model) rows() int { return max(m.height-1, 1) }
 
 // body has all lines above the footer, also those that do not fit, and which of them has the chosen
-// feature, finding or point.
+// feature, finding, filter or point.
 func (m model) body() (lines []string, chosen int) {
 	width := max(m.width, narrowest)
 	switch {
 	case m.help:
-		help := homeHelp
-		if m.comparing {
-			help = diffHelp
-		} else if m.reviewing {
-			help = findingsHelp
-		}
-		return keysPanel(help, inner(width)).draw(width), 0
+		return keysPanel(m.keys(), inner(width)).draw(width), 0
 	case m.comparing:
 		return m.diff.body(width)
 	case m.reviewing:
 		return m.findings.body(width)
+	case m.measuring:
+		return m.metrics.body(width)
 	case m.err != nil:
 		return errorPanel(m.err, inner(width)).draw(width), 0
 	case m.status == nil:
@@ -76,4 +79,19 @@ func (m model) body() (lines []string, chosen int) {
 	}
 	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next))
 	return append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...), 0
+}
+
+// keys is the help of the screen.
+func (m model) keys() [][2]string {
+	switch {
+	case m.comparing:
+		return diffHelp
+	case m.reviewing:
+		return findingsHelp
+	case m.measuring && m.metrics.inside:
+		return attemptHelp
+	case m.measuring:
+		return metricsHelp
+	}
+	return homeHelp
 }

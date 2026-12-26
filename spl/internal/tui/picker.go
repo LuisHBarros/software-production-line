@@ -115,5 +115,7 @@ func (p *picker) panel(width int) (panel, int) {
 
 // nameOf has the start of the SHA too, because two fixes can have the same label.
 func nameOf(point app.Point) string {
-	return strings.TrimSpace(point.Label + " " + point.SHA[:min(len(point.SHA), 7)])
+	return strings.TrimSpace(point.Label + " " + shortSHA(point))
 }
+
+func shortSHA(point app.Point) string { return point.SHA[:min(len(point.SHA), 7)] }

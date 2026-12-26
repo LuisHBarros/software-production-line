@@ -266,10 +266,10 @@ func TestChooseThePointOfTheFindings(t *testing.T) {
 func TestTheKeysFitBesideTheFeatures(t *testing.T) {
 	p := use(t, several("archive")(t), size{60, 9})
 	p.press(enter)
-	contains(t, p.screen(), "d diff • f findings • esc features • ? help • q quit")
+	contains(t, p.screen(), "d diff • f findings • m metrics • esc back • ? help • q quit")
 	lacks(t, p.screen(), "none") // there is more below
 	p.resize(size{80, 7})
-	contains(t, p.screen(), "↑/↓ scroll • d diff • f findings • esc features • ? help • q quit")
+	contains(t, p.screen(), "↑/↓ scroll • d diff • f findings • m metrics • esc features • ? help • q quit")
 }
 
 func TestFindingsWithoutAReview(t *testing.T) {

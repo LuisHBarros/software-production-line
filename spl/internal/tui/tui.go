@@ -11,7 +11,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen, and the findings and the diff that can be over it.
+// model is the home screen, and the findings, the metrics and the diff that can be over it.
 type model struct {
 	directory     string
 	width, height int
@@ -27,6 +27,8 @@ type model struct {
 
 	reviewing bool // the screen is the findings, unless the diff is over them
 	findings  findings
+	measuring bool // the screen is the metrics, unless the diff is over them
+	metrics   metrics
 	comparing bool // the screen is the diff
 	diff      diff
 }
@@ -54,6 +56,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.diff, _ = m.diff.update(msg)
+		m.metrics = m.metrics.resize(msg.Width, msg.Height)
 		m = m.scroll(0)
 	case statusMsg:
 		m.status, m.err = msg.status, msg.err
@@ -64,6 +67,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.findings = m.findings.setReview(msg)
 	case laterPointsMsg:
 		m.findings = m.findings.setPoints(msg)
+	case metricsMsg:
+		m.metrics = m.metrics.set(msg)
+	case attemptMsg:
+		m.metrics.attempt = m.metrics.attempt.set(msg)
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	default:
@@ -81,41 +88,72 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case key.Matches(msg, helpKey) && !typing, m.help && key.Matches(msg, backKey):
 		m.help, m.offset = !m.help, 0
-	case m.comparing && !m.help && !m.scrollsLines(msg):
-		var cmd tea.Cmd
-		m.diff, cmd, m.comparing = m.diff.press(msg)
-		m.offset = 0
-		return m, cmd
-	case m.reviewing && !m.help && !m.scrollsLines(msg):
-		return m.pressFindings(msg)
+	case !m.help && m.isCovered() && !m.scrollsLines(msg):
+		return m.pressCover(msg)
 	case key.Matches(msg, upKey):
 		return m.move(-1), nil
 	case key.Matches(msg, downKey):
 		return m.move(1), nil
+	case !m.help && !m.isCovered():
+		return m.pressHome(msg)
+	}
+	return m, nil
+}
+
+// isCovered says if another screen is over the home screen.
+func (m model) isCovered() bool { return m.comparing || m.reviewing || m.measuring }
+
+// pressCover handles a key on the screen that is over the home screen.
+func (m model) pressCover(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	m.offset = 0
+	switch {
+	case m.comparing:
+		var cmd tea.Cmd
+		m.diff, cmd, m.comparing = m.diff.press(msg)
+		return m, cmd
+	case m.reviewing:
+		return m.pressFindings(msg)
+	}
+	return m.pressMetrics(msg)
+}
+
+func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	switch {
 	case key.Matches(msg, openKey) && m.choosing():
 		feature := m.status.Features[m.cursor]
 		m.status, m.offset = nil, 0
 		return m, m.read(feature)
 	case key.Matches(msg, diffKey) && m.canCompare():
-		var cmd tea.Cmd
 		m.comparing, m.offset = true, 0
 		m.diff, cmd = m.diff.open(m.directory, m.status.Feature)
-		return m, cmd
 	case key.Matches(msg, findingsKey) && m.canCompare():
-		var cmd tea.Cmd
 		m.reviewing, m.offset = true, 0
 		m.findings, cmd = m.findings.open(m.directory, m.status.Feature)
-		return m, cmd
+	case key.Matches(msg, metricsKey) && m.canMeasure():
+		m.measuring, m.offset = true, 0
+		m.metrics, cmd = m.metrics.open(m.directory, m.status.Feature)
 	case key.Matches(msg, backKey) && m.canGoBack():
 		m.status, m.err = m.features, nil
 	}
-	return m, nil
+	return m, cmd
+}
+
+// pressMetrics handles a key on the screen with the metrics. The diff of an attempt is over it.
+func (m model) pressMetrics(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	if one := m.metrics.attempt; m.metrics.inside && one.canCompare() && key.Matches(msg, diffKey) {
+		m.comparing = true
+		m.diff, cmd = m.diff.openPoints(m.directory, one.about.Feature, one.record.Before, one.record.After)
+		return m, cmd
+	}
+	m.metrics, cmd, m.measuring = m.metrics.press(msg)
+	return m, cmd
 }
 
 // pressFindings handles a key on the screen with the findings. The diff of one of them is over it.
 func (m model) pressFindings(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	m.offset = 0
 	if finding := m.findings.chosen(); finding != nil && key.Matches(msg, openKey) {
 		m.comparing = true
 		m.findings.asked++ // points that are still being read would hide the findings later
@@ -135,13 +173,19 @@ func (m model) move(by int) model {
 	return m
 }
 
-// scrollsLines says if the arrows scroll an error of the diff or the findings, as on the home screen.
+// scrollsLines says if the arrows scroll an error of the screen over the home screen, as they do there.
 func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
-	err, picker := m.findings.err, m.findings.picker
-	if m.comparing {
-		err, picker = m.diff.err, m.diff.picker
+	var err error
+	switch {
+	case m.comparing && m.diff.picker == nil:
+		err = m.diff.err
+	case m.comparing:
+	case m.measuring:
+		err = m.metrics.problem()
+	case m.findings.picker == nil:
+		err = m.findings.err
 	}
-	return err != nil && picker == nil && (key.Matches(msg, upKey) || key.Matches(msg, downKey))
+	return err != nil && (key.Matches(msg, upKey) || key.Matches(msg, downKey))
 }
 
 func (m model) scroll(by int) model {
@@ -152,7 +196,7 @@ func (m model) scroll(by int) model {
 
 // choosing says if the arrows choose a feature.
 func (m model) choosing() bool {
-	return !m.help && !m.comparing && !m.reviewing && m.status != nil && m.status.Next == nil && len(m.status.Features) > 0
+	return !m.help && !m.isCovered() && m.status != nil && m.status.Next == nil && len(m.status.Features) > 0
 }
 
 // canGoBack says if there are features to go back to, from one of them or from an error.
@@ -164,3 +208,6 @@ func (m model) canGoBack() bool {
 func (m model) canCompare() bool {
 	return !m.help && m.status != nil && m.status.Next != nil && m.status.Feature != ""
 }
+
+// canMeasure says if there is a project with metrics, which needs no feature.
+func (m model) canMeasure() bool { return !m.help && m.status != nil }

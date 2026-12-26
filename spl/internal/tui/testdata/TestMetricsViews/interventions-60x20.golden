@@ -1,0 +1,20 @@
+│   T01 3-build #2 · accepted · Low                        │
+│     Dec 26 12:03 · 12m 30s · unknown cost · opus         │
+│   T01 3-build #1 · failed · Low                          │
+│     Dec 26 11:00 · 4m 10s · $1.00 reported · opus        │
+│   T01 2-test #1 · expected Red · Low                     │
+│     Dec 26 10:00 · 42s · $0.0123 estimated · opus        │
+╰──────────────────────────────────────────────────────────╯
+╭─ Explicit decisions · 1 ─────────────────────────────────╮
+│   decision · Dec 26 12:01                                │
+│     0123456789 sets                                      │
+│     .production-line/features/tips/PLAN.md:3 Status      │
+│     APPROVED                                             │
+╰──────────────────────────────────────────────────────────╯
+╭─ Inferred interventions · 1 ─────────────────────────────╮
+│ A program can have done these too.                       │
+│ > restart · Dec 26 12:00                                 │
+│     run 4 started after run 3 had FAILED, and its input  │
+│     was a terminal                                       │
+╰──────────────────────────────────────────────────────────╯
+f filter • esc back • ? help • q quit
