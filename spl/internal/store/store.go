@@ -163,6 +163,22 @@ func (s *Store) AddAttempt(ctx context.Context, attempt *Attempt) error {
 	return s.add(ctx, &attempt.ID, "INSERT INTO attempts ("+attemptColumns+") VALUES "+attemptMarks, attempt.fields())
 }
 
+// StartAttempt adds an attempt and sets its ID and its number: one more than the attempts of the same
+// task and stage that the feature has in all its runs.
+func (s *Store) StartAttempt(ctx context.Context, attempt *Attempt) error {
+	return errors.New("not written yet")
+}
+
+// SetRedVerdict writes the verdict of an attempt, in place of an earlier one.
+func (s *Store) SetRedVerdict(ctx context.Context, verdict RedVerdict) error {
+	return errors.New("not written yet")
+}
+
+// RedVerdict is the verdict of an attempt, or nil if it has none.
+func (s *Store) RedVerdict(ctx context.Context, attempt int64) (*RedVerdict, error) {
+	return nil, errors.New("not written yet")
+}
+
 // UpdateAttempt writes every field of an attempt that was added before.
 func (s *Store) UpdateAttempt(ctx context.Context, attempt Attempt) error {
 	if err := attempt.check(); err != nil {
