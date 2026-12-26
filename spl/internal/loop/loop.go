@@ -112,8 +112,12 @@ func catch() chan os.Signal {
 	return signals
 }
 
-// passOn sends a signal to the loop. After Ctrl+C it gets a second one, because the terminal sends it to
-// both, and it ignores that. Without a loop the signal is for spl, which has only the record to finish.
+// afterItsOwn is much longer than the loop takes to hear a signal and to ignore the next ones.
+const afterItsOwn = 250 * time.Millisecond
+
+// passOn sends a signal to the loop, but not at once. After Ctrl+C it has one of its own, because the terminal
+// sends it to both. A second one right after that would end the next wait of its Bash, in which the session
+// cleans up. Later the loop ignores it. Without a loop the signal is for spl, which has only the record to finish.
 func (l Loop) passOn(received os.Signal, process *os.Process, outputs [2]*output, recorder *Recorder) {
 	switch received {
 	case syscall.SIGPIPE:
@@ -124,8 +128,13 @@ func (l Loop) passOn(received os.Signal, process *os.Process, outputs [2]*output
 			}
 		}
 	default:
-		if err := process.Signal(received); errors.Is(err, os.ErrProcessDone) && recorder != nil {
-			recorder.hurry()
+		if errors.Is(process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+			if recorder != nil {
+				recorder.hurry()
+			}
+			return
 		}
+		// If the loop has ended by then, it was because of its own one.
+		time.AfterFunc(afterItsOwn, func() { process.Signal(received) })
 	}
 }
