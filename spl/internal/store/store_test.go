@@ -254,6 +254,30 @@ func TestTimesSortAndCompareInSQL(t *testing.T) {
 	expect(t, "a time of SQLite", ask[string](t, other, "SELECT datetime(at) FROM events WHERE id = 3"), "2026-01-01 00:00:00")
 }
 
+// A time that cannot be read again would hide all the other rows too.
+func TestATimeIsWrittenOnlyIfItCanBeReadAgain(t *testing.T) {
+	db := open(t, testrepo.New(t, "go"))
+	want := smallRun()
+	first, last := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
+	want.StartedAt, want.EndedAt = first, &last
+	check(t, db.AddRun(t.Context(), &want))
+	for _, at := range []time.Time{first.Add(-1), last.Add(1), last.Add(1).In(started.Location())} {
+		run := smallRun()
+		run.StartedAt = at
+		if err := db.AddRun(t.Context(), &run); err == nil || !strings.Contains(err.Error(), "year") {
+			t.Errorf("%v: the error is %v, want one about the year", at, err)
+		}
+		run = want
+		run.EndedAt = &at
+		if err := db.UpdateRun(t.Context(), run); err == nil || !strings.Contains(err.Error(), "year") {
+			t.Errorf("an update with %v: the error is %v, want one about the year", at, err)
+		}
+	}
+	runs, err := db.Runs(t.Context())
+	check(t, err)
+	expect(t, "the runs", runs, []store.Run{want})
+}
+
 func TestWhatMustBeKnownIsNotWrittenWithoutIt(t *testing.T) {
 	db := open(t, testrepo.New(t, "go"))
 	run := smallRun()
@@ -271,6 +295,7 @@ func TestWhatMustBeKnownIsNotWrittenWithoutIt(t *testing.T) {
 		"an attempt without a start":    {db.AddAttempt(t.Context(), &withoutStart), "time is missing"},
 		"an attempt without a number":   {db.AddAttempt(t.Context(), &withoutNumber), "number 0"},
 		"an attempt of no run":          {db.AddAttempt(t.Context(), &withoutRun), "FOREIGN KEY"},
+		"an event of no run":            {db.AddEvent(t.Context(), &store.Event{At: started}), "run 0"},
 		"an event without a time":       {db.AddEvent(t.Context(), &store.Event{RunID: run.ID}), "time is missing"},
 		"an update of no run":           {db.UpdateRun(t.Context(), smallRun()), "ID 0"},
 		"an update of no attempt":       {db.UpdateAttempt(t.Context(), smallAttempt(run.ID)), "ID 0"},

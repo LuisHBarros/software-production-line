@@ -143,6 +143,10 @@ func TestADatabaseThatCannotBeUsedIsAnError(t *testing.T) {
 			_, err := raw(t, path).ExecContext(t.Context(), "PRAGMA user_version = 1000")
 			check(t, err)
 		}, "a newer spl made it"},
+		"it is damaged": {func(t *testing.T, path string) {
+			_, err := raw(t, path).ExecContext(t.Context(), "PRAGMA user_version = -3")
+			check(t, err)
+		}, "schema -3"},
 		"something else is there": {func(t *testing.T, path string) {
 			_, err := raw(t, path).ExecContext(t.Context(), "CREATE TABLE events (x)")
 			check(t, err)
