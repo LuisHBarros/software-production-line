@@ -272,22 +272,26 @@ func (s *Store) UpdateAttempt(ctx context.Context, attempt Attempt) error {
 
 // Attempts has the attempts of a run, in the order in which they were added.
 func (s *Store) Attempts(ctx context.Context, run int64) ([]Attempt, error) {
+	return s.attempts(ctx, "attempts WHERE run_id = ?", run)
+}
+
+// attempts has those that come from this part of a query.
+func (s *Store) attempts(ctx context.Context, from string, args ...any) ([]Attempt, error) {
 	return list(ctx, s.db, func(attempt *Attempt) []any { return append([]any{&attempt.ID}, attempt.fields()...) },
-		selectID+attemptColumns+" FROM attempts WHERE run_id = ? ORDER BY id", run)
+		selectID+attemptColumns+" FROM "+from+" ORDER BY id", args...)
 }
 
 // AllAttempts has the attempts of all runs, in the order in which they were added.
 func (s *Store) AllAttempts(ctx context.Context) ([]Attempt, error) {
-	return nil, nil
+	return s.attempts(ctx, "attempts")
 }
 
 // Retries has the attempts that repeat one that did not work: the one before it, of the same feature, task and
 // stage, did not end accepted, or in stage 2 with a valid Red. An attempt whose end nobody saw did not work.
 func (s *Store) Retries(ctx context.Context) ([]Attempt, error) {
-	return list(ctx, s.db, func(attempt *Attempt) []any { return append([]any{&attempt.ID}, attempt.fields()...) },
-		selectID+attemptColumns+` FROM (SELECT *, lag(attempt) OVER one AS previous, lag(outcome) OVER one AS result
+	return s.attempts(ctx, `(SELECT *, lag(attempt) OVER one AS previous, lag(outcome) OVER one AS result
 			FROM attempts WINDOW one AS (PARTITION BY feature, coalesce(task, ''), stage ORDER BY attempt))
-			WHERE previous IS NOT NULL AND coalesce(result, '') NOT IN (?, ?) ORDER BY id`, Accepted, RedValid)
+			WHERE previous IS NOT NULL AND coalesce(result, '') NOT IN (?, ?)`, Accepted, RedValid)
 }
 
 // AddEvent adds an event and sets its ID.

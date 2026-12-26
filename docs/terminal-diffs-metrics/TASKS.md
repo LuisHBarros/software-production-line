@@ -309,7 +309,7 @@ and the quality gates pass.
   - Tests of a restart without a terminal, of an explicit approval, of a session that sets such a
     value, which is no decision, and of reading everything twice.
 
-- [ ] T16 — Compute the metrics
+- [x] T16 — Compute the metrics
 
   Requirements: AC-07
   Depends on: T15

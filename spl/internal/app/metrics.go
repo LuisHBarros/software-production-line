@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/metrics"
+	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
 type (
@@ -17,5 +20,32 @@ type (
 // directory. The feature is its directory: absolute, or relative to the root of the project. It can be gone. An
 // error says why the database cannot be read.
 func ReadMetrics(ctx context.Context, directory string, filter MetricsFilter) (*Metrics, error) {
-	return nil, nil
+	root, err := rootOf(ctx, directory)
+	if err != nil {
+		return nil, err
+	}
+	if filter.Feature != nil && *filter.Feature != "" {
+		filter.Feature = new(recordedAs(root, *filter.Feature))
+	}
+	db, err := store.Open(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	found, err := metrics.Read(ctx, db, filter)
+	if err != nil {
+		return nil, fmt.Errorf("the database %s: %w", db.Path(), err)
+	}
+	return found, nil
+}
+
+// recordedAs is how the database names a feature, also if its directory is gone.
+func recordedAs(root, feature string) string {
+	if name, err := inside(root, feature); err == nil {
+		return name
+	}
+	if name, err := filepath.Rel(root, feature); err == nil && filepath.IsAbs(feature) {
+		return name
+	}
+	return filepath.Clean(feature)
 }

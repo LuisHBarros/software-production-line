@@ -101,5 +101,46 @@ type Amount struct {
 
 // Read works out the figures from what the database has now.
 func Read(ctx context.Context, db *store.Store, filter Filter) (*Metrics, error) {
-	return nil, nil
+	found, err := readHistory(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	m := &Metrics{Filter: filter, Choices: found.choices()}
+	for _, one := range found.attempts {
+		if filter.has(one) {
+			m.Attempts = append(m.Attempts, one)
+			m.Outcomes.add(one.Outcome)
+			if one.Retry {
+				m.Retries++
+			}
+		}
+	}
+	m.FirstPass = firstPassOf(tasksOf(m.Attempts, found.finishers(), filter.Stage != nil))
+	m.Durations = durationsOf(m.Attempts)
+	m.Cost = costOf(m.Attempts, m.FirstPass.Finished)
+	for _, one := range found.interventions {
+		switch {
+		case !allows(filter.Feature, &one.Feature):
+		case one.Source == store.Explicit:
+			m.Decisions = append(m.Decisions, one)
+		default:
+			m.Inferred = append(m.Inferred, one)
+		}
+	}
+	return m, nil
+}
+
+func (f Filter) has(attempt Attempt) bool {
+	return allows(f.Feature, &attempt.Feature) && allows(f.Risk, attempt.Risk) &&
+		allows(f.Stage, &attempt.Stage) && allows(f.Model, attempt.Model)
+}
+
+func allows(wanted, value *string) bool { return wanted == nil || *wanted == textOf(value) }
+
+// textOf is empty for a value that nobody knows.
+func textOf(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
