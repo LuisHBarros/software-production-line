@@ -182,10 +182,15 @@ func (r Repository) SessionFile(branch, feature string) (string, error) {
 	return file, git.err
 }
 
-// RunningSession has the values of the state file for the session that the loop started last in this worktree, and none
-// if there is no such file. While a session runs it is the one of that session, because only one loop can run here.
+// RunningSession has the values of the state file for the session that a loop has just started in this worktree, before
+// it commits anything, and none if there is no such file. A loop that was killed can leave files for other features:
+// they count only if they fit the branch and HEAD, and of those the one that was written last.
 func (r Repository) RunningSession() (map[string]string, error) {
 	directory, err := r.Directory()
+	if err != nil {
+		return nil, err
+	}
+	branch, head, err := r.Head()
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +209,8 @@ func (r Repository) RunningSession() (map[string]string, error) {
 		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(last) {
 			continue // the loop can have removed it
 		}
-		if session := git.recorded(filepath.Join(directory, entry.Name())); session["feature"] != "" {
+		session := git.recorded(filepath.Join(directory, entry.Name()))
+		if session["feature"] != "" && session["branch"] == branch && session["before"] == head && session["ended"] == "" {
 			last, found = info.ModTime(), session
 		}
 	}

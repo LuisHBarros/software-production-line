@@ -18,6 +18,8 @@ const (
 	RouteVariable = "PL_ROUTE_FILE"
 	// SplVariable is the path of spl for the adapter that asks for the route.
 	SplVariable = "PL_SPL"
+	// FeatureVariable is the directory of the feature for that adapter. The loop does not tell it.
+	FeatureVariable = "PL_ROUTE_FEATURE"
 )
 
 // SessionRoute is the line about a session: what it is asked for. The model and the effort are empty if the tool itself
@@ -52,13 +54,17 @@ func (f *usageFile) routes() string { return filepath.Join(filepath.Dir(f.path),
 // from somebody else.
 func (f *usageFile) routing(variables []string, l Loop) []string {
 	variables = slices.DeleteFunc(variables, func(entry string) bool {
-		return strings.HasPrefix(entry, RouteVariable+"=") || strings.HasPrefix(entry, SplVariable+"=")
+		name, _, _ := strings.Cut(entry, "=")
+		return name == RouteVariable || name == SplVariable || name == FeatureVariable
 	})
 	if !l.Routed {
 		return variables
 	}
 	if l.Spl != "" {
 		variables = append(variables, SplVariable+"="+l.Spl)
+	}
+	if l.Feature != "" {
+		variables = append(variables, FeatureVariable+"="+l.Feature)
 	}
 	if f == nil || os.WriteFile(f.routes(), nil, 0o600) != nil {
 		return variables // then the routes of the attempts are unknown

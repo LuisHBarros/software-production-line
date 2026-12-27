@@ -380,7 +380,8 @@ fails if an adapter is not there or does not support what a rule asks for. An ad
 if one of them could not start or if `RUN.md` is not committed. If no rule applies to them, it starts the agent as
 `ralph.sh` does. For the rules without a record, use `ralph.sh --agent route`, which needs `spl` in your `PATH`.
 
-Only you change `RUN.md`: the loop stops a session that does it.
+Only you change `RUN.md`: the loop stops a session that does it, also through a link or a submodule. `spl` takes only a
+regular file with the content of the last commit.
 
 ### What it records
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/route"
@@ -158,14 +160,36 @@ func readSettings(root string) (user route.UserConfig, warnings []string, err er
 
 var errNotCommitted = errors.New(route.File + " is not as in the last commit. Commit it before you start a session")
 
-// committedRules is errNotCommitted if the RUN.md is not the one of the last commit.
+// committedRules is errNotCommitted if the RUN.md is not the one of the last commit: a regular file at that path, with
+// the same content. Git status would not say it, for example for a file behind a link or with a mark in the index.
 func committedRules(root string) error {
-	// Without the first option Git locks the index, and a commit of a session that runs would fail.
-	changed, err := git(root, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", route.File)
-	if err == nil && changed != "" {
-		return errNotCommitted
+	committed, inHead, err := gitx.Repository{Root: root}.File("HEAD", route.File)
+	if err != nil {
+		return err
 	}
-	return err
+	path := filepath.Join(root, route.File)
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && !inHead:
+		return nil
+	case errors.Is(err, fs.ErrNotExist) || err == nil && (!inHead || !info.Mode().IsRegular()):
+		return errNotCommitted
+	case err != nil:
+		return err
+	}
+	text, err := os.ReadFile(path)
+	if err != nil || string(text) == committed {
+		return err
+	}
+	// Git can write a file in another way than it has it, for example with other line ends.
+	found, err := git(root, "hash-object", "--path="+route.File, "--", route.File)
+	if err != nil {
+		return err
+	}
+	if want, err := git(root, "rev-parse", "HEAD:"+route.File); err != nil || found != want {
+		return cmp.Or(err, errNotCommitted)
+	}
+	return nil
 }
 
 // tasksFor has the tasks of the feature. Before there is a PROJECT.md there is none.
@@ -299,20 +323,12 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 
 // adapter is the path of the adapter of a route, as ralph.sh finds it.
 func (d dryRun) adapter(one Route) (string, error) {
-	path := one.Tool
-	switch {
-	case !strings.Contains(path, "/"):
-		path = filepath.Join(d.framework, "adapters", path+".sh")
-	case !filepath.IsAbs(path):
-		path = filepath.Join(d.directory, path)
-	}
-	path, err := filepath.Abs(path)
+	path, err := filepath.Abs(adapterPath(d.framework, d.directory, one.Tool))
 	if err != nil {
 		return "", err
 	}
 	info, err := os.Stat(path)
-	if own, _ := os.Stat(filepath.Join(d.framework, "adapters", routeAdapter+".sh")); asksForRoute(path) ||
-		err == nil && own != nil && os.SameFile(info, own) {
+	if asksForRoute(d.framework, path) {
 		return "", fmt.Errorf("the tool %s (%s) would start itself: it is the adapter that asks for the route",
 			one.Tool, one.Rule)
 	}

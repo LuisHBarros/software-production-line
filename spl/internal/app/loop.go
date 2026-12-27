@@ -37,6 +37,7 @@ func RunLoop(directory string, args []string, spl string, stdin, stdout, stderr 
 		if started.Variables, err = routingVariables(directory); err != nil {
 			return 0, nil, err
 		}
+		started.Feature = typed.featureIn(directory)
 		if !typed.named {
 			typed.adapter = routeAdapter
 			started.Args = append([]string{agentOption, routeAdapter}, args...)
@@ -55,11 +56,8 @@ func newRecorder(directory, framework string, args []string, typed loopArguments
 	if err != nil {
 		return nil, err
 	}
-	about := loop.About{Root: root, Framework: framework, Args: args, Feature: typed.feature, Adapter: typed.adapter,
+	about := loop.About{Root: root, Framework: framework, Args: args, Feature: cmp.Or(typed.featureIn(directory), typed.feature), Adapter: typed.adapter,
 		AgentArgs: typed.forAgent, Routed: routed}
-	if feature, err := inside(root, about.Feature); err == nil {
-		about.Feature = feature // otherwise the loop refuses it
-	}
 	return loop.NewRecorder(about)
 }
 
@@ -72,6 +70,20 @@ type loopArguments struct {
 	named    bool // the adapter is the one after --agent
 	tasks    int  // that it finishes at most
 	forAgent []string
+}
+
+// featureIn is the directory of the feature from the root of the project that has this directory. It is empty if there is
+// none, and then the loop refuses it.
+func (l loopArguments) featureIn(directory string) string {
+	root, err := git(directory, "rev-parse", "--show-toplevel")
+	if err != nil || l.feature == "" {
+		return ""
+	}
+	feature, err := inside(root, l.feature)
+	if err != nil {
+		return ""
+	}
+	return feature
 }
 
 // readLoopArguments reads the arguments as read_arguments in scripts/ralph.sh does, but leaves it to the loop to

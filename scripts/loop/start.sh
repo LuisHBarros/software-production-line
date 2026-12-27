@@ -68,7 +68,7 @@ read_settings() {
   [[ $hooks == /* ]] || gates+=(":(literal)$hooks")
   artifacts=("$project" "${project_files[@]}" "$(setting Learnings)")
   # The last one says which agent the next session gets.
-  artifacts+=("$feature"/{REQUIREMENTS,PLAN,REVIEW,VERIFICATION}.md .production-line/RUN.md)
+  artifacts+=("$feature"/{REQUIREMENTS,PLAN,REVIEW,VERIFICATION}.md "$run_file")
   artifacts=("${artifacts[@]/#/:(literal)}")
 
   stage_timeout=$(optional_setting "Stage timeout" 60m)

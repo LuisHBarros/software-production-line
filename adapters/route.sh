@@ -13,6 +13,14 @@ fi
 spl=${PL_SPL:-spl}
 type -P "$spl" >/dev/null || { echo "route.sh: there is no program $spl, which knows the route" >&2; exit 1; }
 
+# A copy of this file, or a script that starts it, can be the tool of a rule. The adapter that takes over gets the variable.
+session="$PWD ${PL_TASK:-} ${PL_STAGE:-}"
+if [[ ${PL_ROUTED:-} == "$session" ]]; then
+  echo "route.sh: the tool of the route starts route.sh again, so no session would start" >&2
+  exit 1
+fi
+export PL_ROUTED=$session
+
 # The adapters are those beside this one, also if spl was built somewhere else.
 framework=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # The prompt on stdin is for the agent.
@@ -27,5 +35,5 @@ while IFS= read -r line; do
 done <<<"$route"
 [[ -n $adapter ]] || { echo "route.sh: $spl named no adapter" >&2; exit 1; }
 
-unset PL_SPL PL_ROUTE_FILE # the session does not learn of them
+unset PL_SPL PL_ROUTE_FILE PL_ROUTE_FEATURE # the session does not learn of them
 exec "$adapter" "$@"

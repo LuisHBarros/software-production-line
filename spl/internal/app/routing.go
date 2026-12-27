@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,8 +26,35 @@ const (
 	agentVariable = "PRODUCTION_LINE_AGENT"
 )
 
-// asksForRoute says if an adapter, a name or a path, is the one that asks for the route.
-func asksForRoute(adapter string) bool { return agents.Tool(adapter) == routeAdapter }
+// adapterPath is the path of an adapter, which is a name or a path from this directory, as ralph.sh finds it.
+func adapterPath(framework, directory, adapter string) string {
+	switch {
+	case !strings.Contains(adapter, "/"):
+		return filepath.Join(framework, "adapters", adapter+".sh")
+	case !filepath.IsAbs(adapter):
+		return filepath.Join(directory, adapter)
+	}
+	return adapter
+}
+
+// asksForRoute says if the adapter with this path is the one of the framework that asks for the route, or a copy of it.
+// A person can have another one with the same name.
+func asksForRoute(framework, path string) bool {
+	own := adapterPath(framework, "", routeAdapter)
+	if path == own {
+		return true
+	}
+	text, err := os.ReadFile(own)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(path) // reading something else than a file could wait for ever
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(text)) {
+		return false
+	}
+	found, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(found, text)
+}
 
 // StartedRoute is how a session starts that an adapter has asked for.
 type StartedRoute struct {
@@ -65,13 +93,8 @@ func resolveRoute(ctx context.Context, directory string, args []string, secrets 
 	if err := committedRules(root); err != nil {
 		return nil, err
 	}
-	// The adapter does not learn which feature it is. Without a loop the branch says it.
-	running, err := gitx.Repository{Root: root}.RunningSession()
-	if err != nil {
+	if question.Feature, err = startedFeature(root, question); err != nil {
 		return nil, err
-	}
-	if running["stage"] == question.Stage && running["task"] == question.Task {
-		question.Feature = running["feature"]
 	}
 	preview, err := resolve(root, question)
 	if err != nil {
@@ -101,6 +124,19 @@ func resolveRoute(ctx context.Context, directory string, args []string, secrets 
 	return found, nil
 }
 
+// startedFeature is the feature of the session that an adapter is about to start. spl loop says it, and ralph.sh alone
+// has it in a file. It is empty without a loop, and then the branch says it.
+func startedFeature(root string, question RouteQuestion) (string, error) {
+	if feature := os.Getenv(loop.FeatureVariable); feature != "" {
+		return feature, nil
+	}
+	running, err := gitx.Repository{Root: root}.RunningSession()
+	if err != nil || running["stage"] != question.Stage || running["task"] != question.Task {
+		return "", err
+	}
+	return running["feature"], nil
+}
+
 // step is a session that the loop can start.
 type step struct{ task, stage string }
 
@@ -127,7 +163,7 @@ func (r rules) steps(tasks int) []step {
 // for it with the adapter route. It is an error if one of the sessions could not start, so that none does. What else is
 // wrong with the arguments or with the project is for the loop to say.
 func routed(ctx context.Context, directory, framework string, typed loopArguments) (bool, error) {
-	asked := asksForRoute(typed.adapter)
+	asked := asksForRoute(framework, adapterPath(framework, directory, typed.adapter))
 	if typed.named && !asked {
 		return false, nil
 	}

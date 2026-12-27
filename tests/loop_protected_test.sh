@@ -211,6 +211,12 @@ test_no_session_can_change_the_routes() {
   expect_failed "T01 3-build" "changed protected files: $run"
 }
 
+# As restart, but also without what the loop wrote down about the last session, so that a new one runs.
+afresh() {
+  restart
+  rm -rf .production-line .git/production-line.*
+}
+
 # Git shows no change of the file itself, but the next session would read other rules.
 test_no_session_can_bring_other_routes_in_another_way() {
   local run=.production-line/RUN.md other
@@ -222,28 +228,26 @@ test_no_session_can_bring_other_routes_in_another_way() {
     'git init -q .production-line; (cd .production-line; echo "$RULES" >RUN.md; git add .
       git -c user.name=t -c user.email=t@example.com commit -qm rules); git add .production-line 2>/dev/null' \
     'mkdir .production-line; echo "$RULES" >.production-line/RUN.md; echo .production-line >.gitignore; git add .gitignore'; do
-    restart
-    rm -rf .production-line
+    afresh
     on test "write_test; $other; commit test"
     ralph "$feature"
     expect_failed "T01 2-test" "changed protected files: $run"
+    expect_sessions "T01 test"
   done
 
   # A person has the file in one of these ways, and the session changes what it says.
-  rm -rf .production-line
   for other in 'mkdir .production-line; ln -s ../routes.md .production-line/RUN.md' \
     'mkdir cfg; ln -s ../routes.md cfg/RUN.md; ln -s cfg .production-line'; do
-    restart
-    rm -rf .production-line
+    afresh
     eval "$other"
     echo '# Run' >routes.md
     save
     on test 'write_test; echo "$RULES" >routes.md; git add routes.md; commit test'
     ralph "$feature"
     expect_failed "T01 2-test" "changed protected files: $run"
+    expect_sessions "T01 test"
   done
-  restart
-  rm -rf .production-line
+  afresh
   mkdir .production-line
   echo '# Run' >$run
   save
@@ -251,6 +255,7 @@ test_no_session_can_bring_other_routes_in_another_way() {
   on test "write_test; commit test; echo \"\$RULES\" >$run"
   ralph "$feature"
   expect_failed "T01 2-test" "changed protected files: $run"
+  expect_sessions "T01 test"
 }
 
 # The loop does not judge the way in which a person keeps the file.
