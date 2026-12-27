@@ -480,3 +480,61 @@ func TestTheTitleOfAFindingDoesNoHarm(t *testing.T) {
 	p.press(enter)
 	contains(t, p.screen(), "R-001 of tips · now ?[2JPENDING")
 }
+
+// more says that the finding goes on below its panel.
+const more = " enter: more ─"
+
+func TestTheFindingSaysThatItGoesOn(t *testing.T) {
+	project := undecided(t)
+	for size, goesOn := range map[size]bool{{60, 16}: true, {60, 20}: true, {60, 22}: true, {80, 24}: false, {60, 32}: false, {120, 40}: false} {
+		p := beside(t, project, size)
+		if got := strings.Contains(p.screen(), more); got != goesOn {
+			t.Errorf("in a terminal of %s it says that the finding goes on: %v\n%s", size, got, p.screen())
+		}
+	}
+	// It also says so with what became of a decision.
+	p := beside(t, project, sizes[0])
+	p.press(letter('d'))
+	contains(t, p.screen(), "✓ docs: defer R-001 of tips (", more)
+
+	// The one in the template does not fit in 80 columns and 24 lines.
+	replace(t, project, reviewFile, "- Severity: P1\n", "- Severity: P1\n- Confidence: High\n- Requirement: AC-01\n")
+	contains(t, beside(t, project, size{80, 24}).screen(), more)
+}
+
+// The panel starts at the finding, also if less than a panel comes after it.
+func TestTheLastFindingStartsAtItsTitle(t *testing.T) {
+	project := undecided(t, finding(6, "Comments", "- File: bill.go:8", "- Decision: PENDING"))
+	for _, size := range sizes {
+		p := review(t, project, size)
+		p.press(down, down, down, down, down, enter)
+		title := size.height*2/3 - 1
+		contains(t, p.row(title), "── R-006 of tips")
+		contains(t, p.row(title+1), "### R-006 — Comments")
+		p.press(enter, end, escape)
+		contains(t, p.row(title+1), "### R-006 — Comments")
+		p.press(letter('a'))
+		contains(t, p.row(title+1), "### R-006 — Comments")
+	}
+}
+
+func TestTheKeysOfAFindingAfterASearch(t *testing.T) {
+	project := undecided(t)
+	p := beside(t, project, sizes[0])
+	p.search("names")
+	contains(t, p.screen(), "a/r/d decide • n/N ", " • esc back • ? help • q quit")
+	p.press(letter('r'))
+	contains(t, message(t, project), "docs: reject R-001 of tips")
+	contains(t, p.screen(), "a/d decide • n/N ")
+	p.resize(sizes[1])
+	contains(t, p.screen(), "a approve • d defer • n/N ", " • / search • esc back")
+}
+
+func TestALongErrorBesideTheDiff(t *testing.T) {
+	project := reviewed(t, finding(6, "Comments", "- File: bill.go:8"))
+	p := review(t, project, sizes[0])
+	p.press(down, down, down, down, down, enter)
+	p.resize(size{30, 16})
+	contains(t, p.screen(), "╭─ Error", more)
+	lacks(t, p.screen(), "╰")
+}
