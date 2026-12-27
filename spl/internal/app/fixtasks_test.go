@@ -29,6 +29,15 @@ func planned(t *testing.T) (r repo, before string) {
 	return r, before
 }
 
+func (r repo) stat(path string) os.FileInfo {
+	r.Helper()
+	info, err := os.Stat(filepath.Join(r.root, path))
+	if err != nil {
+		r.Fatal(err)
+	}
+	return info
+}
+
 // shownIn are the changes that a person sees, with the sign of each line.
 func shownIn(question *app.Question) string {
 	var lines []string
@@ -62,17 +71,14 @@ func TestApproveTheNewFixTasks(t *testing.T) {
 		t.Errorf("it shows more than what is new:\n%s", shown)
 	}
 
-	info, err := os.Stat(filepath.Join(r.root, tasksFile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	info := r.stat(tasksFile)
 	same(t, r.decides(tasksFile, "FIX-002", "APPROVED", ""), "approve FIX-001 and FIX-002 of tips")
 	same(t, r.says("log", "-1", "--format=%B%P"), "docs: approve FIX-001 and FIX-002 of tips\n"+head)
 	same(t, r.says("show", "--format=", "--name-only", "HEAD"), tasksFile)
 	same(t, r.says("show", "HEAD:"+tasksFile)+"\n", text)
 	same(t, r.says("status", "--porcelain"), "M bill.go")
-	if now, err := os.Stat(filepath.Join(r.root, tasksFile)); err != nil || !os.SameFile(info, now) {
-		t.Errorf("the file was replaced, though nothing in it changes: %v", err)
+	if !os.SameFile(info, r.stat(tasksFile)) {
+		t.Error("the file was replaced, though nothing in it changes")
 	}
 	next = read(t, r.root, tips).Next
 	same(t, next.Stage+" "+next.Task+next.File, "6-fix-execution FIX-001")
@@ -127,8 +133,12 @@ func TestFixTasksAreNotApproved(t *testing.T) {
 			r, _ := planned(t)
 			question := r.asks(tasksFile, "FIX-001")
 			test.prepare(r)
+			before := r.stat(tasksFile)
 			err := r.refuses(question, "APPROVED", "", test.want)
 			same(t, errors.Is(err, app.ErrChanged), strings.Contains(test.want, "changed since"))
+			if !os.SameFile(before, r.stat(tasksFile)) {
+				t.Error("the file was replaced")
+			}
 		})
 	}
 	t.Run("the artifacts are wrong", func(t *testing.T) {
@@ -154,6 +164,9 @@ func TestSomethingElseChangesWithTheFixTasks(t *testing.T) {
 		"a line less": {func(text string) string {
 			return strings.Replace(text, "  Depends on: none\n", "", 1)
 		}, "  Risk: Low"},
+		"the last line before them less": {func(text string) string {
+			return strings.Replace(text, "  - A unit test with an exact tip and one that is rounded.\n", "", 1)
+		}, "  Verification:"},
 		"another task": {func(text string) string {
 			return text + "\n- [ ] T02 — More\n\n  Requirements: AC-01\n"
 		}, "- [ ] T02 — More"},

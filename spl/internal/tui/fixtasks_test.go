@@ -95,6 +95,15 @@ func TestAnotherCommitShowsTheFixTasksAgain(t *testing.T) {
 	contains(t, message(t, project), "docs: approve FIX-001 of tips")
 }
 
+// What goes on in the next line has no sign, so it does not look like another line.
+func TestALongLineOfAFixTask(t *testing.T) {
+	project := afterStage5(t)
+	replace(t, project, tasksFile, "Split the remainder too", "Split the remainder too, so that nobody pays more")
+	p := use(t, project, sizes[0])
+	p.press(enter)
+	contains(t, p.screen(), "│ + - [ ] FIX-001 — Split the remainder too, so that       │\n│   nobody pays more ")
+}
+
 func TestDecideOpensTheFixTasks(t *testing.T) {
 	project := afterStage5(t)
 	p := &person{t, tui.Decide(project, tasksFile, "FIX-001", "APPROVED"), sizes[0]}
