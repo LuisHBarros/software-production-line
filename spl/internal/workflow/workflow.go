@@ -82,11 +82,10 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 	if err != nil {
 		return NextAction{Stage: Discovery, Reason: err.Error()}, ctx.Err()
 	}
-	file, text, err := found.Text()
+	f, err := s.facts(found)
 	if err != nil {
 		return NextAction{}, err
 	}
-	f := &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
 	if status := f.setting(theStatus); status.Text != approved {
 		next, _ := decide(status.Source, theStatus, notApproved(status))
 		return next, ctx.Err()
@@ -126,6 +125,11 @@ type facts struct {
 	base      string // the base branch
 	git       *gitx.State
 	*artifacts.Feature
+}
+
+func (s *Service) facts(found *project.Project) (*facts, error) {
+	file, text, err := found.Text()
+	return &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}, err
 }
 
 func (f *facts) ok() bool { return f.err == nil }

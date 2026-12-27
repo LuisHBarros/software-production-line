@@ -48,10 +48,10 @@ const mostUsage = 4 << 20
 // fill adds what the file says about an attempt. Everything else stays unknown, also if two lines are about it:
 // nobody can tell which one is right.
 func (f *usageFile) fill(attempt *store.Attempt) {
-	if f == nil || attempt.Task == nil {
+	if f == nil {
 		return
 	}
-	usage, ok := f.find(*attempt.Task, attempt.Stage)
+	usage, ok := f.find(textOf(attempt.Task), attempt.Stage)
 	if !ok {
 		return
 	}
@@ -64,6 +64,14 @@ func (f *usageFile) fill(attempt *store.Attempt) {
 	if source := store.CostSource(*usage.CostSource); source == store.Reported || source == store.Estimated {
 		attempt.CostNanoUSD, attempt.CostSource = &cost, &source
 	}
+}
+
+// textOf is empty for a value that is not there. A stage outside the loop has no task.
+func textOf(text *string) string {
+	if text == nil {
+		return ""
+	}
+	return *text
 }
 
 func unlessNothing(text *string) *string {
@@ -97,7 +105,7 @@ func (f *usageFile) find(task, stage string) (found agents.Usage, ok bool) {
 			return found, ok // a line without an end is not complete
 		}
 		usage, err := agents.ReadUsage(line)
-		if err != nil || usage.Task == nil || *usage.Task != task || usage.Stage == nil || *usage.Stage != stage {
+		if err != nil || textOf(usage.Task) != task || textOf(usage.Stage) != stage {
 			continue
 		}
 		if ok {

@@ -22,7 +22,7 @@ type SessionStart struct {
 // error if an adapter of the route does not support what it asks for, and while the worktree has another session.
 func StartSession(ctx context.Context, directory string, start SessionStart) (*session.Session, error) {
 	secrets := redact.New(os.Environ())
-	stage, err := stageOf(ctx, directory, start, secrets)
+	stage, _, err := stageOf(ctx, directory, start, secrets)
 	if err != nil {
 		return nil, errors.New(secrets.Text(err.Error()))
 	}
@@ -34,35 +34,36 @@ func AnswerSession(last *session.Session, message string) (*session.Session, err
 	return sessions.Answer(last, message)
 }
 
-func stageOf(ctx context.Context, directory string, start SessionStart, secrets *redact.Secrets) (stage session.Stage, err error) {
+// stageOf is the session with its route.
+func stageOf(ctx context.Context, directory string, start SessionStart, secrets *redact.Secrets) (stage session.Stage, first Route, err error) {
 	root, err := rootOf(ctx, directory)
 	if err != nil {
-		return stage, err
+		return stage, first, err
 	}
 	framework, err := FrameworkDir()
 	if err != nil {
-		return stage, err
+		return stage, first, err
 	}
 	if start.Agent == "" { // otherwise no rule counts
 		if err := committedRules(root); err != nil {
-			return stage, err
+			return stage, first, err
 		}
 	}
 	preview, err := resolve(root, start.RouteQuestion)
 	if err != nil {
-		return stage, err
+		return stage, first, err
 	}
 	about := dryRun{framework: framework, directory: directory, root: root, question: start.RouteQuestion, secrets: secrets,
 		conversation: start.Conversation, resume: start.Resume}
 	if _, err := about.all(ctx, preview.Candidates); err != nil {
-		return stage, err
+		return stage, first, err
 	}
-	first := preview.Candidates[0]
+	first = preview.Candidates[0]
 	stage = session.Stage{Root: root, Stage: start.Stage, Task: start.Task, Message: start.Message, Model: first.Model,
 		Effort: first.Effort, Args: start.Args, Conversation: start.Conversation, Resume: start.Resume, Spl: start.Spl}
 	if stage.Commands, err = allowedCommands(framework, root, start.Stage); err != nil {
-		return stage, err
+		return stage, first, err
 	}
 	stage.Adapter, err = about.adapter(first)
-	return stage, err
+	return stage, first, err
 }

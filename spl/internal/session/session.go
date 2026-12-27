@@ -24,7 +24,7 @@ type Event struct {
 	Task, Stage string
 
 	Agent   *agents.Event // what the agent does
-	Loop    *loop.Line    // what the loop does, if spl can record it
+	Loop    *loop.Line    // what the loop does, if spl can record it, and what spl says in its place about a stage
 	Printed *string       // a line that the adapter of a stage or a turn printed. It says again what the agent said
 	Missed  int           // how many earlier events are gone, because the listener came too late for them
 	End     *End          // always the last event
@@ -35,7 +35,7 @@ type Event struct {
 type End struct {
 	Code    int   // of the adapter or the loop, as a shell shows it
 	Stopped bool  // Stop was called before it ended
-	Missed  error // of a loop: why something is not in the database
+	Missed  error // why something is not in the database
 	Problem error // what of the session is still there
 
 	// Only of a stage.
@@ -49,8 +49,10 @@ type Session struct {
 	secrets *redact.Secrets
 	ask     func()       // asks its processes to end
 	clean   func() error // ends what a loop that was killed left behind. It is nil for a stage
+	watcher Watcher
 	asked   sync.Once
 	stopped atomic.Bool
+	late    atomic.Bool
 	gone    chan struct{} // closed after the last event
 
 	mutex   sync.Mutex
@@ -63,7 +65,7 @@ type Session struct {
 }
 
 func newSession(stage *Stage, secrets *redact.Secrets) *Session {
-	return &Session{stage: stage, secrets: secrets, gone: make(chan struct{}), changed: make(chan struct{})}
+	return &Session{stage: stage, secrets: secrets, watcher: nobody{}, gone: make(chan struct{}), changed: make(chan struct{})}
 }
 
 // Next has the events after the first ones, which the listener has seen already, and how many there are with them. It
@@ -120,15 +122,20 @@ func (s *Session) Wait() End {
 // an error if one is still there. After the end of the session it does nothing, but for what a loop left that somebody
 // else killed.
 func (s *Session) Stop() error {
-	s.asked.Do(func() {
-		s.stopped.Store(true)
-		s.ask()
-	})
+	s.asks(&s.stopped)
 	problem := s.Wait().Problem
 	if problem != nil && s.clean != nil {
 		return s.clean()
 	}
 	return problem
+}
+
+// asks asks the processes to end, for the first reason that there is.
+func (s *Session) asks(reason *atomic.Bool) {
+	s.asked.Do(func() {
+		reason.Store(true)
+		s.ask()
+	})
 }
 
 const (
@@ -161,6 +168,9 @@ func (s *Session) add(event Event) {
 	event = s.withoutSecrets(event)
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+	if event.Loop == nil && event.End == nil {
+		s.watcher.Hears(event)
+	}
 	if id != "" {
 		s.id = id
 	}

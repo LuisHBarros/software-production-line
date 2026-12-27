@@ -87,7 +87,7 @@ func (s *Service) Answer(last *Session, message string) (*Session, error) {
 		return nil, errors.New("the tool did not say which conversation this is, so it cannot go on")
 	}
 	next := *last.stage
-	next.Message, next.Resume = message, last.ID()
+	next.Message, next.Resume, next.Watcher = message, last.ID(), nil
 	return s.Start(next)
 }
 
@@ -97,15 +97,29 @@ func (s *Service) runStage(stage Stage, locked *os.File, release func()) (*Sessi
 	if err != nil {
 		return nil, err
 	}
-	process := &stageProcess{mark: newMark()}
-	outputs, err := process.start(stage, file, locked)
+	if stage.Watcher != nil {
+		session.watcher = stage.Watcher
+	}
+	variables, err := session.watcher.Begin()
 	if err != nil {
 		file.Remove()
 		return nil, err
 	}
+	process := &stageProcess{mark: newMark()}
+	outputs, err := process.start(stage, variables, file, locked)
+	if err != nil {
+		session.watcher.Started(time.Now(), err)
+		file.Remove()
+		return nil, err
+	}
+	session.says(session.watcher.Started(time.Now(), nil))
 	session.ask = func() {
 		process.signal(syscall.SIGTERM)
 		time.AfterFunc(s.stagePatience(), func() { process.signal(syscall.SIGKILL) })
+	}
+	stop := func() bool { return true }
+	if stage.Timeout > 0 {
+		stop = time.AfterFunc(stage.Timeout, func() { session.asks(&session.late) }).Stop
 	}
 	feed := newFeed(session, file, false)
 	go feed.run()
@@ -118,13 +132,16 @@ func (s *Service) runStage(stage Stage, locked *os.File, release func()) (*Sessi
 	}
 	go func() {
 		end := process.wait()
-		end.Stopped = session.stopped.Load()
+		stop()
+		end.Stopped, end.TimedOut = session.stopped.Load(), session.late.Load()
 		for _, output := range outputs {
 			output.End() // only something that nobody could find still has it open
 		}
 		copied.Wait()
 		feed.finish()
 		file.Remove()
+		lines, end := session.watcher.End(end)
+		session.says(lines)
 		if end.Problem == nil {
 			unlock(locked)
 		}
@@ -136,7 +153,7 @@ func (s *Service) runStage(stage Stage, locked *os.File, release func()) (*Sessi
 }
 
 // start starts the adapter, and has its stdout and stderr.
-func (p *stageProcess) start(stage Stage, file *store.PrivateFile, locked *os.File) (outputs []*agents.Pipe, err error) {
+func (p *stageProcess) start(stage Stage, variables []string, file *store.PrivateFile, locked *os.File) (outputs []*agents.Pipe, err error) {
 	message, err := typed(filepath.Dir(file.Path), stage.Message)
 	if err != nil {
 		return nil, err
@@ -145,6 +162,7 @@ func (p *stageProcess) start(stage Stage, file *store.PrivateFile, locked *os.Fi
 	p.cmd = exec.Command(stage.Adapter, stage.Args...)
 	p.cmd.Dir, p.cmd.Stdin = stage.Root, message
 	p.cmd.Env = append(stage.environment(os.Environ()), agents.EventsVariable+"="+file.Path, p.mark.variable())
+	p.cmd.Env = append(p.cmd.Env, variables...)
 	p.cmd.ExtraFiles = []*os.File{locked}
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var ours, theirs []*os.File

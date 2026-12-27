@@ -486,6 +486,7 @@ Four scripts are also useful alone, in your project:
 - `scripts/session-text.sh <feature-dir> <task or -> <stage>` prints the text that a session of a
   stage gets, for example `T01 2-test` or `- 4-review`, and starts nothing. Stage 0 needs the request in
   `REQUIREMENTS.md` of the feature, and stage 9 gets the approved learnings that name no commit yet.
+  `- - project-discovery` prints the skill that writes `PROJECT.md`, with the rules of the stages.
 
 ### The test report
 
@@ -548,7 +549,7 @@ with a slash is the path of your own.
 | Arguments | What follows `--`, for example the model |
 | `PL_ALLOWED_COMMANDS` | The commands the session may run, one per line |
 | `PL_TASK`, `PL_STAGE` | For example `T01` and `2-test` |
-| `PL_USAGE_FILE` | Only from `spl loop`: a file for the tokens and the cost of the session |
+| `PL_USAGE_FILE` | Only from `spl`: a file for the tokens and the cost of the session |
 | `PL_SESSION_FILE` | A file for the events of the session |
 | `PL_USAGE_READER` | With one of these files: the path of `spl`, which reads what the agent prints |
 | `PL_MODEL`, `PL_EFFORT` | The model and the effort of the session |
@@ -597,7 +598,7 @@ same, and `null` is for what it does not know:
 
 `tokens_in` has the tokens from a cache too. `cost_source` is `reported` if the provider says that it charged
 the cost, and `estimated` if it was worked out from tokens and prices. Claude Code estimates the cost itself,
-and Codex gives none. Without `PL_USAGE_FILE` nothing changes.
+and Codex gives none. A stage outside the loop has no `task`. Without `PL_USAGE_FILE` nothing changes.
 
 With `PL_SESSION_FILE` the adapter appends one line of JSON for each thing that the session does. The lines are
 the same for every agent, and your own adapter can write them too. What a person sees and the exit code stay

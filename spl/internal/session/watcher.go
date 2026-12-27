@@ -21,3 +21,20 @@ type Watcher interface {
 	// End comes once the processes are gone. It returns the last event with what it knows more.
 	End(end End) ([]loop.Line, End)
 }
+
+// nobody watches a turn, or a stage that is not recorded.
+type nobody struct{}
+
+func (nobody) Begin() ([]string, error)             { return nil, nil }
+func (nobody) Started(time.Time, error) []loop.Line { return nil }
+func (nobody) End(end End) ([]loop.Line, End)       { return nil, end }
+func (nobody) Hears(Event) {
+	// nobody listens
+}
+
+// says adds what a watcher says about the session.
+func (s *Session) says(lines []loop.Line) {
+	for _, line := range lines {
+		s.add(Event{At: time.Now(), Task: s.stage.Task, Stage: s.stage.Stage, Loop: &line})
+	}
+}

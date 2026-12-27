@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # scripts/session-text.sh <feature-dir> <task or -> <stage>
+# scripts/session-text.sh - - project-discovery
 # Prints the text that a session of a stage gets, and starts nothing: the same one as from the loop
 # for its stages. In stage 0 the feature request is the REQUIREMENTS.md of the feature, and stage 9
-# gets the learnings that are APPROVED and have no Enforcement commit yet.
+# gets the learnings that are APPROVED and have no Enforcement commit yet. The skill
+# project-discovery has no feature, and comes with the same rules.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -39,6 +41,14 @@ waiting_learnings() {
 
 (($# == 3)) || die "usage: session-text.sh <feature-dir> <task or -> <stage>"
 task=$2 stage=$3
+if [[ $stage == project-discovery ]]; then
+  [[ $1 == - && $task == - ]] || die "$stage has no feature and no task: write - - $stage"
+  framework=$(cd "$here/.." && pwd)
+  text=$(with_links "$framework/production-line.md")
+  text+=$'\n\n---\n\n'$(with_links "$framework/skills/$stage/SKILL.md")
+  printf '%s\n' "$text"
+  exit
+fi
 top=$(git rev-parse --show-toplevel)
 cd "$top"
 # As ralph.sh does it, because the path is in the text.

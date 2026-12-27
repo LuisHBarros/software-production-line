@@ -199,7 +199,7 @@ and the quality gates pass.
     leaves a child behind, two starts at once, and `ralph.sh` that finds the lock held.
   - The tests of `spl loop` from phase 1 pass without a change.
 
-- [ ] T07 — Run one stage outside the loop
+- [x] T07 — Run one stage outside the loop
 
   Requirements: AC-03, AC-06
   Depends on: T01, T05, T06, T17

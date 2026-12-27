@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
@@ -18,6 +20,7 @@ import (
 
 // work is what a session does for its stage.
 type work struct {
+	in     *place // nil if the stage changes nothing
 	answer string // what the agent says at the end
 	edits  []edit
 }
@@ -33,6 +36,8 @@ type edit struct {
 
 	commit string // the last word of the trailer, or empty
 	tick   bool   // the box of the task too
+	// The message of a commit without a trailer, or empty.
+	subject string
 }
 
 // place is where a session works.
@@ -42,16 +47,24 @@ type place struct {
 	task    string
 }
 
-const tasksFile = "TASKS.md"
+const (
+	tasksFile     = "TASKS.md"
+	learningsFile = "LEARNINGS.md"
+	projectFile   = "PROJECT.md"
+)
 
-// written are the files that a stage writes in the directory of the feature. The one with the learnings has its own
-// place.
+// lastCommit is the placeholder for the commit before the one that has the text.
+const lastCommit = "@LAST_COMMIT@"
+
+// written are the files that a stage writes in the directory of the feature. The one with the learnings and PROJECT.md
+// have their own places.
 var written = map[string][]string{
 	workflow.Plan:         {"PLAN.md", tasksFile},
 	workflow.Review:       {"REVIEW.md"},
 	workflow.FixPlanning:  {tasksFile},
 	workflow.Verification: {"VERIFICATION.md"},
-	workflow.Learn:        {"LEARNINGS.md"},
+	workflow.Learn:        {learningsFile},
+	workflow.Discovery:    {projectFile},
 }
 
 // prepare finds the work of a stage, and changes nothing.
@@ -68,14 +81,14 @@ func (s *session) prepare() (work, error) {
 		answer, err := fs.ReadFile(files, "answer.md")
 		return work{answer: string(answer)}, err
 	}
-	if s.turn.Feature == "" {
+	if s.turn.Feature == "" && s.turn.Stage != workflow.ApplyLearning && s.turn.Stage != workflow.Discovery {
 		return work{}, errors.New("the text names no feature directory")
 	}
 	in := &place{feature: s.turn.Feature, task: s.turn.Task}
 	if in.root, err = git(".", nil, "rev-parse", "--show-toplevel"); err != nil {
 		return work{}, err
 	}
-	all := work{answer: strings.TrimSpace(s.turn.Stage+" "+s.turn.Task) + " is done."}
+	all := work{in: in, answer: strings.TrimSpace(s.turn.Stage+" "+s.turn.Task) + " is done."}
 	switch s.turn.Stage {
 	case workflow.Test:
 		all.edits, err = in.patches(files, edit{commit: "test"})
@@ -83,10 +96,36 @@ func (s *session) prepare() (work, error) {
 		all.edits, err = in.patches(files, edit{commit: "build", tick: true})
 	case workflow.FixExecution:
 		all.edits, err = in.patches(files, edit{commit: "test"}, edit{commit: "fix", tick: true})
+	case workflow.ApplyLearning:
+		all.edits, err = in.applies(files)
 	default:
 		all.edits, err = in.writes(files, s.turn.Stage)
 	}
 	return all, err
+}
+
+// applies has the two commits for the learnings that are APPROVED: their prevention, and what became of them.
+func (p *place) applies(files fs.FS) ([]edit, error) {
+	patch, err := fs.ReadFile(files, "prevention.patch")
+	if err != nil {
+		return nil, err
+	}
+	verified, err := fs.ReadFile(files, "verification.md")
+	if err != nil {
+		return nil, err
+	}
+	file, err := p.setting("Learnings")
+	if err != nil {
+		return nil, err
+	}
+	text, err := os.ReadFile(p.path(file))
+	if err != nil {
+		return nil, err
+	}
+	enforced := strings.NewReplacer("- Status: APPROVED\n", "- Status: ENFORCED\n", "- Enforcement commit: none\n",
+		"- Enforcement commit: "+lastCommit+"\n", "- Not implemented.\n", "- "+string(verified)).Replace(string(text))
+	return []edit{{in: p, patch: patch, subject: "test: prevent L-001"},
+		{in: p, file: file, text: enforced, subject: "docs: L-001 is enforced"}}, nil
 }
 
 // files are those that were prepared for the stage: the ones of this version, or else the last one before it.
@@ -126,10 +165,14 @@ func (p *place) writes(files fs.FS, stage string) ([]edit, error) {
 			return nil, err
 		}
 		one := edit{in: p, file: path.Join(p.feature, name)}
-		if stage == workflow.Learn {
-			if one.file, err = p.setting("Learnings"); err != nil {
-				return nil, err
-			}
+		switch stage {
+		case workflow.Learn:
+			one.file, err = p.setting("Learnings")
+		case workflow.Discovery:
+			one.file = p.projectFile(string(text))
+		}
+		if err != nil {
+			return nil, err
 		}
 		if one.text, err = p.fill(string(text)); err != nil {
 			return nil, err
@@ -162,6 +205,18 @@ func (p *place) added(file, tasks string) (string, error) {
 		}
 	}
 	return before, nil
+}
+
+// projectFile is where project-discovery writes this PROJECT.md: over the old one, and else beside the features.
+func (p *place) projectFile(text string) string {
+	directory := ".production-line"
+	if features, _ := project.SettingIn(text, "Features"); features == "docs" {
+		directory = features
+	}
+	if found, err := project.Find(p.root); err == nil {
+		directory = found.Dir
+	}
+	return path.Join(directory, projectFile)
 }
 
 func (p *place) path(file string) string {
@@ -240,9 +295,13 @@ func (p *place) reviewed() (string, error) {
 // all does the edit, and commits it if it has a commit.
 func (e edit) all() error {
 	if e.patch == nil {
-		return e.write(e.text)
+		return e.writes()
 	}
 	if _, err := e.in.git(e.patch, "apply", "--index"); err != nil {
+		return err
+	}
+	if e.subject != "" {
+		_, err := e.in.git(nil, "commit", "-qm", e.subject)
 		return err
 	}
 	if e.tick {
@@ -255,8 +314,54 @@ func (e edit) all() error {
 	return err
 }
 
+// writes writes the file, and commits it if it has a message.
+func (e edit) writes() error {
+	if strings.Contains(e.text, lastCommit) {
+		head, err := e.in.git(nil, "rev-parse", "HEAD")
+		if err != nil {
+			return err
+		}
+		e.text = strings.ReplaceAll(e.text, lastCommit, head)
+	}
+	if err := e.write(e.text); err != nil || e.subject == "" {
+		return err
+	}
+	if _, err := e.in.git(nil, "add", "--", e.file); err != nil {
+		return err
+	}
+	_, err := e.in.git(nil, "commit", "-qm", e.subject)
+	return err
+}
+
 func (e edit) write(text string) error {
-	return os.WriteFile(e.in.path(e.file), []byte(text), 0o644)
+	path := e.in.path(e.file)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
+}
+
+// strays does what a stage may not do, if the step says so.
+func (w work) strays(step Step) error {
+	if len(step.Writes) == 0 && !step.Commits {
+		return nil
+	}
+	if w.in == nil {
+		return errors.New("the stage has no work, so nothing can come after it")
+	}
+	for _, file := range slices.Sorted(maps.Keys(step.Writes)) {
+		if err := (edit{in: w.in, file: file}).write(step.Writes[file]); err != nil {
+			return err
+		}
+	}
+	if !step.Commits {
+		return nil
+	}
+	if _, err := w.in.git(nil, "add", "--all"); err != nil {
+		return err
+	}
+	_, err := w.in.git(nil, "commit", "-qm", "a commit of the agent")
+	return err
 }
 
 // ticks ticks the box of the task.

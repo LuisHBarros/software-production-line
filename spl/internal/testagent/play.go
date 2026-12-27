@@ -319,6 +319,9 @@ func (s *session) does(work work) error {
 		}
 		s.edits(agents.Ended)
 	}
+	if err := work.strays(s.step); err != nil {
+		return err
+	}
 	s.turn.Done = true
 	return s.agent.save(s.turn)
 }

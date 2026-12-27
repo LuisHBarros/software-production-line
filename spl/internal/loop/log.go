@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,8 @@ func createLog(directory string, at time.Time, task, stage string) (*os.File, er
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return nil, err
 	}
-	return os.CreateTemp(directory, strings.Join([]string{at.UTC().Format("20060102T150405"), task, stage, "*.log"}, "-"))
+	parts := []string{at.UTC().Format("20060102T150405"), task, stage, "*.log"}
+	return os.CreateTemp(directory, strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), "-"))
 }
 
 // newLog writes to a file in its own time, and closes it.
