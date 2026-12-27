@@ -299,6 +299,7 @@ Run the commands in your project:
   commits in `REVIEW.md` and `VERIFICATION.md`), a fix such as `FIX-001`, `head`, `worktree`, or any commit.
 - `spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]` runs
   [the loop](#the-loop) and records it. The arguments, the output and the exit code are those of `ralph.sh`.
+  Without `--agent` it follows [the rules for the agent](#which-agent-runs-a-session), if there are any.
 - `spl route preview --stage <stage> [--task <id>] [--agent <name or path>] [feature-dir] [-- <agent arguments>]`
   shows [which agent a session would get](#which-agent-runs-a-session) and why, and starts nothing.
 - `spl import <feature-dir>` adds the sessions and decisions that only the commits of the branch show.
@@ -375,7 +376,11 @@ The first of these that applies chooses the tool:
 fails if an adapter is not there or does not support what a rule asks for. An adapter without the line
 `# production-line-adapter: 2` is never started for this, and a rule cannot set its model or effort.
 
-**`spl loop` does not follow these rules yet.** It takes `--agent` or `$PRODUCTION_LINE_AGENT`, as `ralph.sh` does.
+`spl loop` follows these rules. Before it starts, it checks the sessions of all tasks that it may do, and refuses
+if one of them could not start or if `RUN.md` is not committed. If no rule applies to them, it starts the agent as
+`ralph.sh` does. For the rules without a record, use `ralph.sh --agent route`, which needs `spl` in your `PATH`.
+
+Only you change `RUN.md`: the loop stops a session that does it.
 
 ### What it records
 
@@ -397,6 +402,8 @@ before you share it.
   `--risk ""` finds the attempts whose risk is unknown. The decisions follow only `--feature`.
 - If nothing has the value of a filter, `spl` warns and names the values that there are. The exit code is
   still 0.
+- A model has the name that the agent reported or, if it reported none, the one that you asked for. The screen of
+  an attempt shows both if they differ. An attempt from before `spl` kept both has only one of them.
 - "First pass" is the share of finished tasks that needed no second attempt.
 - The app and the exports mark imported attempts. A task that only an import shows is left out of the first
   pass, and one that is partly imported never counts as passed. The cost per task leaves out every task
@@ -517,6 +524,9 @@ with a slash is the path of your own.
 | `PL_DRY_RUN=1` | Start nothing, and print the command that would run |
 
 It ends with exit code 0 if the session ended normally.
+
+`adapters/route.sh` is no agent. It asks `spl` [which agent gets the session](#which-agent-runs-a-session), and then
+starts the adapter of that one.
 
 An adapter that knows the variables from `PL_MODEL` on says so in a line of its own,
 `# production-line-adapter: 2`. An older one would ignore `PL_DRY_RUN` and start a real session. Without

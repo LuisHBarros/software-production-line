@@ -12,6 +12,7 @@ import (
 
 // usageFile gets a line from the adapter for each session of one run. The loop starts a stage of a task at
 // most once in a run, so the task and the stage say which attempt a line is about. Another run has another file.
+// Beside it is the file for the routes, see routes.go.
 type usageFile struct{ path string }
 
 func newUsageFile(directory string) (*usageFile, error) {
@@ -70,10 +71,7 @@ func (f *usageFile) fill(attempt *store.Attempt) {
 	if !ok {
 		return
 	}
-	// The name that the arguments ask for stays, so that a session that crashed has the same.
-	if attempt.Model == nil && usage.Model != nil && *usage.Model != "" {
-		attempt.Model = usage.Model
-	}
+	attempt.ReportedTool, attempt.ReportedModel = unlessNothing(usage.Tool), unlessNothing(usage.Model)
 	attempt.TokensIn, attempt.TokensOut = tokens(usage.TokensIn), tokens(usage.TokensOut)
 	cost, ok := usage.Cost()
 	if !ok || usage.CostSource == nil {
@@ -82,6 +80,13 @@ func (f *usageFile) fill(attempt *store.Attempt) {
 	if source := store.CostSource(*usage.CostSource); source == store.Reported || source == store.Estimated {
 		attempt.CostNanoUSD, attempt.CostSource = &cost, &source
 	}
+}
+
+func unlessNothing(text *string) *string {
+	if text == nil {
+		return nil
+	}
+	return unlessEmpty(*text)
 }
 
 func tokens(count *int64) *int64 {

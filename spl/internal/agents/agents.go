@@ -23,7 +23,7 @@ const (
 
 var known = map[string]options{
 	"claude": {model: []string{"--model"}, effort: []string{"--effort"}},
-	"codex":  {model: []string{"--model", "-m"}, config: []string{"--config", "-c"}},
+	"codex":  {model: []string{"--model", "-m"}, effort: []string{"--effort"}, config: []string{"--config", "-c"}},
 }
 
 // Settings are the model and the effort that the arguments of a tool ask for. They are nil if the
@@ -39,8 +39,8 @@ func Settings(tool string, args []string) (model, effort *string) {
 		}
 		if setting, ok := valueAt(args, i, of.config); ok {
 			key, value, _ := strings.Cut(setting, "=")
-			value = strings.Trim(value, `"'`)
-			switch key {
+			value = strings.Trim(strings.TrimSpace(value), `"'`)
+			switch strings.TrimSpace(key) {
 			case modelKey:
 				model = &value
 			case effortKey:
@@ -51,13 +51,17 @@ func Settings(tool string, args []string) (model, effort *string) {
 	return model, effort
 }
 
-// valueAt is the value of an option that is at this place: the rest after "=", or the next argument.
+// valueAt is the value of an option that is at this place: the rest after "=", the next argument, or what follows an
+// option of one letter.
 func valueAt(args []string, at int, names []string) (string, bool) {
 	for _, name := range names {
 		if args[at] == name && at+1 < len(args) {
 			return args[at+1], true
 		}
 		if value, ok := strings.CutPrefix(args[at], name+"="); ok {
+			return value, true
+		}
+		if value, ok := strings.CutPrefix(args[at], name); ok && len(name) == 2 && value != "" {
 			return value, true
 		}
 	}

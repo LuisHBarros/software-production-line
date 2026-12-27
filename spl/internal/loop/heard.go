@@ -14,7 +14,7 @@ import (
 // verdict.
 const often = 100 * time.Millisecond
 
-// listens reads the events as they come, until the run has ended.
+// listens reads the events as they come, until the run has ended. So the route of a session is known while it runs.
 func (r *Recorder) listens() {
 	ticker := time.NewTicker(often)
 	defer ticker.Stop()
@@ -25,6 +25,9 @@ func (r *Recorder) listens() {
 		case <-ticker.C:
 			r.mutex.Lock()
 			r.reads()
+			if r.findsRoute() {
+				r.out.updateAttempt(r.current.row, r.current.attempt)
+			}
 			r.mutex.Unlock()
 		}
 	}

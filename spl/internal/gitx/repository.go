@@ -1,8 +1,10 @@
 package gitx
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Repository answers questions about the commits of a worktree, and changes nothing there.
@@ -180,8 +182,34 @@ func (r Repository) SessionFile(branch, feature string) (string, error) {
 	return file, git.err
 }
 
-// RunningSession has the values of the state file for the session that the loop started last in this worktree.
-func (r Repository) RunningSession() (map[string]string, error) { return nil, nil }
+// RunningSession has the values of the state file for the session that the loop started last in this worktree, and none
+// if there is no such file. While a session runs it is the one of that session, because only one loop can run here.
+func (r Repository) RunningSession() (map[string]string, error) {
+	directory, err := r.Directory()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, err
+	}
+	git := &reader{}
+	var last time.Time
+	var found map[string]string
+	for _, entry := range entries {
+		if !isSessionFile(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(last) {
+			continue // the loop can have removed it
+		}
+		if session := git.recorded(filepath.Join(directory, entry.Name())); session["feature"] != "" {
+			last, found = info.ModTime(), session
+		}
+	}
+	return found, git.err
+}
 
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there
 // is no such file. Of a key that is there more than once it has the last value.

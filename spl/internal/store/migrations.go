@@ -72,6 +72,18 @@ INSERT INTO interventions SELECT id, feature, at, kind, 'inferred', coalesce(not
   FROM old_interventions;
 DROP TABLE old_interventions;
 PRAGMA user_version = 2;`,
+
+	// What was asked for and what the tool reported, in columns of their own. Before, model had the name that the
+	// arguments of the run asked for or, without one, the name that the tool said. spl knew these arguments only of two
+	// tools, and one of them never says its model. The effort is always the one that was asked for.
+	`ALTER TABLE attempts ADD COLUMN reported_tool TEXT;
+ALTER TABLE attempts ADD COLUMN reported_model TEXT;
+ALTER TABLE attempts ADD COLUMN reported_effort TEXT;
+UPDATE attempts SET reported_model = model, model = NULL
+  WHERE model IS NOT NULL AND tool IS NOT 'codex' AND NOT (tool IS 'claude' AND EXISTS (
+    SELECT 1 FROM runs, json_each(CASE WHEN json_valid(runs.args) THEN runs.args ELSE '[]' END) AS argument
+    WHERE runs.id = attempts.run_id AND (argument.value = '--model' OR argument.value LIKE '--model=%')));
+PRAGMA user_version = 3;`,
 }
 
 // migrate runs the migrations that the database does not have yet: all of them, or none if one fails.

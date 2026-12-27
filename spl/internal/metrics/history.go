@@ -62,7 +62,7 @@ func (h *history) choices() Choices {
 	features, risks, stages, models := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, one := range h.attempts {
 		features[one.Feature], risks[textOf(one.Risk)] = true, true
-		stages[one.Stage], models[textOf(one.Model)] = true, true
+		stages[one.Stage], models[textOf(one.UsedModel())] = true, true
 	}
 	for _, one := range h.interventions {
 		features[one.Feature] = true

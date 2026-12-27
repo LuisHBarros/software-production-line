@@ -214,7 +214,7 @@ func (a Amount) exported() exportedAmount {
 func (a Attempt) exported() exportedAttempt {
 	return exportedAttempt{ID: a.ID, Feature: orUnknown(a.Feature), RunID: a.RunID, Task: a.Task, Stage: a.Stage,
 		Number: a.Number, Risk: a.Risk, Outcome: a.Outcome, Reason: a.Reason, Retry: a.Retry, Imported: a.Imported,
-		StartedAt: a.StartedAt, EndedAt: a.EndedAt, Duration: billionths(a.Duration), Tool: a.Tool, Model: a.Model,
+		StartedAt: a.StartedAt, EndedAt: a.EndedAt, Duration: billionths(a.Duration), Tool: a.Tool, Model: a.UsedModel(),
 		Effort: a.Effort, TokensIn: a.TokensIn, TokensOut: a.TokensOut, Cost: billionths(a.CostNanoUSD),
 		CostSource: a.CostSource, BeforeSHA: a.BeforeSHA, AfterSHA: a.AfterSHA, LogPath: a.LogPath}
 }
