@@ -129,8 +129,9 @@ and the quality gates pass.
   Requirements: AC-05
   Depends on: T05
   Risk: High
-  Affected files: `spl/internal/settings/`, `spl/internal/project/`, `spl/internal/route/`,
-    `spl/internal/app/`, `spl/internal/tui/`, `scripts/artifacts.sh`, `templates/RUN.md`
+  Affected files: `spl/internal/settings/`, `spl/internal/store/`, `spl/internal/project/`,
+    `spl/internal/route/`, `spl/internal/app/`, `spl/internal/tui/`, `scripts/artifacts.sh`,
+    `templates/RUN.md`
   May change: none
   Red exceptions: none
 
@@ -139,6 +140,7 @@ and the quality gates pass.
     comments stay.
   - `RUN.md` and the `Route` of a task are committed alone, with the guards of a decision. `config.toml` is in
     no commit. A change to `PROJECT.md` sets it to PROPOSED.
+  - The SHA of each commit that it makes is stored in `settings_commits`, in a new migration.
   - The policy, limits, retention and mouse are settings with the defaults of the plan. The key of T05 still
     turns the mouse off for now, and the setting decides how `spl` starts.
 
@@ -147,6 +149,8 @@ and the quality gates pass.
   - Files with comments, an unusual order and Windows line ends. A file that changed since it was read is
     refused.
   - Refused with `PL_TASK` or `PL_STAGE`, without a terminal, and with other files staged.
+  - The SHA of a commit for a route and for a policy is in the database, and no other commit is. If it cannot
+    be stored, the commit stays and `spl` says so.
   - `spl` starts without the mouse if the setting says so.
   - `artifacts_test.sh` has a case for an unknown policy.
 
@@ -263,12 +267,15 @@ and the quality gates pass.
   - It is written as in the plan. `Last` gives the last one that is valid.
   - Checkpoints of finished work are deleted after the days in the settings. The last three of open work stay,
     and the total of the plan holds. The last valid one of open work is never deleted.
+  - A snapshot that is marked as set aside is not one of the three, and is never deleted to make room.
 
   Verification:
   - Fails first: `TestTheLastCheckpointSurvivesAKill`.
   - Kill `spl` at each step of the writing: the one before is read, and what is left is cleaned up later.
   - A session of ten checkpoints with 150 MB each keeps three, and one more piece of work does not pass the
     total. Without a change in between there is no new snapshot.
+  - One that is set aside is still there after ten more checkpoints and with the total reached. It goes after
+    its days, and when a person deletes it.
   - A full disk, and a file that changes while it is read. The session ends as without checkpoints.
 
 - [ ] T12 — Compare the project with the checkpoint before going on
@@ -284,13 +291,16 @@ and the quality gates pass.
   - `Compare` names each difference: branch, HEAD, commits without the trailer of the task, index, files,
     artifacts, protected files, the state of Ralph, and a lock or process that is still there.
   - With a difference nothing is written and nothing is started. Commits with the trailer of the task are left
-    to `ralph.sh`, and a recorded settings commit of `spl` is no difference.
+    to `ralph.sh`, and a recorded settings commit of `spl` or a revert of the interrupted session is no
+    difference, as in the plan.
 
   Verification:
   - Fails first: `TestADifferenceStopsTheRecovery`.
   - One case for each difference, and two at once. All files, the index and HEAD are the same afterwards.
   - A route that is corrected in Settings after the checkpoint: the recovery goes on. The same change
     committed by hand pauses.
+  - After a revert of all commits of an interrupted stage 2, the recovery goes on. It pauses if the revert
+    takes back only one of two, also changes another file, or names a commit of somebody else.
   - A rebase, a commit of a person on top, and a feature that was changed on another branch.
 
 - [ ] T13 — Put half-written code aside and start the step again
@@ -305,18 +315,22 @@ and the quality gates pass.
   Expected behavior:
   - For stages 2, 3 and 6, on a key of the person: after a complete snapshot, exactly its paths go back to
     HEAD, and `ralph.sh` starts the step again.
-  - If a stage 2 that was interrupted has committed a test, it pauses, with a key for complete tests and the
-    commands to revert them.
-  - Not if the snapshot is not complete, a file changed since, or a process of the session is still there.
-    Then it pauses and names the reason.
+  - If a stage 2 that was interrupted has committed a test, it pauses, with a key for complete tests, and one
+    that puts half-written files aside and then shows the commands to revert the commits.
+  - The snapshot is marked as set aside before the first file goes out of the worktree, and a new checkpoint
+    follows the last one.
+  - Nothing is taken out if the snapshot is not complete, there is no room for it, a file changed since, or a
+    process of the session is still there. Then it pauses and names the reason.
   - The files of `ralph.sh` in the Git directory are not touched.
 
   Verification:
   - Fails first: `TestHalfWrittenCodeIsSetAside`.
   - With the real `ralph.sh`: stage 3 ends in the middle of an edit, the second run goes on with stage 3 alone
     and ends DONE. The same for stages 2 and 6.
-  - Stage 2 commits one of two tests and ends: stage 3 does not start before the key. After a revert, stage 2
-    starts.
+  - Stage 2 commits one of two tests and ends: stage 3 does not start before the key. With a half-written
+    third test, the files go aside, the commits are reverted, and stage 2 starts.
+  - What was set aside can be put back after the step was started again and had twelve more checkpoints, with
+    the edits of the person in it.
   - A person edits a file between the end and the key: nothing changes. Kill `spl` in the middle: the snapshot
     brings everything back.
   - New files that were there before the session stay.

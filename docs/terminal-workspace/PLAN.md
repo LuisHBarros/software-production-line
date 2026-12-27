@@ -158,7 +158,10 @@ CREATE TABLE checkpoints (
   verified TEXT NOT NULL, remaining TEXT NOT NULL,     -- JSON: steps, with what shows them
   red_evidence TEXT, pending_input TEXT,               -- redacted
   tokens INTEGER, cost_nanousd INTEGER,                -- of the piece of work so far, NULL if unknown
-  snapshot TEXT, complete INTEGER NOT NULL);           -- the directory, and if nothing was left out
+  snapshot TEXT, complete INTEGER NOT NULL,            -- the directory, and if nothing was left out
+  set_aside_at TEXT);                                  -- when its files were taken out of the worktree
+CREATE TABLE settings_commits (
+  sha TEXT PRIMARY KEY, at TEXT NOT NULL, file TEXT NOT NULL); -- only those that spl made
 CREATE TABLE permissions (
   tool TEXT PRIMARY KEY, allowed_at TEXT NOT NULL, shown TEXT NOT NULL); -- what the person saw
 ```
@@ -176,6 +179,10 @@ CREATE TABLE permissions (
   and all snapshots of a project together take at most 1 GB. To make room, `spl` deletes those of finished
   work first and then the oldest, but never the last valid one of open work. If there is still no room, there
   is no new one, and the screen says so.
+- A snapshot whose files were taken out of the worktree is the only copy of them. It is marked before the
+  first of them is taken out, does not count among the three, and is never deleted to make room. It goes only
+  when the days after the end of the work are over, or when a person deletes it. It counts for the total. If
+  there is no room for it, nothing is taken out.
 - A session is each start of a tool, so a retry is one too and names the one that it replaces. The turns of a
   conversation are one session. The use is stored for each session, and the one of an attempt is the sum of
   its sessions.
@@ -187,8 +194,9 @@ CREATE TABLE permissions (
 1. The processes of the last session are gone, and the lock of `ralph.sh` is free.
 2. The branch, HEAD, index, files, artifacts and protected files are as in the last checkpoint. New commits
    with the trailer of the task are left to `ralph.sh`, which judges them. A commit that `spl` made for a
-   setting after the checkpoint is no difference: its SHA is in the database, and it changed nothing but
-   `RUN.md` or the `Route` of a task. Any other difference pauses.
+   setting after the checkpoint is no difference: its SHA is in `settings_commits`, and it changed nothing but
+   `RUN.md` or the `Route` of a task. Neither is a revert that names only commits of the interrupted session
+   and takes back all that they changed. Any other difference pauses.
 3. The way in which the session ended decides:
 
 | The session ended with | Then |
@@ -204,13 +212,15 @@ CREATE TABLE permissions (
   the table happen with every policy, but with the first two only if no half-written code is in the way.
 - **Committed tests** of a stage 2 that was interrupted. `ralph.sh` would take them for all the tests of the
   task. So `spl` pauses with every policy, shows the commits, and offers two ways: a key that says that the
-  tests are complete, and the commands that revert them, after which stage 2 starts again. In stage 6 this is
-  not needed, because `ralph.sh` starts the same stage again.
+  tests are complete, and the way back to stage 2. For that, it first puts half-written files aside on a key,
+  as below, and then shows the commands that revert the commits. In the other order `ralph.sh` would find the
+  new files and stop because the checks fail. After the revert, stage 2 starts again. In stage 6 this is not
+  needed, because `ralph.sh` starts the same stage again.
 - **Half-written code** in stages 2, 3 and 6. The snapshot is complete, and every file still has the hash in
-  it. Then exactly these paths go back to HEAD, new ones are removed, and `ralph.sh <feature> 1` starts the
-  step again. A change that a person made during the session is in the snapshot too, because nothing tells it
-  apart, and the screen says so. A change after the end of the session differs from the snapshot, so `spl`
-  pauses.
+  it. Then exactly these paths go back to HEAD, new ones are removed, a new checkpoint has the state after it,
+  and `ralph.sh <feature> 1` starts the step again. A change that a person made during the session is in the
+  snapshot too, because nothing tells it apart, and the screen says so. A change after the end of the session
+  differs from the snapshot, so `spl` pauses.
 - **Which candidate** a stage takes is in `SPL_CANDIDATE`, for one task and stage. `adapters/route.sh` passes
   it to the resolver. `ralph.sh` does not know about it, and everything else still takes its first candidate.
 - **Outside the loop** a session that changed a file which its stage may not change is not continued.
@@ -323,7 +333,7 @@ outside the loop), `scripts/session-text.sh` (its text can end with a handoff), 
 
 ## Migration and Rollback
 
-Three migrations add tables and change none. Without new settings the policy is Pause and resume, and no
+Four migrations add tables and change none. Without new settings the policy is Pause and resume, and no
 destination is allowed. Without `spl`, all files of the workflow stay valid, and `ralph.sh` goes on as before.
 Deleting `<git common dir>/spl/` removes the history, the checkpoints and the permissions.
 
@@ -343,7 +353,7 @@ the person names others.
 | Switches and retries of one piece of work | 2 and 3, with 1, 2 and 4 minutes before the retries |
 | Tokens and dollars | No limit is set, and Automatic pauses until there is one for tokens |
 | Checkpoint while a session runs | Every five minutes |
-| Saved code | 200 MB for one snapshot, the last three of open work, 14 days after it is finished, 1 GB in all |
+| Saved code | 200 MB for one snapshot, the last three of open work, 1 GB in all. 14 days after the work is finished they are deleted. Code that was set aside is never deleted to make room |
 | Mouse | On |
 | Stage 2 | May add empty functions and types in the packages under API and Data Contracts. This was allowed for phase 1 only |
 
