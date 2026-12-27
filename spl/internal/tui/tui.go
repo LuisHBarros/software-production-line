@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 
@@ -139,7 +140,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case attemptMsg:
 		m.metrics.attempt = m.metrics.attempt.set(msg)
 	case questionMsg:
-		m.decision = m.decision.set(msg)
+		return m.setQuestion(msg)
 	case decidedMsg:
 		return m.setDecided(msg)
 	case stopMsg:
@@ -266,6 +267,7 @@ func (m model) pressFindings(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		m.diff, cmd = m.diff.openFinding(m.directory, m.findings.feature, *m.findings.review, *finding)
 		var question tea.Cmd
 		m.decision, question = m.decision.open(m.directory, m.findings.review.File, finding.ID)
+		m.decision.finding = finding
 		return m.fit(), tea.Batch(cmd, question)
 	}
 	m.findings, cmd, m.reviewing = m.findings.press(msg)
@@ -290,6 +292,17 @@ func (m model) pressDiff(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		}
 	}
 	m.diff, cmd, m.comparing = m.diff.press(msg)
+	return m, cmd
+}
+
+// setQuestion also reads the findings again if one has the ID of another by now, for the way back to them.
+func (m model) setQuestion(msg questionMsg) (model, tea.Cmd) {
+	m.decision = m.decision.set(msg)
+	if msg.asked != m.decision.asked || !errors.Is(m.decision.err, errAnother) {
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.findings, cmd = m.findings.readReview()
 	return m, cmd
 }
 

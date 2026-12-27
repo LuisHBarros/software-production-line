@@ -374,7 +374,7 @@ func TestTheDiffSaysWhatElseTheDecisionCommits(t *testing.T) {
 			project := undecided(t)
 			replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
 			p := beside(t, project, size)
-			contains(t, p.screen(), question1+"PENDING", "Also commits: R-003", "### R-001", "- Decision: PENDING", "a approve")
+			contains(t, p.screen(), question1+"PENDING", "Also commits: R-003", "### R-001", "a approve")
 			p.press(enter)
 			contains(t, p.screen(), "Also commits: R-003", "### R-001")
 			p.press(escape, letter('a'))

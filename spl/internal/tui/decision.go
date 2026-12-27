@@ -34,7 +34,8 @@ func Decided(ended tea.Model) string {
 // decision is the screen with what a person decides: the files, as they will be committed, and a key for each value.
 type decision struct {
 	directory, file, of string
-	only                string // the one value of spl decide, or empty
+	only                string       // the one value of spl decide, or empty
+	finding             *app.Finding // the one that the diff beside it shows, or nil
 
 	width, height int
 	question      *app.Question // nil until it is read
@@ -59,6 +60,9 @@ type decision struct {
 	// The number of the last request. An answer to an earlier one comes too late.
 	asked int
 }
+
+// errAnother means that the ID of a finding is the one of another by now.
+var errAnother = errors.New("go back to the findings and choose again")
 
 type questionMsg struct {
 	asked    int
@@ -132,8 +136,12 @@ func (d decision) set(msg questionMsg) decision {
 	if d.err != nil {
 		return d
 	}
-	d.unseen = before != nil && !slices.Equal(before.Files, d.question.Files)
 	d.sheet = nil
+	if d.finding != nil && d.finding.Title != d.question.Title {
+		d.err = fmt.Errorf("%s has another finding %s now, %q: %w", d.file, d.of, d.question.Title, errAnother)
+		return d
+	}
+	d.unseen = before != nil && !d.question.SameAs(before)
 	return d.arrange().home()
 }
 
@@ -224,6 +232,9 @@ func (d decision) typing() bool { return d.ready() && d.value != "" && d.writing
 // rows is what the title, the reason and the footer leave for the files.
 func (d decision) rows() int {
 	rows := d.height - 2
+	if d.besides() {
+		rows--
+	}
 	if d.typing() {
 		rows -= d.reason.Height() + 1
 	}
@@ -379,13 +390,25 @@ func (d decision) title() string {
 	return "The finding"
 }
 
+// besides says if the commit has something else too. That has a line of its own above the files.
+func (d decision) besides() bool { return d.ready() && d.question.Besides != "" }
+
+// text is the files with that line.
+func (d decision) text() string {
+	text := d.sheet.view(d.offset, d.rows(), none)
+	if !d.besides() {
+		return text
+	}
+	return ansi.Truncate(bad.Render("Also commits: ")+app.Visible(d.question.Besides), max(d.width, narrowest), "…") + "\n" + text
+}
+
 // panel is the finding under its diff: a line that says what it is about, and the rows that fit.
 func (d decision) panel() string {
 	width := max(d.width, narrowest)
 	rule := ansi.Truncate("── "+d.title()+" ", width, "…")
 	text := bold.Render(rule) + faint.Render(strings.Repeat("─", max(width-lipgloss.Width(rule), 0))) + "\n"
 	if d.ready() {
-		return text + d.sheet.view(d.offset, d.rows(), none)
+		return text + d.text()
 	}
 	lines := d.body(width)
 	lines = lines[:min(len(lines), d.rows())]
@@ -394,7 +417,7 @@ func (d decision) panel() string {
 
 func (d decision) view() string {
 	title := ansi.Truncate(d.title(), max(d.width, narrowest), "…")
-	text := bold.Render(title) + "\n" + d.sheet.view(d.offset, d.rows(), none)
+	text := bold.Render(title) + "\n" + d.text()
 	if d.typing() {
 		asks := bold.Render(choices[d.value].asks)
 		if d.missing {

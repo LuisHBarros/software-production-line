@@ -33,6 +33,7 @@ type Question struct {
 	root, of string
 	feature  string // its directory, and empty for what all features share
 	asked    bool   // the requirements have a criterion, or it is about something else
+	before   string // the text of the first file in the last commit, if Besides is about that
 }
 
 // Choice is a value that a person can give.
@@ -51,7 +52,9 @@ type ShownFile struct {
 }
 
 // SameAs says if a person sees the same in both, so that a key can still be about what they saw.
-func (q *Question) SameAs(other *Question) bool { return slices.Equal(q.Files, other.Files) }
+func (q *Question) SameAs(other *Question) bool {
+	return slices.Equal(q.Files, other.Files) && q.before == other.before
+}
 
 // Lines has the lines of the text as they can be on a screen.
 func (f ShownFile) Lines() []string {
@@ -132,8 +135,11 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 		return nil, err
 	}
 	q.Value, q.Files[0].Line = oneLine(now.Value), now.Line
-	if of != "Status" {
-		q.Files[0].Start = headingAbove(q.Files[0])
+	if of != wholeFile {
+		q.Files[0].Start, q.Title = headingAbove(q.Files[0]), now.Title
+		if err := q.aboutTheRest(); err != nil {
+			return nil, err
+		}
 	}
 	if path.Base(file) == requirementsName {
 		q.aboutThePlan()
@@ -388,7 +394,7 @@ func (q *Question) unchanged(first string) error {
 			return err
 		}
 	}
-	return nil
+	return q.isStillBefore()
 }
 
 func (q *Question) isStill(name, text string) error {
