@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
+	settings "github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/testagent"
 	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
@@ -126,7 +127,7 @@ func (p project) command(tool, stdin string, variables ...string) *exec.Cmd {
 	p.Helper()
 	cmd := exec.Command(p.adapter(tool))
 	cmd.Dir, cmd.Stdin = p.root, strings.NewReader(stdin)
-	cmd.Env = append(os.Environ(), append([]string{"PL_SESSION_FILE=" + p.events}, variables...)...)
+	cmd.Env = append(os.Environ(), append([]string{"PL_SESSION_FILE=" + p.events, "PL_ALLOWED_COMMANDS=go test\nmake"}, variables...)...)
 	return cmd
 }
 
@@ -219,6 +220,16 @@ func (p project) commits(since string) string {
 	return strings.ReplaceAll(text, filepath.Base(p.feature)+"/", "")
 }
 
+// setting is the value of a line "- Key: value" in a file of the feature.
+func (p project) setting(file, key string) string {
+	p.Helper()
+	value, line := settings.SettingIn(read(p.T, filepath.Join(p.root, p.feature, file)), key)
+	if line == 0 {
+		p.Errorf("%s has no %s", file, key)
+	}
+	return value
+}
+
 // changes are the files that are not committed.
 func (p project) changes() string {
 	p.Helper()
@@ -286,8 +297,14 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 			p.decide(name("REVIEW.md"), "- Decision: PENDING", "- Decision: APPROVED")
 			expect(t, "the next stage", p.next(), workflow.FixPlanning)
 
-			p.stage(workflow.FixPlanning)
-			left(" M "+name("TASKS.md"), workflow.Decide+" FIX-001")
+			tasks := read(t, filepath.Join(p.root, name("TASKS.md")))
+			for range 2 { // the second time there is no finding left without a task
+				p.stage(workflow.FixPlanning)
+				left(" M "+name("TASKS.md"), workflow.Decide+" FIX-001")
+				if after := read(t, filepath.Join(p.root, name("TASKS.md"))); !strings.HasPrefix(after, tasks) {
+					t.Errorf("the tasks before the fixes changed:\n%s", after)
+				}
+			}
 			p.save(name("TASKS.md"))
 
 			start = p.git("rev-parse", "HEAD")
@@ -297,6 +314,8 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 
 			p.stage(workflow.Verification)
 			left("?? "+name("VERIFICATION.md"), workflow.Learn)
+			expect(t, "the reviewed commit", p.setting("VERIFICATION.md", "Reviewed commit"), p.setting("REVIEW.md", "Reviewed commit"))
+			expect(t, "the verified commit", p.setting("VERIFICATION.md", "Verified commit"), p.git("rev-parse", "HEAD"))
 			p.save(name("VERIFICATION.md"))
 
 			p.stage(workflow.Learn)
@@ -308,21 +327,18 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 			for _, turn := range p.turns() {
 				stages = append(stages, strings.TrimSpace(turn.Stage[:1]+" "+turn.Task))
 			}
-			expect(t, "the sessions", stages, []string{"0", "1", "2 T01", "3 T01", "4", "5", "6 FIX-001", "7", "8"})
+			expect(t, "the sessions", stages, []string{"0", "1", "2 T01", "3 T01", "4", "5", "5", "6 FIX-001", "7", "8"})
 		})
 	}
 }
 
-// answered are the events of a turn that ends with this answer.
-func answered(session, answer, more string) string {
-	return `{"v":1,"event":"started","session":"` + session + `"}` + "\n" +
-		`{"v":1,"event":"output","text":"` + answer + `"}` + "\n" + more +
-		`{"v":1,"event":"usage","tokens_in":1000,"tokens_out":100}` + "\n" + `{"v":1,"event":"ended","cause":"none"}`
-}
+const used = `{"v":1,"event":"usage","tokens_in":1000,"tokens_out":100}` + "\n"
 
 // asked are the events of a turn that ends with a question.
-func asked(session, question string) string {
-	return answered(session, question, `{"v":1,"event":"waiting","text":"`+question+`"}`+"\n")
+func asked(session, question, usage string) string {
+	return `{"v":1,"event":"started","session":"` + session + `"}` + "\n" +
+		`{"v":1,"event":"output","text":"` + question + `"}` + "\n" +
+		`{"v":1,"event":"waiting","text":"` + question + `"}` + "\n" + usage + `{"v":1,"event":"ended","cause":"none"}`
 }
 
 const (
@@ -347,9 +363,15 @@ func TestAConversationTurnByTurn(t *testing.T) {
 	plan := func() string { return read(t, filepath.Join(p.root, tips, "PLAN.md")) }
 
 	expect(t, "the first turn", say(workflow.Requirements, p.text(workflow.Requirements), ""), whole+"\n")
-	expect(t, "its events", p.takeEvents(), asked("first-1", whole))
+	expect(t, "its events", p.takeEvents(), asked("first-1", whole, used))
 	expect(t, "the second turn", say(workflow.Requirements, "Yes.", "first-1"), refuse+"\n")
-	expect(t, "its events", p.takeEvents(), asked("first-1", refuse))
+	expect(t, "its events", p.takeEvents(), asked("first-1", refuse, "")) // the figures of a tool would be those of all turns
+
+	if other := p.session("second", "Yes.", "PL_STAGE="+workflow.Requirements, "PL_RESUME=first-1"); other.code != 1 ||
+		!strings.Contains(other.stderr, "there is no session first-1") {
+		t.Errorf("another tool goes on with the session: %+v", other)
+	}
+	p.takeEvents()
 	first := say(workflow.Requirements, "Yes, too.", "first-1")
 	if events := p.takeEvents(); !strings.Contains(first, "- AC-01: ") || strings.Contains(events, "waiting") {
 		t.Errorf("the third turn is\n%s\nwith the events\n%s", first, events)
@@ -427,7 +449,9 @@ func (p project) cut(file, patch string) string {
 	return text[:len(text)/2]
 }
 
-const editing = `{"v":1,"event":"started","session":"first-1"}` + "\n" + `{"v":1,"event":"tool","name":"edit","state":"started"}`
+const started = `{"v":1,"event":"started","session":"first-1"}`
+
+const editing = started + "\n" + `{"v":1,"event":"tool","name":"edit","state":"started"}`
 
 // Nothing says how a session ended that was killed.
 func TestASessionStopsInTheMiddleOfAnEdit(t *testing.T) {
@@ -467,17 +491,24 @@ func TestASessionFailsInTheMiddleOfAnEdit(t *testing.T) {
 }
 
 func TestASessionWaitsUntilItIsCancelled(t *testing.T) {
-	for _, received := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
-		p := newProject(t, testagent.Script{Fixture: "go", Steps: []testagent.Step{{Halfway: true, Hangs: true}}})
+	for received, halfway := range map[syscall.Signal]bool{syscall.SIGTERM: true, syscall.SIGINT: true, syscall.SIGHUP: false} {
+		p := newProject(t, testagent.Script{Fixture: "go", Steps: []testagent.Step{{Halfway: halfway, Hangs: true}}})
+		events, changes := started, ""
+		if halfway {
+			events, changes = editing, " M bill.go\n M bill_test.go"
+		}
 		cmd := p.command("first", p.text(workflow.Test), "PL_STAGE="+workflow.Test, "PL_TASK=T01")
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		half := func() bool { return p.changes() == " M bill.go\n M bill_test.go" }
-		for deadline := time.Now().Add(time.Minute); !half(); time.Sleep(10 * time.Millisecond) {
+		waits := func() bool {
+			text, _ := os.ReadFile(p.events)
+			return strings.TrimSpace(string(text)) == events && p.changes() == changes
+		}
+		for deadline := time.Now().Add(time.Minute); !waits(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				_ = cmd.Process.Kill()
-				t.Fatal("the session does not get to its edit")
+				t.Fatal("the session does not get to where it waits")
 			}
 		}
 		if err := cmd.Process.Signal(received); err != nil {
@@ -487,8 +518,26 @@ func TestASessionWaitsUntilItIsCancelled(t *testing.T) {
 
 		expect(t, "the exit code", code(cmd), 128+int(received))
 		expect(t, "the events", p.takeEvents(),
-			editing+"\n"+`{"v":1,"event":"ended","cause":"cancelled","text":"The session was cancelled."}`)
+			events+"\n"+`{"v":1,"event":"ended","cause":"cancelled","text":"The session was cancelled."}`)
 	}
+}
+
+// Nobody is left to cancel it if its test was killed.
+func TestASessionDoesNotWaitForever(t *testing.T) {
+	p := newProject(t, testagent.Script{Fixture: "go", Limit: 1, Steps: []testagent.Step{{Hangs: true, Cause: "quota"}}})
+	cmd := p.command("first", p.text(workflow.Test), "PL_STAGE="+workflow.Test, "PL_TASK=T01")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	late := time.AfterFunc(20*time.Second, func() { _ = cmd.Process.Kill() })
+	defer late.Stop()
+	_ = cmd.Wait() // the exit code says it
+
+	expect(t, "the session", ended{"", stderr.String(), code(cmd)}, ended{"", "first: nobody cancelled the session within 1s\n", 1})
+	expect(t, "its last event", lastLine(p.takeEvents()),
+		`{"v":1,"event":"ended","cause":"unknown","text":"nobody cancelled the session within 1s"}`)
 }
 
 // Three tools for one task. The steps wait for the session that they are for.
@@ -514,6 +563,21 @@ func TestAScriptIsForAllToolsInItsOrder(t *testing.T) {
 first-2 T01 3-build 1 false
 second-3 T01 3-build 2 false
 third-4 T01 3-build 0 true`)
+}
+
+func TestAStepWaitsForItsSession(t *testing.T) {
+	p := newProject(t, testagent.Script{Fixture: "go",
+		Steps: []testagent.Step{{Tool: "second", Stage: workflow.Requirements, Task: "T02", Asks: whole}}})
+	for i, test := range []struct {
+		tool, stage, task string
+		step              int
+	}{
+		{"first", workflow.Requirements, "T02", 0}, {"second", workflow.Plan, "T02", 0},
+		{"second", workflow.Requirements, "T01", 0}, {"second", workflow.Requirements, "T02", 1},
+	} {
+		p.session(test.tool, p.text(test.stage), "PL_STAGE="+test.stage, "PL_TASK="+test.task)
+		expect(t, fmt.Sprintf("the step of %+v", test), p.turns()[i].Step, test.step)
+	}
 }
 
 // Two sessions never take the same step or the same number.
@@ -569,9 +633,25 @@ func TestTheAgentKeepsTheContractOfAnAdapter(t *testing.T) {
 		{"second", "PL_MODEL=huge", "", "unsupported: model huge\n", 64},
 		{"second", "PL_INTERACTIVE=turn", "", "unsupported: interactive turn\n", 64},
 		{"second", "PL_RESUME=second-1", "", "unsupported: resume\n", 64},
+		{"first", "PL_MODEL=-x", "", "unsupported: model -x\n", 64},
+		{"first", "PL_RESUME=-x", "", "unsupported: resume -x\n", 64},
+		{"second", "PL_MODEL=$x", "", "unsupported: model '$x'\n", 64},
+		{"first", "PL_DRY_RUN=1 -- --model small --effort=high", "first --model small --effort=high\n", "", 0},
+		{"first", "PL_DRY_RUN=1 PL_MODEL=large -- --verbose --effort high", "first --model large --verbose --effort high\n", "", 0},
+		{"first", "PL_DRY_RUN=1 PL_MODEL=large -- --verbose --model small", "", "unsupported: --model\n", 64},
+		{"first", "PL_MODEL=large -- --model=small", "", "unsupported: --model\n", 64},
+		{"first", "PL_EFFORT=high -- --effort low", "", "unsupported: --effort\n", 64},
+		{"first", "PL_EFFORT=high -- --effort=low", "", "unsupported: --effort\n", 64},
 	} {
-		got := p.session(test.tool, "", strings.Fields(test.variables)...)
-		expect(t, test.tool+" with "+test.variables, got, ended{test.stdout, test.stderr, test.code})
+		variables, arguments, _ := strings.Cut(test.variables, " -- ")
+		cmd := p.command(test.tool, "", strings.Fields(variables)...)
+		cmd.Args = append(cmd.Args, strings.Fields(arguments)...)
+		expect(t, test.tool+" with "+test.variables, finish(t, cmd), ended{test.stdout, test.stderr, test.code})
+	}
+	for _, variables := range [][]string{nil, {"PL_DRY_RUN=1"}} {
+		cmd := p.command("first", "", variables...)
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(entry string) bool { return strings.HasPrefix(entry, "PL_ALLOWED_COMMANDS=") })
+		expect(t, "without the allowed commands", finish(t, cmd), ended{"", "first: PL_ALLOWED_COMMANDS is not set\n", 1})
 	}
 	expect(t, "the sessions", p.turns(), []testagent.Turn{})
 	if _, err := os.Stat(p.events); !errors.Is(err, os.ErrNotExist) {
@@ -579,19 +659,35 @@ func TestTheAgentKeepsTheContractOfAnAdapter(t *testing.T) {
 	}
 }
 
-// What was asked for is in the turn, and what the agent used is in the line for the usage.
+// What was asked for is in the turn, and what the agent used is in the line for the usage and in its events.
 func TestASessionReportsItsUsage(t *testing.T) {
-	p := newProject(t, testagent.Script{Fixture: "go", Steps: []testagent.Step{{Asks: whole}, {Cause: "quota"}}})
+	p := newProject(t, testagent.Script{Fixture: "go", Reports: map[string]string{"second": "large-4", "third": ""},
+		Tools: map[string]map[string]string{"fourth": {"tokens": "no"}},
+		Steps: []testagent.Step{{Asks: whole}, {Cause: "quota"}, {Asks: whole}, {Asks: whole}, {Asks: whole}, {Asks: whole}}})
 	file := filepath.Join(t.TempDir(), "usage")
-	for range 2 {
-		p.session("first", "", "PL_STAGE="+workflow.Test, "PL_TASK=T01", "PL_MODEL=large", "PL_EFFORT=high",
-			"PL_USAGE_FILE="+file)
+	line := func(tool, model, tokens string) string {
+		return `{"task":"T01","stage":"2-test","tool":"` + tool + `","model":` + model + `,` + tokens +
+			`,"cost_usd":null,"cost_source":null}` + "\n"
 	}
-
-	expect(t, "the usage", read(t, file),
-		`{"task":"T01","stage":"2-test","tool":"first","model":"large","tokens_in":1000,"tokens_out":100,"cost_usd":null,"cost_source":null}
-{"task":"T01","stage":"2-test","tool":"first","model":"large","tokens_in":null,"tokens_out":null,"cost_usd":null,"cost_source":null}
-`)
+	const some, none = `"tokens_in":1000,"tokens_out":100`, `"tokens_in":null,"tokens_out":null`
+	want := ""
+	for _, test := range []struct{ tool, resume, model, tokens string }{
+		{"first", "", `"large"`, some},
+		{"first", "", `"large"`, none}, // it fails
+		{"first", "first-1", `"large"`, none},
+		{"second", "", `"large-4"`, some},
+		{"third", "", "null", some},
+		{"fourth", "", `"large"`, none},
+	} {
+		p.session(test.tool, "", "PL_STAGE="+workflow.Test, "PL_TASK=T01", "PL_MODEL=large", "PL_EFFORT=high",
+			"PL_USAGE_FILE="+file, "PL_RESUME="+test.resume)
+		want += line(test.tool, test.model, test.tokens)
+		first, _, _ := strings.Cut(p.takeEvents(), "\n")
+		if reported := strings.Contains(first, `"model":`+test.model); reported != (test.model != "null") {
+			t.Errorf("%s starts with the event %s", test.tool, first)
+		}
+	}
+	expect(t, "the usage", read(t, file), want)
 	lines := bufio.NewScanner(strings.NewReader(read(t, file)))
 	for lines.Scan() {
 		if _, err := agents.ReadUsage(lines.Bytes()); err != nil {
@@ -600,6 +696,7 @@ func TestASessionReportsItsUsage(t *testing.T) {
 	}
 	for _, turn := range p.turns() {
 		expect(t, "what was asked for", turn.Model+" "+turn.Effort, "large high")
+		expect(t, "the allowed commands", turn.Allowed, []string{"go test", "make"})
 	}
 }
 

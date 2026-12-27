@@ -1,7 +1,9 @@
 package main_test
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -46,7 +48,9 @@ func TestAConversationOnTheScreen(t *testing.T) {
 	} {
 		p := newProject(t, script)
 		text := p.text(workflow.Requirements)
-		cmd := p.command("first", text, "PL_STAGE="+workflow.Requirements, "PL_INTERACTIVE=screen")
+		usage := filepath.Join(t.TempDir(), "usage")
+		cmd := p.command("first", text, "PL_STAGE="+workflow.Requirements, "PL_INTERACTIVE=screen", "PL_MODEL=large",
+			"PL_USAGE_FILE="+usage)
 		person, program := terminal(t)
 		if _, err := person.WriteString(typed); err != nil {
 			t.Fatal(err)
@@ -71,5 +75,11 @@ func TestAConversationOnTheScreen(t *testing.T) {
 			messages = append(messages, turn.Message)
 		}
 		expect(t, "the messages", messages, append([]string{text}, want.messages...))
+		// Nothing can read what an agent draws on a screen.
+		expect(t, "the usage", read(t, usage), `{"task":null,"stage":"0-requirements","tool":"first","model":null,`+
+			`"tokens_in":null,"tokens_out":null,"cost_usd":null,"cost_source":null}`+"\n")
+		if _, err := os.Stat(p.events); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("there are events of a screen: %v", err)
+		}
 	}
 }

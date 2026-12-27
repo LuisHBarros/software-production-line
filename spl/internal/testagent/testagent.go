@@ -29,6 +29,12 @@ type Script struct {
 	// Tools has what a tool supports, if that is not the same as in capabilities. The keys are those of the
 	// adapter contract, such as interactive.
 	Tools map[string]map[string]string `json:"tools,omitzero"`
+	// Reports has the model that a tool says it uses, if that is not the one that was asked for. An empty one means that
+	// it does not say it.
+	Reports map[string]string `json:"reports,omitzero"`
+	// Limit is how many seconds a session with Hangs waits at most, if not 120. Without an end it would stay after a
+	// test that was killed.
+	Limit int `json:"limit,omitzero"`
 	// Steps are taken in their order. A step waits until there is a session that fits it, and all sessions before
 	// that one, and after the last step, only do the work of their stage.
 	Steps []Step `json:"steps,omitzero"`
@@ -80,6 +86,7 @@ type Turn struct {
 	Effort      string   `json:"effort,omitzero"`
 	Interactive string   `json:"interactive,omitzero"`
 	Arguments   []string `json:"arguments,omitzero"`
+	Allowed     []string `json:"allowed,omitzero"` // the commands that it may run
 
 	Message string `json:"message"`          // the text of the session, or what the person wrote
 	Feature string `json:"feature,omitzero"` // the directory that the text names, or an earlier one of the conversation
