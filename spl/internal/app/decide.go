@@ -354,6 +354,9 @@ func (q *Question) canCommit(text string) error {
 		return fmt.Errorf("other files are staged: %s. Commit them, or take them back with git restore --staged",
 			strings.Join(staged, ", "))
 	}
+	if err := repository.CanCommit(names); err != nil {
+		return err
+	}
 	if text != q.Files[0].Text {
 		return nil
 	}

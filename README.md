@@ -352,12 +352,13 @@ to decide in a script: `spl` refuses without a terminal, and in a session of an 
 set).
 
 `spl` never pushes, and commits exactly the text that it showed. It refuses if a file changed since you saw it, and then
-shows the new version, if other files are staged, if a loop is running, and if `HEAD` is on no branch. If somebody saves
-a file at the last moment, that edit is not in the commit and stays on the disk as a change.
+shows the new version, if other files are staged or Git ignores the file, if a loop is running, and if `HEAD` is on no
+branch. If somebody saves a file at the last moment, that edit is not in the commit and stays on the disk as a change.
 
 The hooks of your project run, and can refuse the commit or change its message. The decision is taken back if the
 artifact check or a hook fails, if a hook changes a file of the commit, if somebody else commits in the meantime, and if
-you stop `spl` with Ctrl+C, close the terminal or end it with a signal. Deciding needs Git 2.36 or newer.
+you stop `spl` with Ctrl+C, close the terminal or end it with a signal. If the project has a hook for commits, Git has
+to be 2.36 or newer.
 
 Each version of a plan that you approved, sent back or rejected is a commit, and the loop starts only with an approved
 one.

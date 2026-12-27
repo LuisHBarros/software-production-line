@@ -191,7 +191,10 @@ func TestTheIndexIsLockedAfterTheCommit(t *testing.T) {
 	}
 	// Many programs lock it for a moment only.
 	hook(t, root, "reference-transaction", ":")
-	hook(t, root, "pre-commit", "(sleep 0.3; rm .git/index.lock) >&- 2>&- &")
+	if err := os.Remove(filepath.Join(root, ".git/index.lock")); err != nil {
+		t.Fatal(err)
+	}
+	hook(t, root, "pre-commit", "touch .git/index.lock; (sleep 0.3; rm .git/index.lock) >&- 2>&- &")
 	contents[0].Text = "changed again\n"
 	if sha, err := (gitx.Repository{Root: root}).Commit(context.Background(), "docs: x", contents); err != nil {
 		t.Errorf("the commit is %q and the error %v", sha, err)
