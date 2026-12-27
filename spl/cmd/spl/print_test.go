@@ -25,6 +25,7 @@ var printers = map[string]string{
 	"internal/agents/session.go copies": "passes on the last words of the agent",
 	"internal/agents/session.go plain":  "passes on a line of the agent",
 	"internal/agents/session.go object": "passes on a line of the agent, or the words in it",
+	"internal/testagent/play.go say":    "plays an agent, which says what it wants",
 }
 
 // L-010 in docs/LEARNINGS.md: a text of a file or of Git can have characters that a terminal obeys. So spl prints
