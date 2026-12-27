@@ -354,13 +354,16 @@ Adding an executable earlier on `PATH` cannot silently replace a protected comma
 `PROJECT.md` is searched in `$PRODUCTION_LINE_DIR`, `.production-line/` and `docs/`, in this
 order. `$PRODUCTION_LINE_AGENT` changes the default agent.
 
-Three scripts are also useful alone, in your project:
+Four scripts are also useful alone, in your project:
 
 - `scripts/check.sh` runs the `Check` of the project. A check that cannot run is a failure.
 - `scripts/test-report.sh` runs the `Test report` of the project, and prints the report or the
   reason why it is not valid.
 - `scripts/artifacts.sh [feature-dir]` finds duplicate IDs, unknown statuses and broken
   references in the artifacts.
+- `scripts/session-text.sh <feature-dir> <task or -> <stage>` prints the text that a session of a
+  stage gets, for example `T01 2-test` or `- 4-review`, and starts nothing. Stage 0 needs the request in
+  `REQUIREMENTS.md` of the feature, and stage 9 gets the approved learnings that name no commit yet.
 
 ### The test report
 
