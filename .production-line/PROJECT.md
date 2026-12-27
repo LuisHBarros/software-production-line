@@ -1,6 +1,6 @@
 # Project — software-production-line
 
-- Status: PROPOSED
+- Status: APPROVED
 - Discovered at: e8453d99248ae485e277b863f966d0a886609e45
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
