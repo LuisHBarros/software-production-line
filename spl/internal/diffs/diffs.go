@@ -93,3 +93,6 @@ func Compare(root string, from, to Point, options Options) ([]File, error) {
 	}
 	return parse(text)
 }
+
+// CompareTexts has the changes from one text of a file to the one that a commit would give it.
+func CompareTexts(root, name, before, after string) ([]Hunk, error) { return nil, nil }

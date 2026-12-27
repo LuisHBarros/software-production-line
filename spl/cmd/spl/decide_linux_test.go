@@ -253,3 +253,26 @@ func TestDecideSaysWhatWentWrongAfterTheCommit(t *testing.T) {
 		t.Errorf("exit code %d, it prints %q", code, out)
 	}
 }
+
+// The loop does a fix only after a person has committed its task, and spl decide does that.
+func TestTheLoopDoesAFixAfterItsApproval(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	tasks := tips + "/TASKS.md"
+	done, fixes, _ := strings.Cut(read(t, project+"/"+tasks), "\n## Review fixes")
+	write(t, project, tasks, strings.Replace(done, "- [ ] T01", "- [x] T01", 1))
+	gitIn(t, project, "commit", "-qam", "without the fix")
+	write(t, project, tasks, read(t, project+"/"+tasks)+"\n## Review fixes"+fixes)
+	agent := player(t, "work")
+	loop := func() ended { return starts(t, project, program, "loop", "--agent", agent, tips, "1") }
+
+	expect(t, "the loop before the approval", loop().code, 1)
+	out, code := inTerminal(t, project, program, "approve", func(person *os.File, _ *os.Process) { person.WriteString("a") },
+		"decide", tasks, "FIX-001", "APPROVED")
+	if code != 0 || !strings.Contains(out, "docs: approve FIX-001 of tips (") {
+		t.Fatalf("exit code %d, it prints %q", code, out)
+	}
+	expect(t, "the commit", git(t, "-C", project, "show", "--format=%s", "--name-only", "HEAD"), "docs: approve FIX-001 of tips\n\n"+tasks)
+	expect(t, "the loop after the approval", loop().code, 0)
+	expect(t, "the fix", strings.Contains(read(t, project+"/"+tasks), "- [x] FIX-001"), true)
+}

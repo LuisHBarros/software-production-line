@@ -26,6 +26,8 @@ type Question struct {
 	Note    string // what the person has to know before, or empty
 	Choices []Choice
 	Files   []ShownFile // the first one has the decision
+	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
+	Changes []Hunk
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
