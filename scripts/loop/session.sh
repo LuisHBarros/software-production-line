@@ -37,6 +37,7 @@ run_session() { # <task> <stage>
   for file in "${project_files[@]}"; do [[ -e $file ]] || session+=("missing=$file"); done
   save_session || fail "cannot write $state"
 
+  write_event session task "$1" stage "$2" sha "$(recorded before)"
   echo "== $step"
   # The last three make Git replace every URL that it pushes to.
   limited "$stage_timeout" \
@@ -149,6 +150,12 @@ accept_session() {
   session=()
   rm -f "$state"
   state=$(state_file)
+}
+
+# The same for a session of this run, which step still names. It did all that its stage has to do.
+accept_work() {
+  accept_session
+  write_event accepted task "${step% *}" stage "${step#* }" sha "$(git rev-parse HEAD)"
 }
 
 replace_recorded() { # <key> <value>

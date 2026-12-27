@@ -14,22 +14,30 @@ import (
 // most once in a run, so the task and the stage say which attempt a line is about. Another run has another file.
 type usageFile struct{ path string }
 
-// newUsageFile makes the file in a directory of its own. Once that is gone, a session that outlives its loop
-// cannot make the file again.
 func newUsageFile(directory string) (*usageFile, error) {
-	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return nil, err
-	}
-	private, err := os.MkdirTemp(directory, "usage-*") // only the owner can open it
+	path, err := privateFile(directory, "usage")
 	if err != nil {
 		return nil, err
 	}
-	f := &usageFile{path: filepath.Join(private, "usage.jsonl")}
-	if err := os.WriteFile(f.path, nil, 0o600); err != nil {
-		f.remove()
-		return nil, err
+	return &usageFile{path: path}, nil
+}
+
+// privateFile makes an empty file in a directory of its own, and only its owner can open them. Once that directory
+// is gone, a session that outlives its loop cannot make the file again.
+func privateFile(directory, name string) (string, error) {
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return "", err
 	}
-	return f, nil
+	private, err := os.MkdirTemp(directory, name+"-*")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(private, name+".jsonl")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		os.RemoveAll(private)
+		return "", err
+	}
+	return path, nil
 }
 
 // remove ends the use of the file. What is left after an error is in the directory of the database.

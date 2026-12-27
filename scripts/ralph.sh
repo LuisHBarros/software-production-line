@@ -5,6 +5,7 @@
 # stage 6. It stops at the first task that is not finished. It never pushes, reviews or
 # approves. The agent is adapters/<name>.sh or a path, by default $PRODUCTION_LINE_AGENT.
 # The last line is the result: "ralph: DONE", "ralph: LIMIT" or "ralph: FAILED".
+# With $PL_EVENTS_FILE it appends what happens to that file, one line of JSON for each event.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -23,10 +24,12 @@ max= # tasks to finish at most, set by read_arguments
 
 main() {
   local id
+  take_events_file
   read_arguments "$@"
   exec 2>&1
   trap 'fail "an unexpected error"' EXIT
-  trap 'fail "interrupted"' INT TERM HUP
+  trap 'end CANCELLED "interrupted"' INT TERM HUP
+  write_event start feature "$feature" sha "$(git rev-parse -q --verify HEAD)"
 
   command -v timeout >/dev/null || fail "timeout is not installed"
   lock_worktree
@@ -53,13 +56,13 @@ main() {
 
   while [[ -n $id ]]; do
     ((${#finished[@]} < max)) ||
-      end 0 "LIMIT: ${#finished[@]} tasks finished, next is $id"
+      end LIMIT "${#finished[@]} tasks finished, next is $id"
     ((${#finished[@]} == 0)) || step="before $id"
     require_ready "$id"
     run_task "$id"
     id=$(next_task)
   done
-  end 0 "DONE: no open tasks"
+  end DONE "no open tasks"
 }
 
 # With commits from an earlier run, the tests of the task are there already, and maybe a part
@@ -70,7 +73,7 @@ run_task() { # <task>
     if ((${#commits[@]} == 0)); then
       run_session "$1" 2-test
       judge_red "$1"
-      accept_session
+      accept_work
     fi
     run_session "$1" 3-build
     is_ticked "$1" || fail "not marked as completed"
@@ -80,7 +83,7 @@ run_task() { # <task>
     check_fix "$1"
   fi
   checks_pass || fail "the checks fail"
-  accept_session
+  accept_work
   finished+=("$1: $(git show -s --format=%h "${commits[@]}" | paste -sd' ' -)")
   commits=()
 }
@@ -115,6 +118,7 @@ read_arguments() {
 }
 
 usage() { # <problem>
+  write_event end outcome USAGE reason "$1"
   echo "ralph: $1" >&2
   sed -n '2s/^# /usage: /p' "${BASH_SOURCE[0]}" >&2
   exit 1

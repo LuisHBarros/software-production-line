@@ -204,6 +204,31 @@ it. If there is no verdict, for example because a report is not valid, there is 
 | `ralph: FAILED T04 3-build: the checks fail` | 1 |
 | `ralph: FAILED T04 2-test: red is not valid: a new test did not fail, it is passed: <ID>` | 1 |
 
+**For a program,** set `PL_EVENTS_FILE` to a file. The loop then also appends what happens to it, one
+line of JSON for each event, because a session can print the same lines as the loop. `spl loop` reads
+them. The output and the exit code stay the same. No session, check or test gets the variable.
+
+```sh
+PL_EVENTS_FILE=/tmp/events.jsonl ~/software-production-line/scripts/ralph.sh .production-line/features/bookmarks 3
+```
+
+```json
+{"v":1,"event":"start","feature":".production-line/features/bookmarks","sha":"<commit>"}
+{"v":1,"event":"session","task":"T01","stage":"2-test","sha":"<commit before it>"}
+{"v":1,"event":"red","task":"T01","valid":true,"evidence":".git/production-line-red/bookmarks-T01"}
+{"v":1,"event":"accepted","task":"T01","stage":"2-test","sha":"<last commit>"}
+{"v":1,"event":"warning","text":"flock is not installed, so make sure that no other loop runs here"}
+{"v":1,"event":"end","outcome":"FAILED","task":"T01","stage":"3-build","reason":"the checks fail","sha":"<last commit>"}
+```
+
+- `v` is the version. It changes if a field gets another meaning or an event goes away, but not for a new
+  field or event, so leave out what you do not know.
+- `outcome` is `DONE`, `LIMIT`, `FAILED`, `CANCELLED` (Ctrl+C or a signal) or `USAGE` (wrong arguments,
+  the only event then). If there is no whole `end`, the loop was killed or could not write.
+- A field that has nothing to say is missing: a failure before the first session has no `task`, and one
+  between two tasks no `stage`. A red that is not valid has its `reason`.
+- The texts are not redacted. If the loop cannot write to the file, it warns once and goes on without it.
+
 After an interruption, start it again: it goes on with the stage that is missing, and first checks
 what the last session did. A failure stays until you remove the problem or commit on top, which
 means that you have seen it. The exception is a rejected red, for `T` and `FIX` tasks: a commit on
