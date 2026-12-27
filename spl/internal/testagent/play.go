@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
@@ -30,11 +31,25 @@ const (
 // screen is the way to talk to a person where the agent uses the terminal itself. The other one is turn.
 const screen = "screen"
 
+// yes is the value of a capability that the tool has.
+const yes = "yes"
+
+const (
+	modelOption  = "--model"
+	effortOption = "--effort"
+)
+
 // capabilities are what a tool supports if the script does not say it, in the order in which they are printed.
 var capabilities = [][2]string{
-	{"installed", "yes"}, {"models", "any"}, {"efforts", "low, medium, high"}, {"interactive", "turn, screen"},
-	{"resume", "yes"}, {"tokens", "yes"}, {"cost", "no"},
+	{"installed", yes}, {"models", "any"}, {"efforts", "low, medium, high"}, {"interactive", "turn, screen"},
+	{"resume", yes}, {"tokens", yes}, {"cost", "no"},
 }
+
+// allowedVariable has the commands that a session may run.
+const allowedVariable = "PL_ALLOWED_COMMANDS"
+
+// limit is how long a session waits at most, if the script does not say it.
+const limit = 2 * time.Minute
 
 // The tokens of each session that ends well. Nobody knows those of the others.
 const tokensIn, tokensOut = 1000, 100
@@ -46,8 +61,9 @@ type session struct {
 	stdout io.Writer
 	stderr io.Writer
 
-	turn Turn
-	step Step
+	turn    Turn
+	step    Step
+	resumed bool // by the variable, and not by a person who answers on the screen
 }
 
 // Main plays the session that an adapter starts, and returns its exit code. The arguments are the name of the tool,
@@ -68,6 +84,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Arguments: args[2:],
 	}
 	resume := os.Getenv("PL_RESUME")
+	s.resumed = resume != ""
 	if os.Getenv("PL_CAPABILITIES") != "" {
 		for _, one := range capabilities {
 			say(stdout, one[0]+": "+s.supports(one[0])+"\n")
@@ -78,6 +95,13 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		say(stderr, "unsupported: "+option+"\n")
 		return unsupported
 	}
+	// Without the variable an adapter cannot give the agent its permissions. Empty means that it has none.
+	allowed, ok := os.LookupEnv(allowedVariable)
+	if !ok {
+		say(stderr, s.turn.Tool+": "+allowedVariable+" is not set\n")
+		return failed
+	}
+	s.turn.Allowed = strings.FieldsFunc(allowed, func(sign rune) bool { return sign == '\n' })
 	if os.Getenv("PL_DRY_RUN") != "" {
 		say(stdout, strings.Join(s.command(resume), " ")+"\n")
 		return fine
@@ -116,29 +140,59 @@ func (s *session) unsupported(resume string) string {
 		return value == "" || all == "any" || slices.Contains(project.Items(all), value)
 	}
 	switch {
-	case !takes("models", s.turn.Model):
-		return "model " + s.turn.Model
+	case !takes("models", s.turn.Model) || isOption(s.turn.Model):
+		return "model " + word(s.turn.Model)
 	case !takes("efforts", s.turn.Effort):
-		return "effort " + s.turn.Effort
+		return "effort " + word(s.turn.Effort)
 	case !takes("interactive", s.turn.Interactive):
-		return "interactive " + s.turn.Interactive
-	case resume != "" && s.supports("resume") != "yes":
+		return "interactive " + word(s.turn.Interactive)
+	case isOption(resume):
+		return "resume " + word(resume)
+	case resume != "" && s.supports("resume") != yes:
 		return "resume"
 	}
+	return s.setTwice()
+}
+
+// isOption says if an agent would take a value for an option.
+func isOption(value string) bool { return strings.HasPrefix(value, "-") }
+
+// setTwice is the option of an argument that sets what a variable sets too, or empty.
+func (s *session) setTwice() string {
+	for _, argument := range s.turn.Arguments {
+		option, _, _ := strings.Cut(argument, "=")
+		if option == modelOption && s.turn.Model != "" || option == effortOption && s.turn.Effort != "" {
+			return option
+		}
+	}
 	return ""
+}
+
+// plain is a word that a shell reads as it is.
+var plain = regexp.MustCompile(`^[[:alnum:]_./:=@%+,-]+$`)
+
+// word is a text as one word of a shell.
+func word(text string) string {
+	if plain.MatchString(text) {
+		return text
+	}
+	return quoted(text)
 }
 
 // command is what the dry run shows.
 func (s *session) command(resume string) []string {
 	command := []string{s.turn.Tool}
 	for _, option := range [][2]string{
-		{"--model", s.turn.Model}, {"--effort", s.turn.Effort}, {"--interactive", s.turn.Interactive}, {"--resume", resume},
+		{modelOption, s.turn.Model}, {effortOption, s.turn.Effort}, {"--interactive", s.turn.Interactive}, {"--resume", resume},
 	} {
 		if option[1] != "" {
-			command = append(command, option[0], option[1])
+			command = append(command, option[0], word(option[1]))
 		}
 	}
-	return append(command, s.turn.Arguments...)
+	for _, argument := range s.turn.Arguments {
+		command = append(command, word(argument))
+	}
+	return command
 }
 
 // talks has a whole conversation with the person at the terminal. It ends when the agent has no question left, or
@@ -149,6 +203,8 @@ func (s *session) talks(resume, message string) int {
 		return s.breaks(fmt.Errorf("there is no terminal for the session: %w", err))
 	}
 	defer terminal.Close()
+	// The adapters write it before the agent starts, because nothing can read what it draws.
+	s.append(agents.FileVariable, s.usage())
 	typed := bufio.NewScanner(terminal)
 	for {
 		code, asked := s.play(resume, message)
@@ -178,7 +234,7 @@ func (s *session) play(resume, message string) (code int, asked bool) {
 		signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 		defer signal.Stop(signals)
 	}
-	s.event(event{Event: "started", Session: s.turn.Session, Model: s.turn.Model})
+	s.event(event{Event: "started", Session: s.turn.Session, Model: s.model()})
 	if s.step.Asks != "" {
 		s.answers(s.step.Asks)
 		s.event(event{Event: "waiting", Text: s.step.Asks})
@@ -214,8 +270,13 @@ func (s *session) stops(signals <-chan os.Signal) int {
 	}
 	cause, code := s.step.Cause, failed
 	if s.step.Hangs {
-		received := (<-signals).(syscall.Signal)
-		cause, code = cancelled, bySignal+int(received)
+		longest := cmp.Or(time.Duration(s.script.Limit)*time.Second, limit)
+		select {
+		case received := <-signals:
+			cause, code = cancelled, bySignal+int(received.(syscall.Signal))
+		case <-time.After(longest):
+			return s.breaks(fmt.Errorf("nobody cancelled the session within %v", longest))
+		}
 	}
 	if cause == "" {
 		// Nothing can be said after this one.
@@ -260,15 +321,33 @@ func (s *session) fails(code int, cause, text string) {
 	s.ends(code, cause, text)
 }
 
-// ends reports the tokens, and how the session ended.
+// ends reports the tokens, and how the session ended. The figures of a session that goes on would have those of its
+// earlier turns, so nobody knows its own.
 func (s *session) ends(code int, cause, text string) {
-	usage := agents.Usage{Task: known(s.turn.Task), Stage: known(s.turn.Stage), Tool: &s.turn.Tool, Model: known(s.turn.Model)}
-	if code == fine {
+	if s.turn.Interactive == screen {
+		return // talks reports it
+	}
+	usage := s.usage()
+	usage.Model = known(s.model())
+	if code == fine && !s.resumed && s.supports("tokens") == yes {
 		usage.TokensIn, usage.TokensOut = new(int64(tokensIn)), new(int64(tokensOut))
 		s.event(event{Event: "usage", TokensIn: usage.TokensIn, TokensOut: usage.TokensOut})
 	}
 	s.append(agents.FileVariable, usage)
 	s.event(event{Event: "ended", Cause: cause, Text: text})
+}
+
+// usage is the line of a session about which nothing more is known.
+func (s *session) usage() agents.Usage {
+	return agents.Usage{Task: known(s.turn.Task), Stage: known(s.turn.Stage), Tool: &s.turn.Tool}
+}
+
+// model is the one that the agent says it uses, or empty.
+func (s *session) model() string {
+	if model, ok := s.script.Reports[s.turn.Tool]; ok {
+		return model
+	}
+	return s.turn.Model
 }
 
 func known(text string) *string {
@@ -292,7 +371,11 @@ type event struct {
 	Text      string `json:"text,omitzero"`
 }
 
+// event reports what the session does. On a screen nothing can read that.
 func (s *session) event(one event) {
+	if s.turn.Interactive == screen {
+		return
+	}
 	one.Version = 1
 	s.append("PL_SESSION_FILE", one)
 }

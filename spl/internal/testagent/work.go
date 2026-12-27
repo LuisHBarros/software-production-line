@@ -134,16 +134,34 @@ func (p *place) writes(files fs.FS, stage string) ([]edit, error) {
 		if one.text, err = p.fill(string(text)); err != nil {
 			return nil, err
 		}
-		if stage == workflow.FixPlanning { // the tasks before these do not change
-			before, err := os.ReadFile(p.path(one.file))
-			if err != nil {
+		if stage == workflow.FixPlanning {
+			if one.text, err = p.added(one.file, one.text); err != nil {
 				return nil, err
 			}
-			one.text = string(before) + one.text
 		}
 		edits = append(edits, one)
 	}
 	return edits, nil
+}
+
+// added is the text of TASKS.md with these tasks at its end. The tasks before them do not change, and without a new
+// one nothing does.
+func (p *place) added(file, tasks string) (string, error) {
+	text, err := os.ReadFile(p.path(file))
+	if err != nil {
+		return "", err
+	}
+	before := string(text)
+	there := map[string]bool{}
+	for _, task := range artifacts.TasksIn(file, before) {
+		there[task.ID] = true
+	}
+	for _, task := range artifacts.TasksIn(file, tasks) {
+		if !there[task.ID] {
+			return before + tasks, nil
+		}
+	}
+	return before, nil
 }
 
 func (p *place) path(file string) string {
