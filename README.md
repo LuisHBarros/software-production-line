@@ -302,6 +302,8 @@ Run the commands in your project:
   `Status` for the whole file.
 - `spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]` runs
   [the loop](#the-loop) and records it. The arguments, the output and the exit code are those of `ralph.sh`.
+- `spl route preview --stage <stage> [--task <id>] [--agent <name or path>] [feature-dir] [-- <agent arguments>]`
+  shows [which agent a session would get](#which-agent-runs-a-session) and why, and starts nothing.
 - `spl import <feature-dir>` adds the sessions and decisions that only the commits of the branch show.
 - `spl metrics [--export json|csv] [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]`
   prints the figures as text, or exports them with every attempt behind them.
@@ -312,6 +314,7 @@ spl status
 spl diff merge-base worktree
 spl decide .production-line/features/bookmarks/PLAN.md Status APPROVED
 spl loop .production-line/features/bookmarks 3
+spl route preview --stage 2-test --task T01 .production-line/features/bookmarks
 spl import .production-line/features/bookmarks
 spl metrics --feature .production-line/features/bookmarks
 spl metrics --export csv > ~/metrics.csv
@@ -352,6 +355,53 @@ set).
 new version, if other files are staged, if a loop is running, and if `HEAD` is on no branch. If the artifact check or a
 hook of your project fails, the file is as before. Each version of a plan that you approved, sent back or rejected is a
 commit, and the loop starts only with an approved one.
+
+### Which agent runs a session
+
+`.production-line/RUN.md` can name the tool, the model and the effort for the sessions of a project. You write and
+commit it. [templates/RUN.md](templates/RUN.md) has every kind of rule:
+
+```markdown
+# Run
+
+## Routing
+
+- Planning: claude, opus, high
+- Risk High: claude, opus, high; codex, -, high
+- Stage 2-test: claude, -, medium
+- Stage 4-review: codex, -, high
+```
+
+A task can have a route of its own in `TASKS.md`, for example `Route: codex, -, high`. Your own default for all
+projects is in `~/.config/spl/config.toml`:
+
+```toml
+[route]
+default = "claude, sonnet, medium"
+```
+
+The first of these that applies chooses the tool:
+
+1. `--agent` on the command line. Then no rule counts, and the arguments after `--` go to that adapter.
+2. The `Route` of the task.
+3. The rule for its `Risk`. A stage without a task takes the highest risk of the open tasks.
+4. The rule for the stage. `Planning` is the one for stages 0 and 1, which share a conversation.
+5. Your own default.
+6. `$PRODUCTION_LINE_AGENT`, and without it Claude Code.
+
+- `-` leaves the model or the effort to the next rule that applies and has the same tool, and else to the tool. In the
+  example, `2-test` for a task with a low risk gets the model `sonnet` from the default.
+- After `;` come the fallbacks, in their order. So far they are only shown, and the first one runs.
+- Without `--agent`, arguments after `--` are refused if the sessions need more than one tool, or if they set the model
+  or the effort that a rule sets too.
+- A tool is a file in `adapters/` of the framework, without `.sh`. An adapter of your own, in another directory, works
+  only with `--agent` or `$PRODUCTION_LINE_AGENT`.
+
+`spl route preview` shows the result with the rule behind each value, and the command that the adapter would run. It
+fails if an adapter is not there or does not support what a rule asks for. An adapter without the line
+`# production-line-adapter: 2` is never started for this, and a rule cannot set its model or effort.
+
+**`spl loop` does not follow these rules yet.** It takes `--agent` or `$PRODUCTION_LINE_AGENT`, as `ralph.sh` does.
 
 ### What it records
 
