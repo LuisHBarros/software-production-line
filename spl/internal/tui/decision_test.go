@@ -175,6 +175,20 @@ func TestARefusedDecisionStaysOnTheScreen(t *testing.T) {
 	contains(t, p.screen(), "Next action")
 }
 
+// The decision is in Git, whatever comes after that.
+func TestADecisionWithAProblem(t *testing.T) {
+	project := proposed(t)
+	p := question(t, project, sizes[0])
+	write(t, project, ".git/hooks/pre-commit", "#!/bin/sh\ntouch .git/index.lock\n")
+	if err := os.Chmod(filepath.Join(project, ".git/hooks/pre-commit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.press(letter('a'))
+	contains(t, message(t, project), "docs: approve the plan of tips")
+	contains(t, p.screen(), "Decided", "docs: approve the plan of tips (", "index.lock", "git reset")
+	lacks(t, p.screen(), "Nothing was decided", "hook")
+}
+
 // Only a key decides. What the terminal pastes, or a key of another screen, does not.
 func TestOnlyItsKeysDecide(t *testing.T) {
 	project := proposed(t)

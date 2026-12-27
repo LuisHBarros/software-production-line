@@ -1,9 +1,15 @@
 package main_test
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // types answers the screen of spl decide with these keys, and returns the exit code.
@@ -67,4 +73,127 @@ func TestDecideWithoutADecision(t *testing.T) {
 		t.Errorf("exit code %d, it prints %q", code, out)
 	}
 	expect(t, "HEAD", git(t, "-C", project, "rev-parse", "HEAD"), head)
+}
+
+// Without a screen nobody sees what they decide.
+func TestDecideNeedsATerminalForTheOutput(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
+	person, input := terminal(t)
+	defer input.Close()
+	person.WriteString("a")
+	cmd := exec.Command(program, "decide", planFile, "Status", "APPROVED")
+	cmd.Dir, cmd.Stdin = project, input
+	out, err := cmd.CombinedOutput()
+	if err == nil || string(out) != "spl: the output is no terminal, so nobody can see what they decide\n" {
+		t.Errorf("the error is %v, it prints %q", err, out)
+	}
+	expect(t, "the last commit", git(t, "-C", project, "log", "-1", "--format=%s"), "propose")
+}
+
+// What stops spl in the middle of a decision takes it back, as Ctrl+C does, and spl ends after that. Otherwise the
+// file would say APPROVED without a commit, or Git would commit after the end.
+func TestStoppingSplDuringADecision(t *testing.T) {
+	program := build(t)
+	type stops struct {
+		name string
+		stop func(person *os.File, spl *os.Process)
+	}
+	home := []string{}
+	direct := []string{"decide", planFile, "Status", "APPROVED"}
+	gets := func(signal syscall.Signal) stops {
+		return stops{signal.String(), func(_ *os.File, spl *os.Process) { spl.Signal(signal) }}
+	}
+	closes := stops{"closed terminal", func(person *os.File, _ *os.Process) { person.Close() }}
+	for _, one := range []struct {
+		during string
+		stops  stops
+		args   []string
+	}{
+		{"artifacts", gets(syscall.SIGTERM), direct},
+		{"artifacts", gets(syscall.SIGHUP), direct},
+		{"hook", gets(syscall.SIGTERM), direct},
+		{"hook", gets(syscall.SIGHUP), direct},
+		{"hook", gets(syscall.SIGINT), direct},
+		{"hook", closes, direct},
+		{"hook", gets(syscall.SIGTERM), home},
+		{"hook", closes, home},
+	} {
+		t.Run(fmt.Sprint(one.stops.name, " during the ", one.during, one.args), func(t *testing.T) {
+			project := quick(t)
+			changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
+			git(t, "-C", project, "checkout", "--quiet", "-B", filepath.Base(tips))
+			begun, late := filepath.Join(t.TempDir(), "begun"), filepath.Join(t.TempDir(), "late")
+			script := "#!/bin/sh\ntouch " + begun + "\nsleep 2\ntouch " + late + "\n"
+			if one.during == "hook" {
+				executable(t, filepath.Join(project, ".git/hooks/pre-commit"), script)
+			} else {
+				framework := t.TempDir()
+				executable(t, filepath.Join(framework, "scripts/ralph.sh"), "")
+				executable(t, filepath.Join(framework, "scripts/artifacts.sh"), script)
+				t.Setenv(variable, framework)
+			}
+			before := git(t, "-C", project, "rev-parse", "HEAD")
+			when := "approve"
+			if len(one.args) == 0 {
+				when = "Next action"
+			}
+			out, code := inTerminal(t, project, program, when, func(person *os.File, spl *os.Process) {
+				if len(one.args) == 0 {
+					person.WriteString("\r")
+					time.Sleep(time.Second)
+				}
+				person.WriteString("a")
+				for end := time.Now().Add(20 * time.Second); !exists(begun); time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Error("nothing is decided")
+						break
+					}
+				}
+				one.stops.stop(person, spl)
+			}, one.args...)
+
+			if code != 1 {
+				t.Errorf("exit code %d, it prints %q", code, out)
+			}
+			look := func(when string) {
+				t.Helper()
+				expect(t, "HEAD "+when, git(t, "-C", project, "rev-parse", "HEAD"), before)
+				expect(t, "the changes "+when, git(t, "-C", project, "status", "--porcelain"), "")
+			}
+			look("at the end")
+			time.Sleep(2500 * time.Millisecond)
+			look("later")
+			if one.during == "hook" && exists(late) {
+				t.Error("the hook goes on after the end of spl")
+			}
+		})
+	}
+}
+
+func executable(t *testing.T, path, script string) {
+	t.Helper()
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(script), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// The decision is in Git, so spl decide says that, and what the person has to do.
+func TestDecideSaysWhatWentWrongAfterTheCommit(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
+	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\ntouch .git/index.lock\n")
+	out, code := types(t, project, program, "a", planFile, "Status", "APPROVED")
+	sha := git(t, "-C", project, "log", "-1", "--format=%H")
+	if code != 0 || !strings.Contains(out, "docs: approve the plan of tips ("+sha[:10]+")\nspl: warning: ") ||
+		!strings.Contains(out, "index.lock") || strings.Contains(out, "othing was decided") {
+		t.Errorf("exit code %d, it prints %q", code, out)
+	}
 }

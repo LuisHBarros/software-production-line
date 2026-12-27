@@ -19,10 +19,17 @@ const literal = "GIT_LITERAL_PATHSPECS=1"
 // noRenames shows a renamed file as one that is gone and one that is new.
 const noRenames = "--no-renames"
 
+// Content is a file with the text that a commit gives it.
+type Content struct{ Name, Text string }
+
 // Commit commits these files as they are on the disk, and nothing else, and returns the SHA. It runs the hooks of the
 // project. If it fails, the index is as before. If a hook put something else into the commit, it returns the SHA and an
 // error, because spl rewrites no history.
-func (r Repository) Commit(ctx context.Context, message string, files []string) (sha string, err error) {
+func (r Repository) Commit(ctx context.Context, message string, contents []Content) (sha string, err error) {
+	var files []string
+	for _, content := range contents {
+		files = append(files, content.Name)
+	}
 	git, err := r.reader()
 	if err != nil {
 		return "", err

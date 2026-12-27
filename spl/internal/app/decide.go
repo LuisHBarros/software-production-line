@@ -57,6 +57,8 @@ func (f ShownFile) Lines() []string {
 type Decided struct {
 	What string // "approve the plan of tips", for example
 	SHA  string
+	// Problem is what went wrong after the commit, and what the person has to do. It is empty if nothing did.
+	Problem string
 }
 
 // The values that a person gives.
@@ -311,6 +313,14 @@ func (q *Question) names() []string {
 	return names
 }
 
+func (q *Question) contents() []gitx.Content {
+	var contents []gitx.Content
+	for _, file := range q.Files {
+		contents = append(contents, gitx.Content{Name: file.Name, Text: file.Text})
+	}
+	return contents
+}
+
 // canCommit finds what stops a commit of these files before anything is written.
 func (q *Question) canCommit(text string) error {
 	if err := q.unchanged(q.Files[0].Text); err != nil {
@@ -405,7 +415,7 @@ func (q *Question) commit(ctx context.Context, text, message string) (string, er
 	}
 	sha := ""
 	if err == nil {
-		sha, err = gitx.Repository{Root: q.root}.Commit(ctx, message, q.names())
+		sha, err = gitx.Repository{Root: q.root}.Commit(ctx, message, q.contents())
 	}
 	if err == nil || sha != "" { // with an error the commit is there, and has something else too
 		return sha, err

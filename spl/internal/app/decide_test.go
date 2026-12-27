@@ -343,16 +343,101 @@ func TestAnEditDuringTheDecision(t *testing.T) {
 	}
 }
 
-// A hook can put something into the commit that nobody has seen. spl rewrites no history, so it says that.
+// Git reads the files later than spl compares them. This filter runs at that moment, and somebody saves a file then.
+func TestASaveAtTheMomentOfTheCommit(t *testing.T) {
+	r := newProposal(t)
+	r.write(".git/info/attributes", "*.md filter=late\n")
+	r.git("config", "filter.late.clean", "cat; grep -q '^- Status: APPROVED' "+planFile+" && echo unseen | tee -a "+planFile+" >>"+tasksFile+"; true")
+	shown := r.asks(planFile, "Status")
+	decided, err := shown.Decide(context.Background(), "APPROVED", "")
+	if err != nil || decided.Problem != "" {
+		t.Fatalf("the decision is %v and the error %v", decided, err)
+	}
+	r.git("config", "filter.late.clean", "cat")
+	same(t, r.says("show", "HEAD:"+planFile)+"\n", strings.Replace(shown.Files[0].Text, "Status: PROPOSED", "Status: APPROVED", 1))
+	same(t, r.says("show", "HEAD:"+tasksFile)+"\n", shown.Files[1].Text)
+	for _, file := range []string{planFile, tasksFile} {
+		if !strings.HasSuffix(r.read(file), "\nunseen\n") {
+			t.Errorf("the edit of %s is lost:\n%s", file, r.read(file))
+		}
+	}
+	same(t, r.says("diff", "--name-only"), planFile+"\n"+tasksFile)
+	same(t, r.says("diff", "--cached", "--name-only"), "")
+}
+
+// hook is what the project runs before each commit.
+func (r repo) hook(script string) {
+	r.Helper()
+	r.write(".git/hooks/pre-commit", "#!/bin/sh\n"+script+"\n")
+	if err := os.Chmod(filepath.Join(r.root, ".git/hooks/pre-commit"), 0o755); err != nil {
+		r.Fatal(err)
+	}
+}
+
+// A hook can put something into the commit that nobody has seen.
 func TestAHookThatChangesTheCommit(t *testing.T) {
 	r := newProposal(t)
-	path := filepath.Join(r.root, ".git/hooks/pre-commit")
-	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("#!/bin/sh\necho x >x.txt\ngit add x.txt\n"), 0o755)); err != nil {
+	r.hook("mkdir -p out; echo x >out/x.txt; git add out/x.txt; rm -r out")
+	r.refuses(r.asks(planFile, "Status"), "APPROVED", "", "a hook of the project changed what the commit would have: out/x.txt")
+
+	r.hook("sed -i 's/^# Plan.*/# The plan/' " + planFile + "; git add " + planFile)
+	head := r.says("rev-parse", "HEAD")
+	_, err := r.asks(planFile, "Status").Decide(context.Background(), "APPROVED", "")
+	if err == nil || !strings.Contains(err.Error(), "a hook of the project changed what the commit would have: "+planFile) || r.says("rev-parse", "HEAD") != head {
+		t.Errorf("the error is %v", err)
+	}
+	// The person sees the text of the hook now, and can approve that.
+	again := r.asks(planFile, "Status")
+	if again.Value != "PROPOSED" || !strings.Contains(again.Files[0].Text, "# The plan\n") {
+		t.Errorf("the plan is %s:\n%s", again.Value, again.Files[0].Text)
+	}
+	r.decides(planFile, "Status", "APPROVED", "")
+}
+
+// The decision was about the files as they were, and not about what somebody else commits in the middle of it.
+func TestSomebodyElseCommitsDuringTheDecision(t *testing.T) {
+	r := newProposal(t)
+	r.hook("echo theirs >theirs.txt; unset GIT_INDEX_FILE; git add theirs.txt; git commit --quiet --no-verify -m theirs -- theirs.txt")
+	decided, err := r.asks(planFile, "Status").Decide(context.Background(), "APPROVED", "")
+	if err == nil || !strings.Contains(err.Error(), "somebody else committed in the meantime") {
+		t.Errorf("the decision is %v and the error %v", decided, err)
+	}
+	same(t, r.says("log", "-1", "--format=%s", "--name-only"), "theirs\n\ntheirs.txt")
+	same(t, r.says("status", "--porcelain", "--untracked-files=no"), "")
+	same(t, r.asks(planFile, "Status").Value, "PROPOSED")
+}
+
+// Whatever happens after the commit, it is there, and the person has to know that.
+func TestADecisionWithAProblemAfterTheCommit(t *testing.T) {
+	r := newProposal(t)
+	r.hook("touch .git/index.lock")
+	decided, err := r.asks(planFile, "Status").Decide(context.Background(), "APPROVED", "")
+	if err != nil {
 		t.Fatal(err)
 	}
-	decided, err := r.asks(planFile, "Status").Decide(context.Background(), "APPROVED", "")
-	if err == nil || !strings.Contains(err.Error(), "x.txt") || !strings.Contains(err.Error(), r.says("rev-parse", "HEAD")[:10]) {
-		t.Errorf("the decision is %v and the error %v", decided, err)
+	same(t, decided.SHA, r.says("rev-parse", "HEAD"))
+	if !strings.Contains(decided.Problem, "index.lock") || !strings.Contains(decided.Problem, "git reset -- "+planFile+" "+tasksFile) ||
+		strings.Contains(decided.Problem, "hook") {
+		t.Errorf("the problem is %q", decided.Problem)
+	}
+	same(t, r.asks(planFile, "Status").Value, "APPROVED")
+}
+
+// Whoever has the file open, or reads it at that moment, has all of the old text and no part of the new one.
+func TestTheFileIsReplacedAtOnce(t *testing.T) {
+	r := newProposal(t)
+	before, other := r.read(planFile), filepath.Join(t.TempDir(), "PLAN.md")
+	if err := os.Link(filepath.Join(r.root, planFile), other); err != nil {
+		t.Skip(err)
+	}
+	r.decides(planFile, "Status", "APPROVED", "")
+	text, err := os.ReadFile(other)
+	if err != nil || string(text) != before {
+		t.Errorf("the old file has %v\n%s", err, text)
+	}
+	left, err := filepath.Glob(filepath.Join(r.root, tips, ".spl-*"))
+	if err != nil || len(left) > 0 {
+		t.Errorf("%q are left, and %v", left, err)
 	}
 }
 

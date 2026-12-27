@@ -39,10 +39,11 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	write(t, root, odd, "new\n")
 	write(t, root, "README.md", "changed\n")
 	write(t, root, "bill.go", "package bill\n")
+	files := []gitx.Content{{Name: "README.md", Text: "changed\n"}, {Name: odd, Text: "new\n"}}
 	message := "docs: a subject\n\n# a line that Git takes for a comment\n> \"more\"  \n"
 	before := git(t, root, "rev-parse", "HEAD")
 
-	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), message, []string{"README.md", odd})
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), message, files)
 
 	if err != nil || sha != git(t, root, "rev-parse", "HEAD") || git(t, root, "rev-parse", "HEAD^") != before {
 		t.Fatalf("the commit is %q, and %v", sha, err)
@@ -58,13 +59,115 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	}
 }
 
-// A hook can commit another text than the one that the person has seen.
-func TestAHookThatChangesAFile(t *testing.T) {
+// The commit has the texts that it gets, whatever is on the disk by then. That stays there, as a change.
+func TestCommitTakesNothingFromTheDisk(t *testing.T) {
 	root := testrepo.New(t, "go")
-	write(t, root, "README.md", "changed\n")
-	hook(t, root, "pre-commit", "echo mine >README.md; git add README.md; echo changed >README.md")
-	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []string{"README.md"})
-	if err == nil || sha != git(t, root, "rev-parse", "HEAD") || !strings.Contains(err.Error(), "committed another text in "+sha[:10]) {
+	write(t, root, "run.sh", "old\n")
+	git(t, root, "add", "run.sh")
+	git(t, root, "update-index", "--chmod=+x", "run.sh")
+	git(t, root, "commit", "-qm", "more")
+	write(t, root, "run.sh", "staged\n")
+	git(t, root, "add", "run.sh")
+	for _, file := range []string{"README.md", "new.md", "run.sh"} {
+		write(t, root, file, "nobody saw it\n")
+	}
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x",
+		[]gitx.Content{{Name: "README.md", Text: "seen\n"}, {Name: "new.md", Text: "new\n"}, {Name: "run.sh", Text: "run\n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]string{"README.md": "seen", "new.md": "new", "run.sh": "run"} {
+		if got := git(t, root, "show", sha+":"+file); got != want {
+			t.Errorf("%s has %q in the commit, want %q", file, got, want)
+		}
+	}
+	if got := git(t, root, "ls-tree", sha, "run.sh"); !strings.HasPrefix(got, "100755 ") {
+		t.Errorf("run.sh is %q", got)
+	}
+	if got := git(t, root, "diff", "--cached", "--name-only"); got != "" {
+		t.Errorf("staged are %q", got)
+	}
+	if got := git(t, root, "diff", "--name-only", "--", "README.md", "new.md"); got != "README.md\nnew.md" {
+		t.Errorf("the later edits are %q", got)
+	}
+}
+
+// The hooks of the project see what will be committed, and can refuse it or change the message. If they change the
+// files, it is not what the person has seen.
+func TestTheHooksOfACommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	head := git(t, root, "rev-parse", "HEAD")
+	commit := func() (string, error) {
+		return gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+	}
+	refuses := func(want string) {
+		t.Helper()
+		if sha, err := commit(); err == nil || !strings.Contains(err.Error(), want) || git(t, root, "rev-parse", "HEAD") != head {
+			t.Errorf("the commit is %q and the error %v, want %q", sha, err, want)
+		}
+		if got := git(t, root, "diff", "--cached", "--name-only"); got != "" {
+			t.Errorf("staged are %q", got)
+		}
+	}
+	hook(t, root, "pre-commit", "echo mine >README.md; git add README.md; git checkout -q HEAD -- bill.go")
+	refuses("a hook of the project changed what the commit would have: README.md")
+	hook(t, root, "pre-commit", "test \"$(git diff --cached --name-only)\" = README.md && test \"$(git show :README.md)\" = changed")
+	hook(t, root, "commit-msg", "echo no ticket; exit 1")
+	refuses("no ticket")
+	hook(t, root, "commit-msg", ": >\"$1\"")
+	refuses("no message")
+	hook(t, root, "prepare-commit-msg", "test \"$2\" = message && echo 'Ticket: 1' >>\"$1\"")
+	hook(t, root, "commit-msg", "grep -q '^Ticket: 1$' \"$1\"")
+	hook(t, root, "post-commit", "git log -1 --format=%B >said; exit 1")
+	if _, err := commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "log", "-1", "--format=%B"); got != "docs: x\nTicket: 1" {
+		t.Errorf("the message is %q", got)
+	}
+	if said, err := os.ReadFile(filepath.Join(root, "said")); err != nil || !strings.HasPrefix(string(said), "docs: x\n") {
+		t.Errorf("the last hook found %q and %v", said, err)
+	}
+}
+
+// Such a commit would end the merge without the other half of it.
+func TestNoCommitInTheMiddleOfAnotherOne(t *testing.T) {
+	root := testrepo.New(t, "go")
+	head := git(t, root, "rev-parse", "HEAD")
+	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
+		git(t, root, "update-ref", name, head)
+		_, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+		if err == nil || !strings.Contains(err.Error(), "End it first") || git(t, root, "rev-parse", "HEAD") != head {
+			t.Errorf("%s: the error is %v", name, err)
+		}
+		git(t, root, "update-ref", "-d", name)
+	}
+}
+
+func TestTheFirstCommit(t *testing.T) {
+	root := t.TempDir()
+	git(t, root, "init", "--quiet")
+	git(t, root, "config", "user.name", "Test")
+	git(t, root, "config", "user.email", "test@example.com")
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "a.md", Text: "a\n"}})
+	if err != nil || sha != git(t, root, "rev-parse", "HEAD") || git(t, root, "ls-files") != "a.md" {
+		t.Errorf("the commit is %q and the error %v", sha, err)
+	}
+}
+
+// The commit is there, but the index still has the old text: the next commit would take the new one back.
+func TestTheIndexIsLockedAfterTheCommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	contents := []gitx.Content{{Name: "README.md", Text: "changed\n"}}
+	hook(t, root, "pre-commit", "touch .git/index.lock")
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", contents)
+	if err == nil || sha != git(t, root, "rev-parse", "HEAD") || !strings.Contains(err.Error(), "git reset -- README.md") {
+		t.Errorf("the commit is %q and the error %v", sha, err)
+	}
+	// Many programs lock it for a moment only.
+	hook(t, root, "pre-commit", "(sleep 0.3; rm .git/index.lock) >&- 2>&- &")
+	contents[0].Text = "changed again\n"
+	if sha, err := (gitx.Repository{Root: root}).Commit(context.Background(), "docs: x", contents); err != nil {
 		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
 }
@@ -77,7 +180,7 @@ func TestACommitThatFailsLeavesTheIndex(t *testing.T) {
 	git(t, root, "add", "README.md")
 	write(t, root, "README.md", "changed after that\n")
 	before, head := git(t, root, "status", "--porcelain"), git(t, root, "rev-parse", "HEAD")
-	files := []string{"README.md", "new.md"}
+	files := []gitx.Content{{Name: "README.md", Text: "changed after that\n"}, {Name: "new.md", Text: "new\n"}}
 	repository := gitx.Repository{Root: root}
 
 	hook(t, root, "pre-commit", "echo no tabs please; exit 1")
