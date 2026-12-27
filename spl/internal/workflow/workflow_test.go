@@ -548,6 +548,19 @@ func TestNextKeepsTheVerificationOfAMergedBranch(t *testing.T) {
 	}
 }
 
+// One decision is about all new fix tasks, because they are in one file. The first of them names it.
+func TestNextNamesTheFileWithTheFixTasks(t *testing.T) {
+	r := newRepo(t)
+	text := r.read(tasks)
+	r.withoutFixes()
+	r.tasksDone()
+	r.save("")
+	r.write(tasks, r.read(tasks)+text[strings.Index(text, "\n## Review fixes"):])
+	if got := r.next(); got.Stage != workflow.Decide || got.File != tasks || got.Of != "FIX-001" {
+		t.Errorf("next is %q in %q of %q, want %q in %q of FIX-001", got.Stage, got.File, got.Of, workflow.Decide, tasks)
+	}
+}
+
 // An open task has its tests only if its last attempt still counts, as in the loop.
 func TestNextGoesOnWithTheLastAttempt(t *testing.T) {
 	for name, test := range map[string]struct {

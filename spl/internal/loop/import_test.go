@@ -436,6 +436,13 @@ func TestImportRecordsTheDecisionsAfterTheLastRun(t *testing.T) {
 			s.expect("the import", s.imports(), code, approved, deferred)
 			s.expect("the first run", s.loops(nil))
 		},
+		"fix tasks that a person approves in spl": func(s *story) {
+			s.loops(nil)
+			s.replace(feature+"/TASKS.md", "# Tasks — tips\n", "# Tasks — tips\n\n- [ ] FIX-002 — More\n")
+			s.commit("fixes", "Fixes-Approved: "+feature+"/TASKS.md")
+			s.expect("the import", s.imports(), "decision fixes of tips")
+			s.expect("the next run", s.loops(nil))
+		},
 		"none that a run has stored": func(s *story) {
 			approve(s)
 			s.expect("the run", s.loops(nil), "decision APPROVED")

@@ -26,10 +26,13 @@ type Question struct {
 	Note    string // what the person has to know before, or empty
 	Choices []Choice
 	Files   []ShownFile // the first one has the decision
+	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
+	Changes []Hunk
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
 	asked    bool   // the requirements have a criterion, or it is about something else
+	before   string // the text in the last commit that Changes start from
 }
 
 // Choice is a value that a person can give.
@@ -45,6 +48,11 @@ type ShownFile struct {
 	Line int // the one with the decision, or 0
 	// Start is the line where the part begins that the decision is about. It is 1 if that is the whole file.
 	Start int
+}
+
+// SameAs says if a person sees the same in both, so that a key can still be about what they saw.
+func (q *Question) SameAs(other *Question) bool {
+	return slices.Equal(q.Files, other.Files) && q.before == other.before
 }
 
 // Lines has the lines of the text as they can be on a screen.
@@ -119,6 +127,12 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 			return nil, err
 		}
 		q.Files = append(q.Files, ShownFile{Name: name, Text: text, Start: 1})
+	}
+	if q.isAboutTasks() {
+		if err := q.aboutTheTasks(); err != nil {
+			return nil, err
+		}
+		return q, nil
 	}
 	now, err := artifacts.DecisionIn(file, q.Files[0].Text, of)
 	if err != nil {
@@ -225,6 +239,8 @@ func (q *Question) about(file string) (names []string, err error) {
 	case planName:
 		q.What, q.Choices = "the plan of "+name, withReasons
 		return []string{file, directory + "/" + tasksName}, nil // the loop needs both
+	case tasksName:
+		q.Choices = []Choice{{Approved, false}}
 	case reviewName:
 		q.What, q.Choices = q.of+" of "+name, each
 	default:
@@ -277,7 +293,7 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	if err := q.allows(value, reason); err != nil {
 		return nil, err
 	}
-	text, err := artifacts.Decide(q.Files[0].Name, q.Files[0].Text, q.of, value)
+	text, err := q.with(value)
 	if err != nil {
 		return nil, err
 	}
@@ -294,6 +310,14 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 		decided.Problem = err.Error()
 	}
 	return decided, nil
+}
+
+// with is the text of the file with the decision after it.
+func (q *Question) with(value string) (string, error) {
+	if q.isAboutTasks() { // their approval is only the commit
+		return q.Files[0].Text, nil
+	}
+	return artifacts.Decide(q.Files[0].Name, q.Files[0].Text, q.of, value)
 }
 
 func (q *Question) allows(value, reason string) error {
@@ -381,7 +405,7 @@ func (q *Question) unchanged(first string) error {
 			return err
 		}
 	}
-	return nil
+	return q.isStillBefore()
 }
 
 func (q *Question) isStill(name, text string) error {
@@ -404,32 +428,49 @@ func (q *Question) body(value, reason string) string {
 	if value == Proposed {
 		text += "\n\n" + artifacts.ChangesRequested + ": " + Visible(q.Files[0].Name)
 	}
+	if q.isAboutTasks() {
+		text += "\n\n" + artifacts.FixesApproved + ": " + Visible(q.Files[0].Name)
+	}
 	return text + "\n"
 }
 
-// commit writes the text, checks the artifacts and commits what was shown, whatever somebody saves from then on. If it
-// returns no SHA, the file is as before. With one, an error is about something after the commit.
+// commit writes the text if it is another one, checks the artifacts and commits what was shown, whatever somebody saves
+// from then on. If it returns no SHA, the file is as before. With one, an error is about something after the commit.
 func (q *Question) commit(ctx context.Context, text, message string) (string, error) {
 	framework, err := FrameworkDir()
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		return "", err
 	}
-	if err := q.write(text, func() error { return q.unchanged(q.Files[0].Text) }); err != nil {
-		return "", err
-	}
-	err = checkArtifacts(ctx, framework, q.root, q.feature)
-	if err == nil {
-		err = q.unchanged(text)
-	}
-	if err == nil {
-		contents := q.contents()
-		contents[0].Text = text
-		var sha string
-		if sha, err = (gitx.Repository{Root: q.root}).Commit(ctx, message, contents); sha != "" {
-			return sha, err
+	writes := text != q.Files[0].Text
+	if writes {
+		if err := q.write(text, func() error { return q.unchanged(q.Files[0].Text) }); err != nil {
+			return "", err
 		}
 	}
-	return "", errors.Join(err, q.restore(text))
+	sha, err := "", checkArtifacts(ctx, framework, q.root, q.feature)
+	if err == nil {
+		sha, err = q.commitUnchanged(ctx, text, message)
+	}
+	if sha == "" && writes {
+		err = errors.Join(err, q.restore(text))
+	}
+	return sha, err
+}
+
+// commitUnchanged looks at the files a last time. What somebody else commits after that is not taken back, because the
+// commit has to follow the one that was the last before this look.
+func (q *Question) commitUnchanged(ctx context.Context, text, message string) (string, error) {
+	repository := gitx.Repository{Root: q.root}
+	_, parent, err := repository.Head()
+	if err != nil {
+		return "", err
+	}
+	if err := q.unchanged(text); err != nil {
+		return "", err
+	}
+	contents := q.contents()
+	contents[0].Text = text
+	return repository.Commit(ctx, parent, message, contents)
 }
 
 // ErrHalf means that a decision did not get into Git and could not be taken out of the file either.

@@ -93,3 +93,17 @@ func Compare(root string, from, to Point, options Options) ([]File, error) {
 	}
 	return parse(text)
 }
+
+// CompareTexts has the changes from one text of a file to the one that a commit would give it. A text can have any
+// characters, and no setting of the project hides a change.
+func CompareTexts(root, name, before, after string) ([]Hunk, error) {
+	text, err := gitx.Repository{Root: root}.DiffTexts(name, before, after)
+	if err != nil {
+		return nil, err
+	}
+	files, err := parse(text)
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return files[0].Hunks, nil
+}
