@@ -202,15 +202,21 @@ func (p Point) asDiffs() diffs.Point {
 func newFile(file diffs.File) File {
 	made := File{Change: string(file.Change), Old: file.Old, New: file.New,
 		OldMode: file.OldMode, NewMode: file.NewMode, Binary: file.Binary}
-	for _, hunk := range file.Hunks {
+	made.Hunks = newHunks(file.Hunks)
+	return made
+}
+
+func newHunks(found []diffs.Hunk) []Hunk {
+	var hunks []Hunk
+	for _, hunk := range found {
 		lines := make([]Line, len(hunk.Lines))
 		for i, line := range hunk.Lines {
 			lines[i] = newLine(line)
 		}
-		made.Hunks = append(made.Hunks, Hunk{OldStart: hunk.OldStart, OldLines: hunk.OldLines,
+		hunks = append(hunks, Hunk{OldStart: hunk.OldStart, OldLines: hunk.OldLines,
 			NewStart: hunk.NewStart, NewLines: hunk.NewLines, Section: hunk.Section, Lines: lines})
 	}
-	return made
+	return hunks
 }
 
 var signs = map[diffs.LineKind]string{diffs.Both: " ", diffs.Removed: "-", diffs.Inserted: "+"}
