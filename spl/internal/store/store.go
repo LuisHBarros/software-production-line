@@ -115,11 +115,11 @@ const (
 
 	attemptColumns = `run_id, task, stage, attempt, risk, before_sha, after_sha, tool, model, effort,
 		route_rule, started_at, ended_at, outcome, reason, tokens_in, tokens_out, log_path, cost_nanousd,
-		cost_source`
+		cost_source, reported_tool, reported_model, reported_effort`
 	// The feature is always the one of the run. Without that run the error is the one of the foreign key.
 	withFeature  = "feature, " + attemptColumns
 	attemptMarks = `(coalesce((SELECT feature FROM runs WHERE id = ?1), ''),
-		?1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		?1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
 	insertAttempt = "INSERT INTO attempts (" + withFeature + ") VALUES " + attemptMarks
 
@@ -146,7 +146,8 @@ func (r *Run) fields() []any {
 func (a *Attempt) fields() []any {
 	return []any{&a.RunID, &a.Task, &a.Stage, &a.Number, &a.Risk, &a.BeforeSHA, &a.AfterSHA, &a.Tool,
 		&a.Model, &a.Effort, &a.RouteRule, moment{&a.StartedAt}, maybeMoment{&a.EndedAt}, &a.Outcome,
-		&a.Reason, &a.TokensIn, &a.TokensOut, &a.LogPath, &a.CostNanoUSD, &a.CostSource}
+		&a.Reason, &a.TokensIn, &a.TokensOut, &a.LogPath, &a.CostNanoUSD, &a.CostSource,
+		&a.ReportedTool, &a.ReportedModel, &a.ReportedEffort}
 }
 
 // check finds a number that was not set, which would be stored as 0.

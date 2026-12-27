@@ -186,6 +186,104 @@ test_no_session_can_add_an_artifact() {
   done
 }
 
+# The file says which agent the next session gets. Only a person decides that.
+test_no_session_can_change_the_routes() {
+  local run=.production-line/RUN.md
+  export RULES=$'# Run\n\n## Routing\n\n- Risk Low: one, -, -'
+  project
+  start=$(git rev-parse HEAD)
+  on test "write_test; echo \"\$RULES\" >$run; git add $run; commit test"
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: $run"
+
+  restart
+  echo "$RULES" >$run
+  save
+  start=$(git rev-parse HEAD)
+  on test 'write_test; commit test'
+  on build "implement; tick; echo '- Stage 3-build: two, -, -' >>$run; commit build"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: $run"
+
+  restart
+  on build "implement; tick; git rm -q $run; commit build"
+  ralph "$feature"
+  expect_failed "T01 3-build" "changed protected files: $run"
+}
+
+# As restart, but also without what the loop wrote down about the last session, so that a new one runs.
+afresh() {
+  restart
+  rm -rf .production-line .git/production-line.*
+}
+
+# Git shows no change of the file itself, but the next session would read other rules.
+test_no_session_can_bring_other_routes_in_another_way() {
+  local run=.production-line/RUN.md other
+  export RULES=$'# Run\n\n## Routing\n\n- Risk Low: two, -, -'
+  project docs
+  start=$(git rev-parse HEAD)
+  for other in \
+    'mkdir cfg; echo "$RULES" >cfg/RUN.md; ln -s cfg .production-line; git add cfg .production-line' \
+    'git init -q .production-line; (cd .production-line; echo "$RULES" >RUN.md; git add .
+      git -c user.name=t -c user.email=t@example.com commit -qm rules); git add .production-line 2>/dev/null' \
+    'mkdir .production-line; echo "$RULES" >.production-line/RUN.md; echo .production-line >.gitignore; git add .gitignore'; do
+    afresh
+    on test "write_test; $other; commit test"
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: $run"
+    expect_sessions "T01 test"
+  done
+
+  # A person has the file in one of these ways, and the session changes what it says.
+  for other in 'mkdir .production-line; ln -s ../routes.md .production-line/RUN.md' \
+    'mkdir cfg; ln -s ../routes.md cfg/RUN.md; ln -s cfg .production-line'; do
+    afresh
+    eval "$other"
+    echo '# Run' >routes.md
+    save
+    on test 'write_test; echo "$RULES" >routes.md; git add routes.md; commit test'
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: $run"
+    expect_sessions "T01 test"
+  done
+  afresh
+  mkdir .production-line
+  echo '# Run' >$run
+  save
+  git update-index --skip-worktree $run
+  on test "write_test; commit test; echo \"\$RULES\" >$run"
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: $run"
+  expect_sessions "T01 test"
+}
+
+# The loop does not judge the way in which a person keeps the file.
+test_a_person_can_keep_the_routes_behind_a_link() {
+  project docs
+  mkdir cfg
+  echo '# Run' >cfg/RUN.md
+  ln -s cfg .production-line
+  tasks T01
+  save
+  ralph "$feature"
+  expect_done
+}
+
+# Also with PROJECT.md in another directory, and in the middle of a feature.
+test_a_person_can_change_the_routes_between_two_runs() {
+  project docs
+  tasks T01 FIX-001
+  save
+  ralph "$feature" 1
+  expect_out "ralph: LIMIT"
+  mkdir -p .production-line
+  printf '# Run\n\n## Routing\n\n- Risk Low: one, -, -\n' >.production-line/RUN.md
+  save
+  ralph "$feature"
+  expect_done
+}
+
 test_a_task_can_name_gates_that_it_may_change() {
   project
   tasks T01 "May change: gates.conf, gates/" FIX-001 $'May change:\n  gates.conf'

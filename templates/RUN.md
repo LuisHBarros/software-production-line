@@ -1,7 +1,8 @@
 # Run — <project>
 
 <!-- The tool, model and effort of the sessions that `spl` starts. Only a person writes and commits
-     this file. ralph.sh alone does not use it, and without it nothing changes. -->
+     this file, and the loop stops a session that changes it. ralph.sh alone uses it only with
+     --agent route, and without it nothing changes. -->
 
 ## Routing
 

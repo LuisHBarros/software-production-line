@@ -147,7 +147,13 @@ func (a attempt) addAbout(s *sheet) {
 	row("Duration", tookOf(one.Duration, ""))
 	row("Cost", costOf(one, ""))
 	row("Tokens", tokens(one.TokensIn)+" in"+dot+tokens(one.TokensOut)+" out")
-	row("Agent", strings.Join([]string{known(one.Tool, " tool"), known(one.Model, " model"), known(one.Effort, " effort")}, dot))
+	row("Agent", strings.Join([]string{known(one.Tool, " tool"), known(one.UsedModel(), " model"), known(one.Effort, " effort")}, dot))
+	if one.Model != nil && *one.Model != *one.UsedModel() {
+		row("Asked", *one.Model)
+	}
+	if one.RouteRule != nil {
+		row("Route", *one.RouteRule)
+	}
 	if one.Retry {
 		row("Retry", "the attempt before it did not work")
 	}

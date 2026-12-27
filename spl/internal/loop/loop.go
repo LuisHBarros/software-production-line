@@ -19,7 +19,10 @@ type Loop struct {
 	Script    string // the path of ralph.sh
 	Directory string // where it starts
 	Args      []string
-	Spl       string // the path of spl, which an adapter starts to read what its agent prints
+	Spl       string   // the path of spl, which an adapter starts to read what its agent prints
+	Routed    bool     // the adapter asks spl for the route of each session
+	Feature   string   // its directory, for the adapter that asks for the routes
+	Variables []string // for the environment of the loop, like NAME=value
 
 	Stdin, Stdout, Stderr *os.File
 }
@@ -46,7 +49,7 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	defer usage.remove()
 	events := recorder.eventsFile()
 	defer events.remove()
-	cmd.Env = events.environment(usage.environment(l.Spl))
+	cmd.Env = append(events.environment(usage.routing(usage.environment(l.Spl), l)), l.Variables...)
 
 	signals := catch()
 	defer func() {

@@ -30,6 +30,30 @@ func preview(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// resolve runs spl route resolve --format env with the arguments after these words, which only adapters/route.sh does.
+// It prints what that adapter needs, one NAME=value on each line.
+func resolve(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		if args[0] != "--" {
+			return usage(stderr)
+		}
+		args = args[1:]
+	}
+	found, err := app.ResolveRoute(context.Background(), ".", args)
+	if err == nil {
+		text := fmt.Sprintf("PL_ADAPTER=%s\nPL_MODEL=%s\nPL_EFFORT=%s\n", found.Adapter, found.Model, found.Effort)
+		err = pass(stdout, []byte(text))
+	}
+	if err != nil {
+		return failed(stderr, err)
+	}
+	for _, warning := range found.Warnings {
+		say(stderr, "warning: %s", warning)
+	}
+	say(stderr, "%s", found.About)
+	return 0
+}
+
 // routeQuestion reads the arguments. The feature can stand before or after the options.
 func routeQuestion(args []string) (question app.RouteQuestion, ok bool) {
 	if end := slices.Index(args, "--"); end >= 0 {

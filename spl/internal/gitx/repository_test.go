@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
@@ -309,5 +310,50 @@ func TestSessionFileIsTheOneOfTheLoop(t *testing.T) {
 		}
 		found := loop(t, test.root, `branch=$1 feature=$2; state_file`, test.branch, feature)
 		expect(t, "the file", file, strings.TrimSpace(found))
+	}
+}
+
+// The loop leaves a file for each feature whose session it did not accept. The one of the session that runs fits the
+// branch and HEAD, whatever the clock said.
+func TestTheRunningSessionIsTheOneThatFitsHead(t *testing.T) {
+	root := testrepo.New(t, "go")
+	repository := gitx.Repository{Root: root}
+	head, before := git(t, root, "rev-parse", "HEAD"), git(t, root, "rev-parse", "HEAD^")
+	state := func(name, text string, age time.Duration) {
+		write(t, root, ".git/"+name, strings.ReplaceAll(text, " ", "\x00")+"\x00")
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(filepath.Join(root, ".git", name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func(want string) {
+		t.Helper()
+		found, err := repository.RunningSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, "the session", found["feature"]+" "+found["task"], want)
+	}
+	running(" ")
+	fits := " branch=feature/x before=" + head
+	state("production-line.lock", "", 0)
+	state("production-line.1.new", "feature=docs/new task=T09"+fits, 0)
+	state("other", "feature=docs/none task=T09"+fits, 0)
+	state("production-line.2", "feature=docs/branch task=T09 branch=feature/y before="+head, -time.Hour)
+	state("production-line.3", "feature=docs/before task=T09 branch=feature/x before="+before, -time.Hour)
+	state("production-line.4", "feature=docs/ended task=T09"+fits+" ended="+head, -time.Hour)
+	if err := os.Mkdir(filepath.Join(root, ".git", "production-line.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	running(" ")
+	state("production-line.a", "feature=docs/one task=T01"+fits, time.Hour)
+	running("docs/one T01")
+	state("production-line.b", "feature=docs/two task=T02"+fits, time.Minute)
+	running("docs/two T02")
+	state("production-line.0", "feature=docs/three task=T03"+fits, 2*time.Hour)
+	running("docs/two T02")
+
+	if _, err := (gitx.Repository{Root: t.TempDir()}).RunningSession(); err == nil {
+		t.Error("a directory without a repository is no error")
 	}
 }

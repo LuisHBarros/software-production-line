@@ -26,6 +26,7 @@ type About struct {
 	Adapter   string
 	Args      []string // all of them, as they were typed
 	AgentArgs []string // those for the agent
+	Routed    bool     // the adapter asks for the route of each session, and writes it down
 }
 
 // Recorder turns what the loop does into a run, its attempts and their events.
@@ -45,6 +46,7 @@ type Recorder struct {
 	evidence    string // the start of the paths of the evidence
 	logs        string // the directory of the log files
 	secrets     *redact.Secrets
+	tool        *string // what every session is asked for. Nil with routes, because each has its own
 	model       *string
 	effort      *string
 	reports     *usageFile  // of the tokens and costs, or nil
@@ -90,6 +92,7 @@ type session struct {
 	verdict  *store.RedVerdict
 	log      *os.File // or nil
 	accepted bool     // an event says so. Only a failure that is about it says more
+	routed   bool     // its route is known
 }
 
 // is says if this is the session of a line or of a state file.
@@ -119,7 +122,10 @@ func NewRecorder(about About) (*Recorder, error) {
 	}
 	r.logs = filepath.Join(stored, "logs")
 	r.evidence = filepath.Join(directory, "production-line-red", filepath.Base(about.Feature)+"-")
-	r.model, r.effort = agents.Settings(agents.Tool(about.Adapter), about.AgentArgs)
+	if !about.Routed {
+		r.tool = new(agents.Tool(about.Adapter))
+		r.model, r.effort = agents.Settings(*r.tool, about.AgentArgs)
+	}
 	feature := about.Feature
 	if _, err := os.Stat(filepath.Join(about.Root, feature)); err != nil {
 		feature = r.secrets.Text(feature) // anything can be typed there
@@ -314,7 +320,7 @@ func (r *Recorder) opens(line Line, at time.Time) bool {
 // starts adds an attempt for a session that starts at this commit.
 func (r *Recorder) starts(line Line, before string, at time.Time) {
 	attempt := store.Attempt{Task: &line.Task, Stage: line.Stage, Risk: r.risk(line.Task), BeforeSHA: before,
-		Tool: new(agents.Tool(r.about.Adapter)), Model: r.model, Effort: r.effort, StartedAt: at}
+		Tool: r.tool, Model: r.model, Effort: r.effort, StartedAt: at}
 	log := r.openLog(at, line.Task, line.Stage)
 	if log != nil {
 		attempt.LogPath = new(logPath(log))
@@ -329,6 +335,7 @@ func (s *session) ended(outcome store.AttemptOutcome) bool {
 
 // ends gives the last session an outcome, which can still change.
 func (r *Recorder) ends(outcome store.AttemptOutcome, at time.Time) {
+	r.findsRoute()
 	r.current.attempt.Outcome, r.current.attempt.EndedAt = &outcome, &at
 	r.out.updateAttempt(r.current.row, r.current.attempt)
 }

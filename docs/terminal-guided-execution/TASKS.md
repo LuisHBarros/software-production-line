@@ -111,7 +111,7 @@ and the quality gates pass.
     tool below, each case of the command line, and one unsupported effort.
   - A test with an old adapter that fails if it is started.
 
-- [ ] T05 — Route sessions through a local adapter
+- [x] T05 — Route sessions through a local adapter
 
   Requirements: AC-04, AC-09, AC-15
   Depends on: T04

@@ -115,7 +115,7 @@ func TestMigration2KeepsTheRowsOfEveryTable(t *testing.T) {
 	same(t, "how many runs there were", len(before["runs"]), 3)
 
 	db := opened(t, root)
-	same(t, "the schema", table(t, db.db, "user_version", "pragma_user_version"), []string{"2"})
+	same(t, "the schema", table(t, db.db, "user_version", "pragma_user_version"), []string{"3"})
 	same(t, "the rows", contents(t, root, len(migrations)), before)
 	same(t, "the features and the costs", table(t, db.db, "id, feature, cost_nanousd, cost_source", "attempts ORDER BY id"),
 		[]string{"1 'docs/tips' 100000000 'estimated'", "2 'docs/tips' 0 'estimated'", "7 'docs/other' NULL NULL",
@@ -207,8 +207,8 @@ func TestTwoProgramsMigrateAtTheSameTime(t *testing.T) {
 		<-ended
 	}
 	var version int
-	if err := connection.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 2 {
-		t.Errorf("the schema is %d, %v, want 2", version, err)
+	if err := connection.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 3 {
+		t.Errorf("the schema is %d, %v, want 3", version, err)
 	}
 	same(t, "the rows", contents(t, root, len(migrations)), before)
 }

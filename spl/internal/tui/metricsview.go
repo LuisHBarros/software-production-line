@@ -111,7 +111,7 @@ func (m metrics) attemptRow(one app.Attempt, chosen bool, width int) []string {
 		lines = append(lines, "    "+faint.Render(shorten(known(&one.Feature, " feature"), width-4)))
 	}
 	lines = append(lines, "    "+faint.Render(strings.Join([]string{one.StartedAt.Local().Format("Jan _2 15:04"),
-		tookOf(one.Duration, " time"), costOf(one, " cost"), known(one.Model, " model")}, dot)))
+		tookOf(one.Duration, " time"), costOf(one, " cost"), known(one.UsedModel(), " model")}, dot)))
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(line, width, "…")
 	}
