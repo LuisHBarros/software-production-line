@@ -321,6 +321,8 @@ wrong_formats() {
     echo "templates/TASKS.md: not every task has: May change"
   [[ $(grep -c '^  Red exceptions: <.*>$' "$root/templates/TASKS.md") == 2 ]] ||
     echo "templates/TASKS.md: not every task has: Red exceptions"
+  has templates/TASKS.md '"Route: <tool>, <model>, <effort>"'
+  has examples/task.md '  Route: '
   has examples/task.md '  Red exceptions:'
   has examples/fix-task.md '  Red exceptions:'
   has prompts/1-plan.md '`May change`'
