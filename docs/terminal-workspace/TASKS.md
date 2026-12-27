@@ -104,7 +104,7 @@ and the quality gates pass.
   Requirements: AC-04
   Depends on: T01, T04
   Risk: High
-  Affected files: `spl/internal/tui/`, `spl/internal/settings/`
+  Affected files: `spl/internal/tui/`, `docs/terminal-status.md`
   May change: none
   Red exceptions: none
 
@@ -113,20 +113,21 @@ and the quality gates pass.
     be dragged. It can also be moved with keys.
   - A click on an older picture than the last one does nothing.
   - A click on a decision opens its preview and never writes it.
-  - A key turns the mouse off for now. Until T06 there is no setting for it.
+  - A key turns the mouse off until `spl` is closed. T06 adds the setting.
 
   Verification:
   - Fails first: `TestAClickNeverDecides`.
   - Click every cell of every view: a decision opens its preview, and no file and no commit changes.
   - Click after a resize and after a scroll that was not drawn yet. The wheel over each box.
   - A test under a real terminal device: the reports of the mouse end with `spl`, also after a crash.
+  - The report of this part in `docs/terminal-status.md`, as under Definition of Done.
 
 ### Settings and routing
 
 - [ ] T06 — Read and change the settings safely
 
   Requirements: AC-05
-  Depends on: none
+  Depends on: T05
   Risk: High
   Affected files: `spl/internal/settings/`, `spl/internal/project/`, `spl/internal/route/`,
     `spl/internal/app/`, `spl/internal/tui/`, `scripts/artifacts.sh`, `templates/RUN.md`
@@ -138,13 +139,15 @@ and the quality gates pass.
     comments stay.
   - `RUN.md` and the `Route` of a task are committed alone, with the guards of a decision. `config.toml` is in
     no commit. A change to `PROJECT.md` sets it to PROPOSED.
-  - The policy, limits, retention and mouse are settings with the defaults of the plan.
+  - The policy, limits, retention and mouse are settings with the defaults of the plan. The key of T05 still
+    turns the mouse off for now, and the setting decides how `spl` starts.
 
   Verification:
   - Fails first: `TestWriteChangesOnlyItsLines`.
   - Files with comments, an unusual order and Windows line ends. A file that changed since it was read is
     refused.
   - Refused with `PL_TASK` or `PL_STAGE`, without a terminal, and with other files staged.
+  - `spl` starts without the mouse if the setting says so.
   - `artifacts_test.sh` has a case for an unknown policy.
 
 - [ ] T07 — Show and edit the routes, and lead a person to a wrong one
@@ -157,8 +160,8 @@ and the quality gates pass.
   Red exceptions: none
 
   Expected behavior:
-  - Settings shows each adapter with its capabilities, and for each stage and open task the route with the
-    rule that wins.
+  - Settings shows each adapter with its capabilities and if its program is installed, and for each stage and
+    open task the route with the rule that wins.
   - A change shows the difference and the adapter's dry run, and one key writes it.
   - `spl settings [--json]` prints the same settings and routes, and changes nothing.
   - Stages 0 and 1 are one setting. If the files have two routes for them, the view shows both lines and what
@@ -168,8 +171,8 @@ and the quality gates pass.
 
   Verification:
   - Fails first: `TestAWrongRouteLeadsToItsSetting`.
-  - One case for each problem of a route: no adapter, an unknown model or effort, two routes for planning, a
-    malformed line.
+  - One case for each problem of a route: no adapter, a program that is not installed, an unknown model or
+    effort, two routes for planning, a malformed line.
   - No session was started in any of them.
 
 - [ ] T08 — Offer presets and explain them
@@ -177,7 +180,8 @@ and the quality gates pass.
   Requirements: AC-06
   Depends on: T07
   Risk: Medium
-  Affected files: `spl/internal/settings/`, `spl/internal/agents/`, `spl/internal/tui/`, `adapters/`
+  Affected files: `spl/internal/settings/`, `spl/internal/agents/`, `spl/internal/tui/`, `adapters/`,
+    `docs/terminal-status.md`
   May change: none
   Red exceptions: none
 
@@ -186,13 +190,15 @@ and the quality gates pass.
     why. Custom is what is there.
   - The models come from the words small, medium and large in the capabilities. No other package names a
     model.
-  - Without two tools that can be used, Cross-provider says so and changes nothing.
+  - A preset only uses tools whose program is installed. Without two of them, Cross-provider says so and
+    changes nothing.
 
   Verification:
   - Fails first: `TestPresetsUseOnlyWhatTheAdaptersSupport`.
   - Each preset with both adapters, with one, and with one that names no sizes: every route passes the dry
     run.
   - `adapters_test.sh` has the new capabilities.
+  - The report of this part in `docs/terminal-status.md`, as under Definition of Done.
 
 ### Sessions and recovery
 
@@ -208,12 +214,15 @@ and the quality gates pass.
   Expected behavior:
   - The table `sessions` of the plan, in a new migration. Each session has the ID of its tool if the tool
     gives one, its cause, and the one that it replaces.
-  - A turn of a conversation belongs to the session that it goes on with.
+  - A turn of a conversation belongs to the session that it goes on with. A retry is a session of its own.
+  - Each session has its piece of work, tokens and cost, also in stages without a task. The tokens and cost of
+    an attempt are the sum of its sessions.
 
   Verification:
   - Fails first: `TestASessionNamesTheOneItReplaces`.
   - The migration of a database of phases 1 and 2 changes no other row.
-  - Two attempts at one step, a conversation with three turns, and a tool without an ID.
+  - Two attempts at one step, a retry, a conversation with three turns, stage 4 twice, and a tool without an
+    ID.
 
 - [ ] T10 — Save changes that are not in Git
 
@@ -241,7 +250,7 @@ and the quality gates pass.
 - [ ] T11 — Save checkpoints that survive a crash
 
   Requirements: AC-09, AC-10
-  Depends on: T09, T10
+  Depends on: T06, T09, T10
   Risk: High
   Affected files: `spl/internal/checkpoint/`, `spl/internal/session/`, `spl/internal/store/`,
     `spl/internal/settings/`
@@ -252,12 +261,14 @@ and the quality gates pass.
   - A checkpoint at the start and end of a stage, after an accepted session or a valid Red, every five
     minutes, and when a session is interrupted. The interval does not wait for the agent.
   - It is written as in the plan. `Last` gives the last one that is valid.
-  - Checkpoints of finished tasks are deleted after the days in the settings, and never the last one of an
-    open task.
+  - Checkpoints of finished work are deleted after the days in the settings. The last three of open work stay,
+    and the total of the plan holds. The last valid one of open work is never deleted.
 
   Verification:
   - Fails first: `TestTheLastCheckpointSurvivesAKill`.
   - Kill `spl` at each step of the writing: the one before is read, and what is left is cleaned up later.
+  - A session of ten checkpoints with 150 MB each keeps three, and one more piece of work does not pass the
+    total. Without a change in between there is no new snapshot.
   - A full disk, and a file that changes while it is read. The session ends as without checkpoints.
 
 - [ ] T12 — Compare the project with the checkpoint before going on
@@ -273,11 +284,13 @@ and the quality gates pass.
   - `Compare` names each difference: branch, HEAD, commits without the trailer of the task, index, files,
     artifacts, protected files, the state of Ralph, and a lock or process that is still there.
   - With a difference nothing is written and nothing is started. Commits with the trailer of the task are left
-    to `ralph.sh`.
+    to `ralph.sh`, and a recorded settings commit of `spl` is no difference.
 
   Verification:
   - Fails first: `TestADifferenceStopsTheRecovery`.
   - One case for each difference, and two at once. All files, the index and HEAD are the same afterwards.
+  - A route that is corrected in Settings after the checkpoint: the recovery goes on. The same change
+    committed by hand pauses.
   - A rebase, a commit of a person on top, and a feature that was changed on another branch.
 
 - [ ] T13 — Put half-written code aside and start the step again
@@ -292,6 +305,8 @@ and the quality gates pass.
   Expected behavior:
   - For stages 2, 3 and 6, on a key of the person: after a complete snapshot, exactly its paths go back to
     HEAD, and `ralph.sh` starts the step again.
+  - If a stage 2 that was interrupted has committed a test, it pauses, with a key for complete tests and the
+    commands to revert them.
   - Not if the snapshot is not complete, a file changed since, or a process of the session is still there.
     Then it pauses and names the reason.
   - The files of `ralph.sh` in the Git directory are not touched.
@@ -300,6 +315,8 @@ and the quality gates pass.
   - Fails first: `TestHalfWrittenCodeIsSetAside`.
   - With the real `ralph.sh`: stage 3 ends in the middle of an edit, the second run goes on with stage 3 alone
     and ends DONE. The same for stages 2 and 6.
+  - Stage 2 commits one of two tests and ends: stage 3 does not start before the key. After a revert, stage 2
+    starts.
   - A person edits a file between the end and the key: nothing changes. Kill `spl` in the middle: the snapshot
     brings everything back.
   - New files that were there before the session stay.
@@ -379,8 +396,8 @@ and the quality gates pass.
   Red exceptions: none
 
   Expected behavior:
-  - Tokens, dollars, retries and switches are counted over all sessions of a task, also after `spl` was
-    started again.
+  - Tokens, dollars, retries and switches are counted over all sessions of a piece of work, as the plan
+    defines it, also after `spl` was started again.
   - A tool without a cost counts for the tokens. If the tokens of a session are unknown, or no limit is set
     for them, the answer is that the budget is unknown.
   - The screen shows what is used and left, and that one session can go over a limit.
@@ -388,7 +405,8 @@ and the quality gates pass.
   Verification:
   - Fails first: `TestAnUnknownUseIsNotZero`.
   - A table with known, partial and unknown figures for each limit. A session at exactly the limit.
-  - Two sessions of which the second is not started.
+  - Two sessions of which the second is not started, for a task, for planning, and for stage 4. A second
+    review starts at zero.
 
 - [ ] T18 — Follow the recovery policy
 
@@ -396,7 +414,7 @@ and the quality gates pass.
   Depends on: T13, T15, T16, T17
   Risk: High
   Affected files: `spl/internal/recovery/`, `spl/internal/session/`, `spl/internal/loop/`,
-    `spl/internal/route/`, `spl/internal/tui/`, `adapters/route.sh`
+    `spl/internal/route/`, `spl/internal/tui/`, `adapters/route.sh`, `docs/terminal-status.md`
   May change: none
   Red exceptions: none
 
@@ -410,11 +428,15 @@ and the quality gates pass.
 
   Verification:
   - Fails first: `TestAThirdToolFinishesTheTask`.
-  - A quota in stage 3 with half-written code, then an outage until the retries are used, and the third
-    simulated tool finishes: one task, three linked sessions, two switches, and the Red evidence of the first.
+  - With no retries allowed: a quota in stage 3 with half-written code, then an outage, and the third
+    simulated tool finishes: one task, three linked sessions of stage 3, two switches, and the Red evidence
+    from before.
+  - The same with three retries: each one is a linked session, and there are still two switches.
+  - A quota in stage 2 after a committed test pauses also with Automatic.
   - A table with every way to end, policy, permission and limit. No switch after failed tests, a rejected Red,
     a protected file, a cancel or an unknown failure.
   - With Ask, nothing happens until the key. With Pause, the state is the same as after phase 2.
+  - The report of this part in `docs/terminal-status.md`, as under Definition of Done.
 
 ### Planning
 
@@ -466,7 +488,7 @@ and the quality gates pass.
   Requirements: AC-13, AC-17
   Depends on: T15, T19
   Risk: Medium
-  Affected files: `spl/internal/workflow/`, `spl/internal/app/`, `spl/internal/tui/`
+  Affected files: `spl/internal/workflow/`, `spl/internal/app/`, `spl/internal/tui/`, `docs/terminal-status.md`
   May change: none
   Red exceptions: none
 
@@ -481,13 +503,14 @@ and the quality gates pass.
   - End the session before the requirements, after their approval, and after `PLAN.md` alone. Close `spl` in
     each case.
   - A conversation in which the agent says that the person approved: the approval is still missing.
+  - The report of this part in `docs/terminal-status.md`, as under Definition of Done.
 
 ### Execution, review and learning
 
 - [ ] T22 — Watch a task while it runs
 
   Requirements: AC-07, AC-18
-  Depends on: T02, T12
+  Depends on: T02, T07, T12
   Risk: Medium
   Affected files: `spl/internal/tui/`, `spl/internal/app/`, `spl/internal/session/`
   May change: none
@@ -553,7 +576,7 @@ and the quality gates pass.
   Requirements: AC-21
   Depends on: T08, T14, T21, T23, T24
   Risk: Low
-  Affected files: `README.md`, `spl/cmd/spl/`
+  Affected files: `README.md`, `spl/cmd/spl/`, `docs/terminal-status.md`
   May change: none
   Red exceptions: none
 
@@ -566,3 +589,4 @@ and the quality gates pass.
   - Fails first: `TestTheReadmeHasEverySetting`.
   - The test compares the README with the settings, views, policies, causes and commands of the code.
   - The walkthrough is run as written, on the Go fixture with the simulated agent.
+  - The report of this part in `docs/terminal-status.md`, as under Definition of Done.

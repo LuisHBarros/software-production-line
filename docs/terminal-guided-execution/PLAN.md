@@ -107,8 +107,9 @@ This plan was approved on 2026-12-25 and amended on 2026-12-27, for the workspac
   | `PL_SESSION_FILE` | Append the events of the session there |
 
   The preview is the adapter's own dry run, so what the preview shows is what runs. The capabilities are
-  `models`, `efforts`, `interactive` (`turn`, `screen` or `none`), `resume`, `tokens` and `cost`.
-  `models: any` means that the tool has no list, and then only the tool itself can refuse a name.
+  `installed`, `models`, `efforts`, `interactive` (`turn`, `screen` or `none`), `resume`, `tokens` and `cost`.
+  `installed` only looks for the program and does not run it. `models: any` means that the tool has no list,
+  and then only the tool itself can refuse a name.
 - Events of a session: `spl usage <tool>` also translates what the tool prints into lines of JSON, and the
   adapter passes the file on as it does with `PL_USAGE_FILE`. The agent does not get the variable.
 
@@ -289,21 +290,45 @@ Evals, replay, parallel runs, the web UI.
 All tasks ticked, the cross-tool demo works, and Continue ends DONE on the three fixtures with the
 simulated agent.
 
+## Defaults to confirm
+
+These are proposals, and not among the five choices of 2026-12-27. Approving the plan confirms them, unless
+the person names others.
+
+- `x` cancels a session, after one question. While a session runs, `q` asks if it should be cancelled.
+- Stage 2 may add empty functions and types in the packages under API and Data Contracts, for every task of
+  this phase. This was allowed for phase 1 only.
+- The name reported by the tool counts in the filter by model, which settles the deferred finding R-007.
+
 ## Amendments
 
-2026-12-27, after the brief of the person for an integrated workspace. The person chose the five options
-that shape it. IDs stay as they are. T16, T17 and T18 are new and stand before the tasks that need them.
+2026-12-27, after the brief of the person for an integrated workspace. The person chose the five options that
+shape it. IDs stay as they are. The order in `TASKS.md` is the order of work: T16, T17 and T18 are new, T15
+stands before T17 now, and T09 before T08.
+
+| Criterion | What changed |
+| --- | --- |
+| AC-03 | A conversation inside `spl`, and stage 1 only after the requirements were approved with a key |
+| AC-04 | Fallback candidates in the preview, a rule for each value, and `--agent` before all rules |
+| AC-05 | `spl` never takes another tool or model instead |
+| AC-06 | A key of its own cancels, and Escape only goes back |
+| AC-07 | The requirements too, and a commit has all files that were shown for the decision |
+| AC-11 to AC-15 | New: capabilities, events of a session, one session service, requirements and versions of a plan in Git, and what was asked for apart from what was reported |
+
+Under API and Data Contracts, the permission for stage 2 to add empty functions and types is new.
 
 | Task | Before | Now |
 | --- | --- | --- |
 | T02 | `PL_INTERACTIVE=1` | Capabilities, one turn or the agent's screen, resume, and a line that says that the adapter has the contract |
 | T03, T04 | One route for each rule | Ordered candidates, one route for planning, `-` for a value, and the command line first |
-| T05 | Records the route | Also what was asked for and what the tool reported, for issue #51 and R-007 |
+| T05 | Records the route. `spl loop` always uses it | Also what was asked for and what the tool reported, for issue #51 and R-007. `spl loop` uses it only if there is a route |
 | T06 | Plays the stages | Also questions, interruptions and quota errors |
 | T07 | | Uses the session service. Depends on T17 too |
 | T08 | The app steps aside for the agent, and gets the texts of both stages at once | A conversation inside `spl`. Stage 1 is sent after the approval. Depends on T09 and T18 too |
 | T09 | Commits only the file with the decision | A plan with its `TASKS.md`, a request for changes, and a rejection. Depends on T18 |
-| T11 | | Writes the request into the new feature |
-| T12 | Escape cancels | A key of its own cancels. Uses the events of T15. Depends on T15 and T17 too |
+| T11 | | Asks for the request, with which T08 starts. Depends on T08 too |
+| T12 | Escape cancels | A key of its own cancels. A recovery text for committed tests of an interrupted stage 2. Uses the events of T15. Depends on T15 and T17 too |
 | T13 | | Uses the events of T15. Depends on T15 too |
-| T01, T10, T14, T15 | | No change |
+| T15 | | Only its place: before T17 |
+| T16, T17, T18 | | New |
+| T01, T10, T14 | | No change |

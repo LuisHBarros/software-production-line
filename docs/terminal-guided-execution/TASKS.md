@@ -37,6 +37,7 @@ and the quality gates pass.
   Expected behavior:
   - `PL_MODEL`, `PL_EFFORT`, `PL_CAPABILITIES`, `PL_DRY_RUN`, `PL_INTERACTIVE` and `PL_RESUME` as in the
     plan, for `claude.sh` and `codex.sh`. Without them, the command line is the same as today.
+  - The capabilities say if the program of the tool is installed, without running it.
   - An option that the tool does not take exits 64 with `unsupported: <option>`, also an argument after
     `--` that sets the model or effort a second time.
   - Both adapters have the line `# production-line-adapter: 2`.
@@ -303,7 +304,7 @@ and the quality gates pass.
 - [ ] T11 — Onboard a project and create a feature
 
   Requirements: AC-01, AC-02
-  Depends on: T07, T09
+  Depends on: T07, T08, T09
   Risk: Medium
   May change: none
   Red exceptions: none
@@ -330,6 +331,8 @@ and the quality gates pass.
   - If a session runs, `q` asks if it should be cancelled, and otherwise stays.
   - Every FAILED reason of the loop that README and the guide list has a recovery text, for
     example a rejected Red: revert the commits of the task.
+  - If a stage 2 ended early after it committed a test, the text says that the next run goes on with stage 3,
+    and what to do if tests are missing.
 
   Verification:
   - A test that cancels the fake agent mid-session and finds no process left and the lock free.

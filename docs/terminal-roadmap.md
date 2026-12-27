@@ -125,7 +125,8 @@ the person asks for it. Only a person does the others.
 2. Amend `CLAUDE.md`. Under "Only a person decides", instead of "commits only the file with the decision":
 
    > commits only the files that it has just shown for that key press, which are the one with the decision, a
-   > plan with its `TASKS.md`, `REQUIREMENTS.md`, or a changed route in `RUN.md` or `TASKS.md`
+   > plan with its `TASKS.md`, `REQUIREMENTS.md`, `RUN.md` with a changed route or recovery policy, or
+   > `TASKS.md` with a changed route
 
    and under "Change these together":
 

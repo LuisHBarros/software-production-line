@@ -36,9 +36,10 @@ runs stay in [phase 3](../terminal-backlog/PLAN.md), and the web UI in v2.
   that is not.
 - AC-04: Clicks, the wheel and dragging a divider work on what is on the screen now, also after a resize or a
   scroll. A setting and a key turn the mouse off. No click writes a decision: it can only open its preview.
-- AC-05: Settings shows the adapters with their models, efforts and kinds of sessions, and changes the user
-  default, `RUN.md`, the `Route` of a task and the settings of `PROJECT.md`. It shows the change first. One
-  key writes it, and commits it if the file is in Git. A changed `PROJECT.md` is PROPOSED again.
+- AC-05: Settings shows the adapters with their models, efforts and kinds of sessions, and if the program of
+  each one is installed, and changes the user default, `RUN.md`, the `Route` of a task and the settings of
+  `PROJECT.md`. It shows the change first. One key writes it, and commits it if the file is in Git. A changed
+  `PROJECT.md` is PROPOSED again.
 - AC-06: The presets Economy, Balanced, Quality, Cross-provider and Custom fill in routes that can be edited,
   only with what the adapters support, with a reason for each stage.
 - AC-07: A route that is not valid stops before any session, and one key opens the setting that is wrong. The
@@ -49,13 +50,15 @@ runs stay in [phase 3](../terminal-backlog/PLAN.md), and the web UI in v2.
   is interrupted. After a crash at any moment, the last complete checkpoint can be read.
 - AC-10: Staged, unstaged and new files that are not in Git are saved apart, outside the worktree, readable
   only by the user. Ignored files, recognized secrets and files that were there before are not in it. A person
-  can list, open, put back and delete them, and they are deleted after a time that can be set.
+  can list, open, put back and delete them. They are deleted after a time that can be set, and never take more
+  than a total that can be set.
 - AC-11: Before anything goes on, `spl` compares the branch, commits, index, files, protected files and the
   state of Ralph with the checkpoint. It never writes over a newer change. If something differs, it pauses,
   and offers to look at it or to go on in a separate checkout.
 - AC-12: If a session of stage 2, 3 or 6 leaves half-written code, `spl` can save it, take it out of the
   worktree and start the step again from the last commit. It does so only as the policy or a key says, and
-  only if the snapshot is complete. The saved code can be put back.
+  only if the snapshot is complete. The saved code can be put back. If a session of stage 2 was interrupted
+  after it committed a test, `spl` pauses with every policy, because `ralph.sh` would go on with stage 3.
 - AC-13: In the other stages an interrupted session goes on by its ID if the tool can do that, and else a new
   one gets a handoff: the instructions of the stage, the approved files, the verified progress, what is left,
   and the diff without secrets. What an agent said is marked as not verified. A handoff has no transcript.
@@ -63,8 +66,9 @@ runs stay in [phase 3](../terminal-backlog/PLAN.md), and the web UI in v2.
   Proposed Design says what follows each way in which a session can end.
 - AC-15: `spl` sends work to another provider only if a person allowed this destination for this project
   before, by a key, after seeing what it gets.
-- AC-16: There are limits for tokens, dollars, retries and switches of one task. A tool that reports no cost
-  is held to the limit for tokens. If `spl` cannot tell what was used, or no limit is set, Automatic pauses.
+- AC-16: There are limits for tokens, dollars, retries and switches of one piece of work, which is a task, the
+  planning of a feature, or one run of another stage. A tool that reports no cost is held to the limit for
+  tokens. If `spl` cannot tell what was used, or no limit is set, Automatic pauses.
 - AC-17: A person creates a feature, types a request of several lines, answers questions, and sees `PLAN.md`
   and `TASKS.md` together, with the difference to the version before. Approve, Request changes and Reject are
   keys. Planning that ended early goes on from the last thing that was approved or written.
@@ -96,8 +100,10 @@ runs stay in [phase 3](../terminal-backlog/PLAN.md), and the web UI in v2.
   plan as commits.
 - Each screen of phase 1 draws the whole terminal, in `spl/internal/tui`, which may call only `app`.
 - `ralph.sh` goes on by itself after a session that failed: it starts the stage that is missing, in a new
-  session. It refuses to start while files in Git have changes, and never throws them away. Both were tried
-  with the simulated agent on 2026-12-26: once the changes were put away, it finished the task.
+  session. For it, stage 2 is not missing any more once a test is committed whose red is valid, also if the
+  session was to write more of them. It refuses to start while files in Git have changes, and never throws
+  them away. All of this was tried with the simulated agent: once the changes were put away, it finished the
+  task.
 - The database is `<git common dir>/spl/spl.db`. The logs beside it are redacted.
 - `spl/internal/redact` replaces the secrets that it recognizes, and can miss one.
 
@@ -136,10 +142,13 @@ runs stay in [phase 3](../terminal-backlog/PLAN.md), and the web UI in v2.
 ```sql
 CREATE TABLE sessions (
   id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES runs(id),
+  work TEXT NOT NULL,                                  -- like docs/tips T04, or docs/tips 4-review 2
   attempt_id INTEGER REFERENCES attempts(id),          -- NULL for a turn before there is an attempt
   replaces INTEGER REFERENCES sessions(id),
   tool TEXT NOT NULL, tool_session TEXT,               -- the ID that the tool gave
   cause TEXT,                                          -- why it ended, as in the events
+  tokens_in INTEGER, tokens_out INTEGER,               -- of this session alone, with all its turns
+  cost_nanousd INTEGER, cost_source TEXT,              -- NULL if unknown, as in attempts
   switch_reason TEXT, started_at TEXT NOT NULL, ended_at TEXT);
 CREATE TABLE checkpoints (
   id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id), at TEXT NOT NULL,
@@ -148,7 +157,7 @@ CREATE TABLE checkpoints (
   route TEXT NOT NULL, artifacts TEXT NOT NULL,        -- JSON: file and blob hash
   verified TEXT NOT NULL, remaining TEXT NOT NULL,     -- JSON: steps, with what shows them
   red_evidence TEXT, pending_input TEXT,               -- redacted
-  tokens INTEGER, cost_nanousd INTEGER,                -- of the task so far, NULL if unknown
+  tokens INTEGER, cost_nanousd INTEGER,                -- of the piece of work so far, NULL if unknown
   snapshot TEXT, complete INTEGER NOT NULL);           -- the directory, and if nothing was left out
 CREATE TABLE permissions (
   tool TEXT PRIMARY KEY, allowed_at TEXT NOT NULL, shown TEXT NOT NULL); -- what the person saw
@@ -161,7 +170,15 @@ CREATE TABLE permissions (
 - It is written under another name, synced, and renamed. Only then does the database name it. Reading one
   checks every hash. The one before stays until the new one is complete.
 - What was not in Git when the session started is only listed with its hash. A file with a recognized secret,
-  one that cannot be read, or more than 200 MB in all is left out, and then the snapshot is not complete.
+  one that cannot be read, or more than 200 MB in one snapshot is left out, and then the snapshot is not
+  complete.
+- A new snapshot is only made if something changed since the last one. A piece of work keeps its last three,
+  and all snapshots of a project together take at most 1 GB. To make room, `spl` deletes those of finished
+  work first and then the oldest, but never the last valid one of open work. If there is still no room, there
+  is no new one, and the screen says so.
+- A session is each start of a tool, so a retry is one too and names the one that it replaces. The turns of a
+  conversation are one session. The use is stored for each session, and the one of an attempt is the sum of
+  its sessions.
 
 ### Recovery
 
@@ -169,7 +186,9 @@ CREATE TABLE permissions (
 
 1. The processes of the last session are gone, and the lock of `ralph.sh` is free.
 2. The branch, HEAD, index, files, artifacts and protected files are as in the last checkpoint. New commits
-   with the trailer of the task are left to `ralph.sh`, which judges them. Any other difference pauses.
+   with the trailer of the task are left to `ralph.sh`, which judges them. A commit that `spl` made for a
+   setting after the checkpoint is no difference: its SHA is in the database, and it changed nothing but
+   `RUN.md` or the `Route` of a task. Any other difference pauses.
 3. The way in which the session ended decides:
 
 | The session ended with | Then |
@@ -180,9 +199,13 @@ CREATE TABLE permissions (
 | `auth`, `unknown`, `cancelled`, or no candidate is left | Pause, and show what can be done |
 | No cause: failed tests, a rejected Red, changed protected files, inconsistent Git | The recovery text of phase 2. Never another tool |
 
-- **Pause and resume** shows the choices and waits. **Ask before switching** asks before a switch and before it
-  takes half-written code out of the worktree. **Automatic** does both without a question. The retries of the
-  table happen with every policy, but with the first two only if no half-written code is in the way.
+- **Pause and resume** shows the choices and waits. **Ask before switching** asks before a switch and before
+  it takes half-written code out of the worktree. **Automatic** does both without a question. The retries of
+  the table happen with every policy, but with the first two only if no half-written code is in the way.
+- **Committed tests** of a stage 2 that was interrupted. `ralph.sh` would take them for all the tests of the
+  task. So `spl` pauses with every policy, shows the commits, and offers two ways: a key that says that the
+  tests are complete, and the commands that revert them, after which stage 2 starts again. In stage 6 this is
+  not needed, because `ralph.sh` starts the same stage again.
 - **Half-written code** in stages 2, 3 and 6. The snapshot is complete, and every file still has the hash in
   it. Then exactly these paths go back to HEAD, new ones are removed, and `ralph.sh <feature> 1` starts the
   step again. A change that a person made during the session is in the snapshot too, because nothing tells it
@@ -197,9 +220,11 @@ CREATE TABLE permissions (
   session, where the snapshot can be put back. The original worktree stays as it is.
 - **Permission:** the person sees the tool and what it can get, which is the text of the stage, the files of
   the project that it reads, and the handoff. The permission is for this project and can be taken back.
-- **Limits** are for all sessions of one task: 2 switches and 3 retries unless changed, and no tokens or
-  dollars until the person sets them. `spl` knows what was used at the end of a turn or a session, so one
-  session can go over a limit, and the next one does not start. The screen says that.
+- **Limits** are for all sessions of one piece of work: 2 switches and 3 retries unless changed, and no tokens
+  or dollars until the person sets them. The planning of a feature is one piece of work from the request to
+  the approved plan. Each run of stage 4, 5, 7, 8 or 9 is one too. `spl` knows what was used at the end of a
+  turn or a session, so one session can go over a limit, and the next one does not start. The screen says
+  that.
 
 ### Go API
 
@@ -250,8 +275,8 @@ outside the loop), `scripts/session-text.sh` (its text can end with a handoff), 
   `checkpoint`, `loop`, `metrics`, `recovery`, `route`, `session`, `settings`, `store`, `testagent`, `tui` and
   `workflow` of `spl/internal/`, and in `spl/cmd/`, for every task of this phase.
 - `RUN.md` gets `## Recovery` with `- Policy: pause | ask | automatic`. `config.toml` gets `[recovery]`
-  (`policy`, `max_tokens`, `max_usd`, `max_retries`, `max_switches`), `[checkpoints]` (`keep_days`, 14 by
-  default) and `[screen]` (`mouse`).
+  (`policy`, `max_tokens`, `max_usd`, `max_retries`, `max_switches`), `[checkpoints]` (`keep_days`, `keep_mb`)
+  and `[screen]` (`mouse`).
 - `SPL_CANDIDATE=<task or ->/<stage>/<number>`. The agent does not get it.
 - The capabilities of an adapter get `small`, `medium` and `large`, each with a model and an effort. Without
   them, no preset uses the tool.
@@ -261,8 +286,8 @@ outside the loop), `scripts/session-text.sh` (its text can end with a handoff), 
 
 - `spl` is killed while it writes a checkpoint: the half-written directory has no row and is deleted later.
   The one before is used.
-- The disk is full: the session goes on, the screen says that there is no new checkpoint, and nothing is taken
-  out of the worktree.
+- The disk is full, or the snapshots have reached their total: the session goes on, the screen says that there
+  is no new checkpoint, and nothing is taken out of the worktree.
 - A person edits a file after the session ended: `spl` names it and pauses.
 - The branch was rebased, or a commit on top is from a person: `spl` pauses, and `ralph.sh` judges it by its
   own rules.
@@ -307,7 +332,25 @@ Deleting `<git common dir>/spl/` removes the history, the checkpoints and the pe
 Evals, replay and managed parallel runs, an adapter for another tool, the agent's terminal inside `spl`, the
 web UI, macOS and Windows.
 
+## Defaults to confirm
+
+These are proposals, and not among the five choices of 2026-12-27. Approving the plan confirms them, unless
+the person names others.
+
+| Default | Value |
+| --- | --- |
+| Policy | Pause and resume |
+| Switches and retries of one piece of work | 2 and 3, with 1, 2 and 4 minutes before the retries |
+| Tokens and dollars | No limit is set, and Automatic pauses until there is one for tokens |
+| Checkpoint while a session runs | Every five minutes |
+| Saved code | 200 MB for one snapshot, the last three of open work, 14 days after it is finished, 1 GB in all |
+| Mouse | On |
+| Stage 2 | May add empty functions and types in the packages under API and Data Contracts. This was allowed for phase 1 only |
+
 ## Definition of Done
+
+After each part (T05, T08, T18, T21 and T25) `docs/terminal-status.md` gets a short report: which tests ran
+with which result, what was tried by hand, and which limits remain.
 
 All tasks ticked, `.production-line/check.sh` passes, and these are shown with simulated agents:
 
@@ -316,7 +359,7 @@ All tasks ticked, `.production-line/check.sh` passes, and these are shown with s
 | Onboarding to a learning on the three fixtures, without a copied prompt, an edited approval or a choice of an agent on the way | T23 |
 | A plan is sent back, compared, rejected, and only the approved version runs | T20 |
 | Only the keyboard, then with the mouse, with a resize. No click approves, and none reaches an old picture | T04, T05 |
-| A quota and then an outage, and the third tool finishes: one task, three linked sessions, two switches, all evidence | T18, T24 |
+| A quota and then an outage, and the third tool finishes, without retries: one task, three linked sessions, two switches, all evidence | T18, T24 |
 | `spl` is killed while it writes, the last checkpoint is used, and the changes of a person are still there | T11, T12, T13 |
 | No permission, no budget, a rejected Red, a cancel or a protected file never lead to a switch | T18 |
 | No made-up secret in logs, exports and handoffs | T10, T15, T24 |
