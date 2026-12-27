@@ -158,6 +158,20 @@ func TestReadRunHasTheRules(t *testing.T) {
 	}
 }
 
+// Everybody who starts a tool asks if there is a model, and a "-" is none.
+func TestADashIsNoValue(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, filepath.Join(root, runFile), routing+"- Risk High: one, -, -; two, big, -\n")
+	run, err := route.ReadRun(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []route.Route{{Tool: "one"}, {Tool: "two", Model: "big"}}
+	if !slices.Equal(run.Rules[0].Candidates, want) {
+		t.Errorf("the candidates %+v, want %+v", run.Rules[0].Candidates, want)
+	}
+}
+
 func TestReadRunWithoutTheFile(t *testing.T) {
 	run, err := route.ReadRun(t.TempDir())
 	if err != nil || len(run.Rules) > 0 {
@@ -280,6 +294,7 @@ var malformed = map[string]string{
 	"a comma between candidates": "one, big, high, two, big, high",
 	"two words":                  "one, very big, high",
 	"the path of a tool":         "../tools/one.sh, big, high",
+	"a tool in a directory":      "tools/one, big, high",
 	"a tool that is an option":   "--one, big, high",
 	"a model that is an option":  "one, --big, high",
 	"an effort that is one":      "one, big, --high",
