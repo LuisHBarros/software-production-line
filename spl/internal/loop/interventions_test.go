@@ -590,6 +590,7 @@ func TestARestartComesAfterAFailure(t *testing.T) {
 		"while the failed one ran":     {[]store.Run{run(1, 90, failed, nil)}, 0},
 		"after an import":              {[]store.Run{run(1, 1, failed, nil), run(2, 2, store.RunDone, func(one *store.Run) { one.Kind = store.Import })}, 1},
 		"after another feature failed": {[]store.Run{run(1, 1, failed, func(one *store.Run) { one.Feature = "docs/other" })}, 0},
+		"after a stage without a loop": {[]store.Run{run(1, 1, failed, nil), run(2, 2, failed, func(one *store.Run) { one.Kind = store.Stage })}, 1},
 		"on another branch":            {[]store.Run{run(1, 1, failed, func(one *store.Run) { one.Branch = "" })}, 1},
 		"in another worktree":          {[]store.Run{run(1, 1, failed, func(one *store.Run) { one.Worktree = "/b" })}, 1},
 		"somewhere else":               {[]store.Run{run(1, 1, failed, func(one *store.Run) { one.Worktree, one.Branch = "/b", "other" })}, 0},

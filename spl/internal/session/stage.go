@@ -36,6 +36,9 @@ type Stage struct {
 	Resume       string // the ID of the conversation that it goes on with, or empty
 
 	Spl string // the path of spl, which an adapter starts to read what its agent prints
+
+	Timeout time.Duration // after which it is stopped, or 0
+	Watcher Watcher       // or nil. It is for this session alone
 }
 
 // stageProcess is the adapter of a stage, and all that it starts. They have a process group of their own.

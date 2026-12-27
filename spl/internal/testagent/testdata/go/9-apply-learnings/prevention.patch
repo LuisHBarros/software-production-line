@@ -1,0 +1,22 @@
+diff --git a/bill_sums_test.go b/bill_sums_test.go
+new file mode 100644
+--- /dev/null
++++ b/bill_sums_test.go
+@@ -0,0 +1,17 @@
++package bill
++
++import "testing"
++
++func TestSplitAddsUp(t *testing.T) {
++	for total := range 101 {
++		for people := 1; people <= 7; people++ {
++			sum := 0
++			for _, part := range Split(total, people) {
++				sum += part
++			}
++			if sum != total {
++				t.Fatalf("the parts of %d for %d people add up to %d", total, people, sum)
++			}
++		}
++	}
++}

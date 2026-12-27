@@ -37,6 +37,10 @@ type End struct {
 	Stopped bool  // Stop was called before it ended
 	Missed  error // of a loop: why something is not in the database
 	Problem error // what of the session is still there
+
+	// Only of a stage.
+	TimedOut bool  // it took longer than its Timeout, and was stopped
+	Failed   error // why its watcher does not accept it. The exit code alone does not say it
 }
 
 // Session is a stage, a turn of a conversation or a loop, from its start on.

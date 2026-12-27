@@ -105,6 +105,9 @@ func (p project) withoutPlan() {
 // text is the text of a stage. The rest of what the loop sends does not matter here.
 func (p project) text(stage string) string {
 	p.Helper()
+	if stage == workflow.Discovery {
+		return "# Project discovery\n"
+	}
 	return strings.ReplaceAll(read(p.T, clone(p.T, "prompts", stage+".md")), "[FEATURE_DIR]", p.feature)
 }
 
@@ -350,16 +353,62 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 
 			p.stage(workflow.Learn)
 			left(map[bool]string{true: " M ", false: "?? "}[stack == "python"]+learnings, workflow.Decide)
-			p.decide(learnings, "- Status: PROPOSED", "- Status: REJECTED")
-			expect(t, "the next stage", p.next(), workflow.Nothing)
+			p.decide(learnings, "- Status: PROPOSED", "- Status: APPROVED")
+			expect(t, "the next stage", p.next(), workflow.ApplyLearning)
+
+			p.stage(workflow.ApplyLearning)
+			left("", workflow.Nothing)
+			expect(t, "the commits", p.git("log", "--reverse", "--format=%s", "-2"), "test: prevent L-001\ndocs: L-001 is enforced")
+			if applied := read(t, filepath.Join(p.root, learnings)); !strings.Contains(applied, "- Enforcement commit: "+p.git("rev-parse", "HEAD~")+"\n") {
+				t.Errorf("the learnings are\n%s", applied)
+			}
+			check := exec.Command(clone(t, "scripts", "check.sh")) // the prevention has to fit the code
+			check.Dir = p.root
+			if got := finish(t, check); got.code != 0 {
+				t.Errorf("the checks end with %+v", got)
+			}
 
 			var stages []string
 			for _, turn := range p.turns() {
 				stages = append(stages, strings.TrimSpace(turn.Stage[:1]+" "+turn.Task))
 			}
-			expect(t, "the sessions", stages, []string{"0", "1", "2 T01", "3 T01", "4", "5", "5", "6 FIX-001", "7", "8"})
+			expect(t, "the sessions", stages, []string{"0", "1", "2 T01", "3 T01", "4", "5", "5", "6 FIX-001", "7", "8", "9"})
 		})
 	}
+}
+
+// project-discovery writes a PROJECT.md that is valid, over the old one or in a project that has none.
+func TestTheAgentDiscoversAProject(t *testing.T) {
+	for stack, file := range map[string]string{"go": ".production-line/PROJECT.md", "python": "docs/PROJECT.md",
+		"typescript": ".production-line/PROJECT.md"} {
+		p := newProject(t, testagent.Script{Fixture: stack})
+		p.stage(workflow.Discovery)
+		expect(t, stack+", again", p.changes(), " M "+file)
+		p.git("rm", "-qf", file)
+		p.git("commit", "-qm", "a new project")
+
+		p.stage(workflow.Discovery)
+
+		expect(t, stack+", for the first time", p.changes(), "?? "+file)
+		text := read(t, filepath.Join(p.root, file))
+		if !strings.Contains(text, "- Status: PROPOSED\n- Discovered at: "+p.git("rev-parse", "HEAD")+"\n") {
+			t.Errorf("%s: it wrote\n%s", stack, text)
+		}
+		p.valid()
+	}
+}
+
+// What a stage may not do, for the checks after it.
+func TestTheAgentDoesMoreThanItsStage(t *testing.T) {
+	p := newProject(t, testagent.Script{Fixture: "go", Steps: []testagent.Step{
+		{Writes: map[string]string{"new/notes.md": "one\n"}}, {Writes: map[string]string{"bill.go": "package bill\n"}, Commits: true},
+	}})
+	review := p.feature + "/REVIEW.md"
+	p.stage(workflow.Review)
+	expect(t, "the changes", p.changes(), " M "+review+"\n?? new/notes.md")
+	p.stage(workflow.Review)
+	expect(t, "the changes", p.changes(), "")
+	expect(t, "the commit", p.git("show", "--format=", "--name-only", "HEAD"), review+"\nbill.go\nnew/notes.md")
 }
 
 const used = `{"v":1,"event":"usage","tokens_in":1000,"tokens_out":100}` + "\n"

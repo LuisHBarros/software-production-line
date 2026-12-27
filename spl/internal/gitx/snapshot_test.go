@@ -1,0 +1,146 @@
+package gitx_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
+)
+
+// A person has changed bill.go and written notes.md before the session, and Git ignores what ends with .log. The first
+// commit after the start is in $first.
+func TestWhatASessionChanged(t *testing.T) {
+	const (
+		person  = "bill.go"
+		notes   = "notes.md"
+		tests   = "bill_test.go"
+		ignored = "own.log"
+	)
+	type result struct {
+		commits, committed, loose   []string
+		branch, rewritten, settings bool
+	}
+	for name, test := range map[string]struct {
+		do   func(t *testing.T, root string)
+		want result
+	}{
+		"nothing":       {func(*testing.T, string) {}, result{}},
+		"the same text": {func(t *testing.T, root string) { write(t, root, notes, "one") }, result{}},
+		"a file that nobody asks for and Git ignores": {func(t *testing.T, root string) { write(t, root, "other.log", "x") }, result{}},
+		"a file that Git ignores":                     {func(t *testing.T, root string) { write(t, root, ignored, "x") }, result{loose: []string{ignored}}},
+		"a new file":                                  {func(t *testing.T, root string) { write(t, root, "a b/ü.txt", "x") }, result{loose: []string{"a b/ü.txt"}}},
+		"what the person had changed too": {func(t *testing.T, root string) {
+			write(t, root, person, "session")
+			write(t, root, notes, "two")
+		}, result{loose: []string{person, notes}}},
+		"what the person had changed, taken back": {func(t *testing.T, root string) { git(t, root, "checkout", "--", person) },
+			result{loose: []string{person}}},
+		"what the person had written, deleted": {func(t *testing.T, root string) { must(t, os.Remove(filepath.Join(root, notes))) },
+			result{loose: []string{notes}}},
+		"only the index":       {func(t *testing.T, root string) { git(t, root, "add", person) }, result{loose: []string{person}}},
+		"only the permissions": {func(t *testing.T, root string) { must(t, os.Chmod(filepath.Join(root, notes), 0o755)) }, result{loose: []string{notes}}},
+		"a link in its place": {func(t *testing.T, root string) {
+			must(t, os.Remove(filepath.Join(root, notes)))
+			must(t, os.Symlink("README.md", filepath.Join(root, notes)))
+		}, result{loose: []string{notes}}},
+		"a file that Git does not look at any more": {func(t *testing.T, root string) {
+			git(t, root, "update-index", "--assume-unchanged", tests)
+			write(t, root, tests, "x")
+		}, result{loose: []string{tests}}},
+		"another repository": {func(t *testing.T, root string) { git(t, root, "init", "-q", "inner") }, result{loose: []string{"inner/"}}},
+
+		"a commit": {func(t *testing.T, root string) {
+			write(t, root, tests, "x")
+			git(t, root, "add", tests)
+			git(t, root, "commit", "-qm", "one", "--", tests)
+		}, result{commits: []string{"one"}, committed: []string{tests}}},
+		"a commit of what the person had changed": {func(t *testing.T, root string) { git(t, root, "commit", "-qam", "one") },
+			result{commits: []string{"one"}, committed: []string{person}}},
+		"two commits and more": {func(t *testing.T, root string) {
+			git(t, root, "add", notes)
+			git(t, root, "commit", "-qm", "one", "--", notes)
+			write(t, root, notes, "three")
+			git(t, root, "commit", "-qm", "two", "--allow-empty")
+			write(t, root, "new", "x")
+		}, result{commits: []string{"one", "two"}, committed: []string{notes}, loose: []string{"new", notes}}},
+		"a file that Git ignores, in a commit": {func(t *testing.T, root string) {
+			write(t, root, ignored, "x")
+			git(t, root, "add", "-f", ignored)
+			git(t, root, "commit", "-qm", "one", "--", ignored)
+		}, result{commits: []string{"one"}, committed: []string{ignored}}},
+		"another last commit": {func(t *testing.T, root string) { git(t, root, "commit", "-q", "--amend", "-m", "one") }, result{rewritten: true}},
+		"one commit less":     {func(t *testing.T, root string) { git(t, root, "reset", "-q", "--soft", "HEAD~") }, result{committed: []string{"last"}, loose: []string{"last"}, rewritten: true}},
+		"another branch":      {func(t *testing.T, root string) { git(t, root, "switch", "-qc", "other") }, result{branch: true}},
+		"no branch":           {func(t *testing.T, root string) { git(t, root, "switch", "-q", "--detach") }, result{branch: true}},
+
+		"a setting":           {func(t *testing.T, root string) { git(t, root, "config", "alias.x", "status") }, result{settings: true}},
+		"another hook":        {func(t *testing.T, root string) { write(t, root, ".git/hooks/pre-commit", "exit 0") }, result{settings: true}},
+		"a hook that runs":    {func(t *testing.T, root string) { must(t, os.Chmod(filepath.Join(root, ".git/hooks/old"), 0o755)) }, result{settings: true}},
+		"what Git leaves out": {func(t *testing.T, root string) { write(t, root, ".git/info/exclude", "bill*") }, result{settings: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := testrepo.New(t, "go")
+			write(t, root, ".gitignore", "*.log\n")
+			write(t, root, "last", "x")
+			for _, file := range []string{".gitignore", "last"} {
+				git(t, root, "add", file)
+				git(t, root, "commit", "-qm", file)
+			}
+			write(t, root, person, "person")
+			write(t, root, notes, "one")
+			write(t, root, ".git/hooks/old", "exit 0")
+			repository := gitx.Repository{Root: root}
+			before, err := repository.Snapshot(ignored, "none.md", notes)
+			must(t, err)
+
+			test.do(t, root)
+
+			got, err := repository.ChangesSince(before)
+			must(t, err)
+			var subjects []string
+			for _, sha := range got.Commits {
+				subjects = append(subjects, git(t, root, "show", "-s", "--format=%s", sha))
+			}
+			expectFiles(t, "the commits", subjects, test.want.commits)
+			expectFiles(t, "the files in them", got.Committed, test.want.committed)
+			expectFiles(t, "the other files", got.Loose, test.want.loose)
+			if flags := [3]bool{got.Branch, got.Rewritten, got.Settings}; flags != [3]bool{test.want.branch, test.want.rewritten, test.want.settings} {
+				t.Errorf("another branch, rewritten and settings are %v", flags)
+			}
+			expect(t, "HEAD", got.Head, git(t, root, "rev-parse", "HEAD"))
+		})
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A hook that the project keeps in Git is a file like any other, and one beside it is not.
+func TestTheHooksOfTheProject(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, root, "hooks/pre-commit", "exit 0")
+	git(t, root, "config", "core.hooksPath", "hooks")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-qm", "hooks", "--no-verify")
+	repository := gitx.Repository{Root: root}
+	before, err := repository.Snapshot()
+	must(t, err)
+
+	write(t, root, "hooks/pre-commit", "exit 1")
+	first, err := repository.ChangesSince(before)
+	must(t, err)
+	write(t, root, "hooks/pre-push", "exit 1")
+	second, err := repository.ChangesSince(before)
+	must(t, err)
+
+	if first.Settings || !second.Settings {
+		t.Errorf("the settings changed: %t with the hook in Git, %t with the other one", first.Settings, second.Settings)
+	}
+	expectFiles(t, "all files", second.Files(), []string{"hooks/pre-commit", "hooks/pre-push"})
+}

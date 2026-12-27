@@ -106,6 +106,30 @@ test_names_the_learnings_that_wait_for_stage_9() {
   has $'\nLearnings: L-002, L-004, L-007, L-009\n'
 }
 
+# The skill has no prompt. It works before there is a PROJECT.md, and is about no feature.
+test_prints_the_skill_that_writes_project_md() {
+  local word
+  project
+  git rm -qr "$home"
+  print - - project-discovery
+  expect_printed
+  [[ $text == "$(head -n 1 "$root/production-line.md")"* ]] || fail "the rules first"
+  has $'\n---\n\n# Project discovery\n'
+  has "$(tail -n 1 "$root/skills/project-discovery/SKILL.md")"
+  has "($root/templates/PROJECT.md)"
+  for word in 'name: project-discovery' '[FEATURE_DIR]' '[TASK_ID]' '../' SKILL.md; do
+    has_not "$word"
+  done
+}
+
+test_refuses_a_feature_or_a_task_for_project_discovery() {
+  project
+  print "$feature" - project-discovery
+  expect_problem "project-discovery has no feature"
+  print - T01 project-discovery
+  expect_problem "project-discovery has no feature and no task"
+}
+
 test_refuses_stage_9_without_a_learning_that_waits() {
   project
   print "$feature" - 9-apply-learnings
