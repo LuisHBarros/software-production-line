@@ -171,28 +171,46 @@ func TestEachStageRunsAlone(t *testing.T) {
 		if i == 5 { // stage 7 ran before
 			number = 2
 		}
-		if one.Number != number || one.Duration == nil || one.TokensIn == nil || *one.TokensIn != 1000 || one.Reason != nil || one.Task != nil {
-			t.Errorf("the attempt is %+v", one)
+		if one.Number != number {
+			t.Errorf("%s has the number %d, want %d", one.Stage, one.Number, number)
 		}
-		record, err := app.ReadAttempt(t.Context(), a.root, one)
-		if err != nil {
-			t.Fatal(err)
-		}
-		same(t, record.Log.Lines, []string{one.Stage + " is done."})
-		var said []string
-		for _, event := range record.Events {
-			said = append(said, event.Kind+" "+event.Text)
-		}
-		same(t, said, []string{"session == " + one.Stage, "result DONE: " + one.Stage})
+		a.isComplete(one)
+		isFresh(t, turns[i], one.Stage)
 	}
 	same(t, []string{attempts[4].BeforeSHA, known(attempts[4].AfterSHA)}, []string{before, after})
 	same(t, []string{attempts[0].Feature, attempts[6].Feature}, []string{goTips, ""})
 
-	found, err := app.ReadMetrics(t.Context(), a.root, app.MetricsFilter{})
-	if err != nil {
-		t.Fatal(err)
+	decided, committed := a.interventions()
+	same(t, decided, []string{"29 R-001 APPROVED", "6 L-001 APPROVED"})
+	// Those of stage 9 are not from a person.
+	same(t, committed, []string{"manual_commit no fixes yet", "manual_commit docs: approve FIX-001 of tips", "manual_commit docs: verify"})
+}
+
+// isComplete checks what the database has about an accepted attempt.
+func (a alone) isComplete(one app.Attempt) {
+	a.Helper()
+	if one.Duration == nil || one.TokensIn == nil || *one.TokensIn != 1000 || one.Reason != nil || one.Task != nil {
+		a.Errorf("the attempt is %+v", one)
 	}
-	var decided, committed []string
+	record, err := app.ReadAttempt(a.Context(), a.root, one)
+	if err != nil {
+		a.Fatal(err)
+	}
+	same(a.T, record.Log.Lines, []string{one.Stage + " is done."})
+	var said []string
+	for _, event := range record.Events {
+		said = append(said, event.Kind+" "+event.Text)
+	}
+	same(a.T, said, []string{"session == " + one.Stage, "result DONE: " + one.Stage})
+}
+
+// interventions are the lines and values of the decisions, and the commits of persons.
+func (a alone) interventions() (decided, committed []string) {
+	a.Helper()
+	found, err := app.ReadMetrics(a.Context(), a.root, app.MetricsFilter{})
+	if err != nil {
+		a.Fatal(err)
+	}
 	for _, one := range found.Decisions {
 		_, value, _ := strings.Cut(one.Evidence, ".md:")
 		decided = append(decided, value)
@@ -201,26 +219,24 @@ func TestEachStageRunsAlone(t *testing.T) {
 		_, subject, _ := strings.Cut(one.Evidence, ": ")
 		committed = append(committed, string(one.Kind)+" "+subject)
 	}
-	same(t, decided, []string{"29 R-001 APPROVED", "6 L-001 APPROVED"})
-	// Those of stage 9 are not from a person.
-	same(t, committed, []string{"manual_commit no fixes yet", "manual_commit docs: approve FIX-001 of tips", "manual_commit docs: verify"})
+	return decided, committed
+}
 
-	// Each session is a fresh one, and has the rules, its prompt and the skills.
-	for i, turn := range turns {
-		stage := attempts[i].Stage
-		heading := "\n# Stage " + stage[:1] + " — "
-		if stage == workflow.Discovery {
-			heading = "\n# Project discovery\n"
-		}
-		if turn.Stage != stage || turn.Interactive != "" || !strings.HasPrefix(turn.Message, "# Production line\n") || !strings.Contains(turn.Message, heading) {
-			t.Errorf("the session of %s is %+v", stage, turn)
-		}
-		if direct := strings.HasSuffix(turn.Message, "\n\nThis session is in direct-write mode.\n"); direct != (stage == workflow.Review) {
-			t.Errorf("%s is in direct-write mode: %t", stage, direct)
-		}
-		if commands := strings.Join(turn.Allowed, "\n"); !strings.HasPrefix(commands, "go\n") || !strings.Contains(commands, "/scripts/artifacts.sh\n") {
-			t.Errorf("%s may run\n%s", stage, commands)
-		}
+// isFresh checks that a session got the rules, the prompt of its stage and its commands, and is no turn of another one.
+func isFresh(t *testing.T, turn testagent.Turn, stage string) {
+	t.Helper()
+	heading := "\n# Stage " + stage[:1] + " — "
+	if stage == workflow.Discovery {
+		heading = "\n# Project discovery\n"
+	}
+	if turn.Stage != stage || turn.Interactive != "" || !strings.HasPrefix(turn.Message, "# Production line\n") || !strings.Contains(turn.Message, heading) {
+		t.Errorf("the session of %s is %+v", stage, turn)
+	}
+	if direct := strings.HasSuffix(turn.Message, "\n\nThis session is in direct-write mode.\n"); direct != (stage == workflow.Review) {
+		t.Errorf("%s is in direct-write mode: %t", stage, direct)
+	}
+	if commands := strings.Join(turn.Allowed, "\n"); !strings.HasPrefix(commands, "go\n") || !strings.Contains(commands, "/scripts/artifacts.sh\n") {
+		t.Errorf("%s may run\n%s", stage, commands)
 	}
 }
 
@@ -256,20 +272,8 @@ func TestAStageThatDoesMoreIsNotAccepted(t *testing.T) {
 				t.Errorf("the end is %+v, want the reason\n%s", end, reason)
 			}
 			same(t, a.changes(), test.changes)
-			var last session.Event
-			for seen := 0; ; {
-				var events []session.Event
-				if events, seen = one.Next(t.Context(), seen); len(events) == 0 {
-					break
-				}
-				for _, event := range events {
-					if event.Loop != nil {
-						last = event
-					}
-				}
-			}
-			if last.Loop.Kind != loop.Result || last.Loop.Outcome != "FAILED" || last.Loop.Reason != end.Failed.Error() {
-				t.Errorf("the last thing that is said is %+v", last.Loop)
+			if last := lastLine(t, one); last.Kind != loop.Result || last.Outcome != "FAILED" || last.Reason != end.Failed.Error() {
+				t.Errorf("the last thing that is said is %+v", last)
 			}
 			attempts := a.attempts()
 			if len(attempts) != 1 || !strings.HasSuffix(recordedAs(attempts[0]), " failed") || known(attempts[0].Reason) != end.Failed.Error() {
@@ -277,6 +281,20 @@ func TestAStageThatDoesMoreIsNotAccepted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// lastLine is the last thing that spl says about a session that is over.
+func lastLine(t *testing.T, one *session.Session) loop.Line {
+	t.Helper()
+	var last loop.Line
+	for events, seen := one.Next(t.Context(), 0); len(events) > 0; events, seen = one.Next(t.Context(), seen) {
+		for _, event := range events {
+			if event.Loop != nil {
+				last = *event.Loop
+			}
+		}
+	}
+	return last
 }
 
 func TestStoppingAStage(t *testing.T) {

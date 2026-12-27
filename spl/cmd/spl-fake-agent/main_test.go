@@ -359,14 +359,7 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 			p.stage(workflow.ApplyLearning)
 			left("", workflow.Nothing)
 			expect(t, "the commits", p.git("log", "--reverse", "--format=%s", "-2"), "test: prevent L-001\ndocs: L-001 is enforced")
-			if applied := read(t, filepath.Join(p.root, learnings)); !strings.Contains(applied, "- Enforcement commit: "+p.git("rev-parse", "HEAD~")+"\n") {
-				t.Errorf("the learnings are\n%s", applied)
-			}
-			check := exec.Command(clone(t, "scripts", "check.sh")) // the prevention has to fit the code
-			check.Dir = p.root
-			if got := finish(t, check); got.code != 0 {
-				t.Errorf("the checks end with %+v", got)
-			}
+			p.enforces(learnings)
 
 			var stages []string
 			for _, turn := range p.turns() {
@@ -374,6 +367,19 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 			}
 			expect(t, "the sessions", stages, []string{"0", "1", "2 T01", "3 T01", "4", "5", "5", "6 FIX-001", "7", "8", "9"})
 		})
+	}
+}
+
+// enforces checks what stage 9 left: the learnings name the commit with the prevention, and that fits the code.
+func (p *project) enforces(learnings string) {
+	p.Helper()
+	if applied := read(p.T, filepath.Join(p.root, learnings)); !strings.Contains(applied, "- Enforcement commit: "+p.git("rev-parse", "HEAD~")+"\n") {
+		p.Errorf("the learnings are\n%s", applied)
+	}
+	check := exec.Command(clone(p.T, "scripts", "check.sh"))
+	check.Dir = p.root
+	if got := finish(p.T, check); got.code != 0 {
+		p.Errorf("the checks end with %+v", got)
 	}
 }
 
