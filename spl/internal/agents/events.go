@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -27,6 +28,24 @@ type Event struct {
 	TokensOut *int64 `json:"tokens_out,omitzero"`
 	Cause     Cause  `json:"cause,omitzero"`
 	Text      string `json:"text,omitzero"`
+}
+
+// ReadEvent reads a line of that file. It is false if spl does not know the event, or if the line is none: after a full
+// disk one can be cut. A cause that spl does not know is Unknown.
+func ReadEvent(line []byte) (event Event, ok bool) {
+	if json.Unmarshal(line, &event) != nil || event.Version != 1 {
+		return Event{}, false
+	}
+	switch event.Event {
+	case Started, Output, Tooling, Waiting, Used:
+		return event, true
+	case Ended:
+		if !slices.Contains(causes, event.Cause) {
+			event.Cause = Unknown
+		}
+		return event, true
+	}
+	return Event{}, false
 }
 
 // The events, and the states of a tool.
@@ -215,6 +234,3 @@ func (r *recorder) close() {
 		r.file = nil
 	}
 }
-
-// ReadEvent reads a line with an event. It is empty so far.
-func ReadEvent([]byte) (Event, bool) { return Event{}, false }

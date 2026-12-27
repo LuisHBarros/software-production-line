@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"regexp"
 	"slices"
@@ -234,6 +235,11 @@ func (s *session) play(resume, message string) (code int, asked bool) {
 		signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 		defer signal.Stop(signals)
 	}
+	if s.step.Leaves {
+		if err := s.leaves(); err != nil {
+			return s.breaks(err), false
+		}
+	}
 	s.event(agents.Event{Event: agents.Started, Session: s.turn.Session, Model: s.model()})
 	if s.step.Asks != "" {
 		s.answers(s.step.Asks)
@@ -270,7 +276,7 @@ func (s *session) stops(signals <-chan os.Signal) int {
 	}
 	cause, code := agents.Cause(s.step.Cause), failed
 	if s.step.Hangs {
-		longest := cmp.Or(time.Duration(s.script.Limit)*time.Second, limit)
+		longest := s.limit()
 		select {
 		case received := <-signals:
 			cause, code = agents.Cancelled, bySignal+int(received.(syscall.Signal))
@@ -285,6 +291,23 @@ func (s *session) stops(signals <-chan os.Signal) int {
 	}
 	s.fails(code, cause, Causes[string(cause)])
 	return code
+}
+
+// limit is how long something that waits may stay.
+func (s *session) limit() time.Duration {
+	return cmp.Or(time.Duration(s.script.Limit)*time.Second, limit)
+}
+
+// leaves starts a process that does not end with the session.
+func (s *session) leaves() error {
+	left := exec.Command("/bin/sleep", fmt.Sprint(s.limit().Seconds()))
+	left.Stdout, left.Stderr = os.Stdout, os.Stderr // so it also keeps the output open
+	left.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := left.Start(); err != nil {
+		return err
+	}
+	s.turn.Left = left.Process.Pid
+	return errors.Join(s.agent.save(s.turn), left.Process.Release())
 }
 
 // does does all the work of a stage.

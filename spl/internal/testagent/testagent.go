@@ -55,7 +55,7 @@ type Step struct {
 	Halfway bool `json:"halfway,omitzero"`
 	// Hangs lets the session wait where it stops, until a signal cancels it.
 	Hangs bool `json:"hangs,omitzero"`
-	// Leaves lets the session leave a process behind. Nothing does it so far.
+	// Leaves lets the session leave a process behind, which has left its process group. It ends after the Limit.
 	Leaves bool `json:"leaves,omitzero"`
 	// Cause lets the session fail with one of Causes. Without Halfway it has not changed anything before.
 	Cause string `json:"cause,omitzero"`

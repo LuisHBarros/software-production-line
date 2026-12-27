@@ -139,7 +139,7 @@ func (s Session) run(command []string, to *screen) (result, error) {
 		}
 	}()
 
-	from := &pipe{file: ours}
+	from := &Pipe{File: ours}
 	copied := make(chan struct{})
 	go func() {
 		defer close(copied)
@@ -147,7 +147,7 @@ func (s Session) run(command []string, to *screen) (result, error) {
 		ours.Close() // the agent sees that nobody takes its output any more
 	}()
 	_ = cmd.Wait() // the exit code says all that the error does
-	from.end()
+	from.End()
 	<-copied
 	state := cmd.ProcessState.Sys().(syscall.WaitStatus)
 	end := End{Code: state.ExitStatus()}
@@ -196,26 +196,27 @@ const (
 	held = 1 << 20
 )
 
-// pipe is the output of the agent. It ends with the agent.
-type pipe struct {
-	file  *os.File
+// Pipe is the output of a program. It ends with that program, also if something else still has it open.
+type Pipe struct {
+	File  *os.File
 	ended atomic.Bool
 	rest  int // how much came after the end
 }
 
-func (p *pipe) end() {
+// End says that the program has ended. What it printed before can still be read.
+func (p *Pipe) End() {
 	p.ended.Store(true)
-	p.file.SetReadDeadline(time.Now().Add(silence)) // for a read that waits already
+	p.File.SetReadDeadline(time.Now().Add(silence)) // for a read that waits already
 }
 
-func (p *pipe) Read(buffer []byte) (int, error) {
+func (p *Pipe) Read(buffer []byte) (int, error) {
 	if p.ended.Load() {
 		if p.rest > held {
 			return 0, io.EOF
 		}
-		p.file.SetReadDeadline(time.Now().Add(silence))
+		p.File.SetReadDeadline(time.Now().Add(silence))
 	}
-	n, err := p.file.Read(buffer)
+	n, err := p.File.Read(buffer)
 	if p.ended.Load() {
 		p.rest += n
 	}

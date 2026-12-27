@@ -1,11 +1,8 @@
 package loop
 
 import (
-	"bytes"
 	"encoding/json/v2"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -110,32 +107,20 @@ func (e loopEvent) result() (Line, bool) {
 }
 
 // eventsFile gets the events of one run.
-type eventsFile struct {
-	path   string
-	file   *os.File
-	buffer []byte
-	rest   []byte // the start of a line whose end is not there yet
-	broken bool   // nothing more is read
-}
+type eventsFile struct{ *store.PrivateFile }
 
 func newEventsFile(directory string) (*eventsFile, error) {
-	path, err := privateFile(directory, "events")
+	file, err := store.NewPrivateFile(directory, "events")
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		os.RemoveAll(filepath.Dir(path))
-		return nil, err
-	}
-	return &eventsFile{path: path, file: file, buffer: make([]byte, 32<<10)}, nil
+	return &eventsFile{file}, nil
 }
 
 // remove ends the use of the file.
 func (f *eventsFile) remove() {
 	if f != nil {
-		f.file.Close()
-		os.RemoveAll(filepath.Dir(f.path))
+		f.Remove()
 	}
 }
 
@@ -146,28 +131,5 @@ func (f *eventsFile) environment(variables []string) []string {
 	if f == nil {
 		return variables
 	}
-	return append(variables, eventsVariable+"="+f.path)
-}
-
-// next has the lines that came since the last time. A line without an end is not complete, and waits.
-func (f *eventsFile) next() (lines []string) {
-	for !f.broken {
-		// An error is like the end of the file: then the end of the run is missing.
-		n, _ := f.file.Read(f.buffer)
-		if n == 0 {
-			break
-		}
-		piece := f.buffer[:n]
-		for {
-			line, rest, whole := bytes.Cut(piece, []byte("\n"))
-			f.rest = append(f.rest, line...)
-			if !whole {
-				break
-			}
-			lines = append(lines, string(f.rest))
-			f.rest, piece = f.rest[:0], rest
-		}
-		f.broken = len(f.rest) > longest // the loop writes no such line
-	}
-	return lines
+	return append(variables, eventsVariable+"="+f.Path)
 }
