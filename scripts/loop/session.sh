@@ -15,10 +15,12 @@ project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 stage_timeout= # the setting Stage timeout, set by read_settings
 session_file= # the file that gets the events of the sessions, set by take_session_file
 
-# Before the first check, so that only the adapter gets the variable.
+# Before the loop starts anything, so that only the adapter gets the variable.
 take_session_file() {
   session_file=${PL_SESSION_FILE:-}
   unset PL_SESSION_FILE
+  # The loop goes to another directory.
+  [[ -z $session_file || $session_file == /* ]] || session_file=$PWD/$session_file
 }
 
 run_session() { # <task> <stage>

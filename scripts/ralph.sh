@@ -25,6 +25,7 @@ max= # tasks to finish at most, set by read_arguments
 main() {
   local id
   take_events_file
+  take_session_file
   read_arguments "$@"
   exec 2>&1
   trap 'fail "an unexpected error"' EXIT
@@ -39,7 +40,6 @@ main() {
   require_feature_branch
   require_no_changes
   require_current_sources
-  take_session_file
 
   state=$(state_file)
   check_last_session
