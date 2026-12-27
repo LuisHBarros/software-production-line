@@ -1,0 +1,14 @@
+diff --git a/test/duration.test.ts b/test/duration.test.ts
+index 0fbc04a..94c4660 100644
+--- a/test/duration.test.ts
++++ b/test/duration.test.ts
+@@ -12,3 +12,9 @@ test('format leaves out the units that are zero', () => {
+   assert.equal(duration.format(3600), '1h');
+   assert.equal(duration.format(0), '0s');
+ });
++
++test('parse refuses text that is not a duration', () => {
++  for (const text of ['5 minutes', '1h 30', '']) {
++    assert.throws(() => duration.parse(text), /not a duration/, text);
++  }
++});
