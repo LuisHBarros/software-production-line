@@ -7,6 +7,9 @@ type Decision struct {
 	Source
 	Of    string // Status, or the ID of a finding or a learning
 	Value string // APPROVED, REJECTED or DEFERRED, and for DecisionIn any other too
+	// Title is the one of the finding or the learning, and End its last line. Only DecisionIn has them.
+	Title string
+	End   int
 }
 
 // Decisions has the decisions in the text of a file, for example of an older commit. The name says what the

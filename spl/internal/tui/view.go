@@ -19,16 +19,8 @@ func (m model) View() tea.View {
 	if m.width == 0 { // the size comes with the first message
 		return view
 	}
-	if m.comparing && !m.help && m.diff.ready() {
-		view.SetContent(m.diff.view() + "\n" + m.footer(false))
-		return view
-	}
-	if m.measuring && !m.comparing && !m.help && m.metrics.ready() {
-		view.SetContent(m.metrics.view() + "\n" + m.footer(false))
-		return view
-	}
-	if m.deciding && !m.help && m.decision.ready() {
-		view.SetContent(m.decision.view() + "\n" + m.footer(false))
+	if text, ok := m.cover(); ok {
+		view.SetContent(text + "\n" + m.footer(false))
 		return view
 	}
 	lines, chosen := m.body()
@@ -41,6 +33,28 @@ func (m model) View() tea.View {
 	lines = lines[min(top, len(lines)):min(top+rows, len(lines))]
 	view.SetContent(strings.Join(lines, "\n") + strings.Repeat("\n", rows-len(lines)+1) + footer)
 	return view
+}
+
+// cover is a screen over the home screen that draws its rows itself. The others, and all of them while there is nothing
+// to show, have a body.
+func (m model) cover() (text string, ok bool) {
+	switch {
+	case m.help:
+	case m.deciding:
+		if m.decision.ready() {
+			return m.decision.view(), true
+		}
+	case m.comparing && m.diff.ready():
+		text = m.diff.view()
+		if m.diff.below() > 0 {
+			text += "\n" + m.decision.panel()
+		}
+		return text, true
+	case m.comparing:
+	case m.measuring && m.metrics.ready():
+		return m.metrics.view(), true
+	}
+	return "", false
 }
 
 // inList says if the screen over the home screen is a list with a chosen line.
@@ -64,10 +78,10 @@ func (m model) body() (lines []string, chosen int) {
 	switch {
 	case m.help:
 		return keysPanel(m.keys(), inner(width)).draw(width), 0
-	case m.comparing:
-		return m.diff.body(width)
 	case m.deciding:
 		return m.decision.body(width), 0
+	case m.comparing:
+		return m.diff.body(width)
 	case m.reviewing:
 		return m.findings.body(width)
 	case m.measuring:
@@ -100,10 +114,12 @@ func (m model) body() (lines []string, chosen int) {
 // keys is the help of the screen.
 func (m model) keys() [][2]string {
 	switch {
-	case m.comparing:
-		return diffHelp
 	case m.deciding:
 		return decisionHelp
+	case m.comparing && m.diff.finding != nil:
+		return findingHelp
+	case m.comparing:
+		return diffHelp
 	case m.reviewing:
 		return findingsHelp
 	case m.measuring && m.metrics.inside:

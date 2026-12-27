@@ -31,6 +31,8 @@ func TestReadReview(t *testing.T) {
 	reviewed := app.Point{Name: "reviewed", Label: "Reviewed commit", SHA: project.output("rev-parse", "main")}
 	got, err := app.ReadReview(t.Context(), project.root, tips, nil)
 	expect(t, got, &app.Review{
+		File: tips + "/REVIEW.md",
+
 		Reviewed: reviewed, To: app.Point{Name: "head", Label: "HEAD", SHA: head},
 		Findings: []app.Finding{
 			{ID: "R-001", Title: "Split loses cents", Severity: "P1", Decision: "APPROVED", File: "bill.go:8",

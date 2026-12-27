@@ -26,13 +26,16 @@ type Question struct {
 	Note    string // what the person has to know before, or empty
 	Choices []Choice
 	Files   []ShownFile // the first one has the decision
+	// Besides is what else the commit changes in a file with many findings or learnings, or empty.
+	Besides string
+	Title   string // of the finding or the learning
 	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
 	Changes []Hunk
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
 	asked    bool   // the requirements have a criterion, or it is about something else
-	before   string // the text in the last commit that Changes start from
+	before   string // the text of the first file in the last commit, if Changes or Besides are about that
 }
 
 // Choice is a value that a person can give.
@@ -48,6 +51,7 @@ type ShownFile struct {
 	Line int // the one with the decision, or 0
 	// Start is the line where the part begins that the decision is about. It is 1 if that is the whole file.
 	Start int
+	End   int // the last line of that part with a text, or 0 if it goes on to the end of the file
 }
 
 // SameAs says if a person sees the same in both, so that a key can still be about what they saw.
@@ -63,8 +67,9 @@ func (f ShownFile) Lines() []string {
 
 // Decided is a decision that is in Git.
 type Decided struct {
-	What string // "approve the plan of tips", for example
-	SHA  string
+	What  string // "approve the plan of tips", for example
+	Value string
+	SHA   string
 	// Problem is what went wrong after the commit, and what the person has to do. It is empty if nothing did.
 	Problem string
 }
@@ -139,8 +144,11 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 		return nil, err
 	}
 	q.Value, q.Files[0].Line = oneLine(now.Value), now.Line
-	if of != "Status" {
-		q.Files[0].Start = headingAbove(q.Files[0])
+	if of != wholeFile {
+		q.Files[0].Start, q.Files[0].End, q.Title = headingAbove(q.Files[0]), lastText(q.Files[0], now.End), now.Title
+		if err := q.aboutTheRest(); err != nil {
+			return nil, err
+		}
 	}
 	if path.Base(file) == requirementsName {
 		q.aboutThePlan()
@@ -179,6 +187,15 @@ func headingAbove(file ShownFile) int {
 		}
 	}
 	return 1
+}
+
+// lastText is the last line up to this one that is not empty.
+func lastText(file ShownFile, line int) int {
+	lines := file.Lines()
+	for line > file.Line && strings.TrimSpace(lines[line-1]) == "" {
+		line--
+	}
+	return line
 }
 
 // placeOf is the file from the root of the project, without links in its directory, as Git knows it.
@@ -305,7 +322,7 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	if sha == "" {
 		return nil, err
 	}
-	decided := &Decided{What: what, SHA: sha}
+	decided := &Decided{What: what, Value: value, SHA: sha}
 	if err != nil {
 		decided.Problem = err.Error()
 	}

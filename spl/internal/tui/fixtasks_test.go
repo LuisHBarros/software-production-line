@@ -13,17 +13,30 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/tui"
 )
 
-// afterStage5 is a project whose fix tasks a simulated session has just written. Nobody has committed them.
-func afterStage5(t *testing.T) string {
+// built is a project whose tasks are done and that has a review.
+func built(t *testing.T) string {
 	t.Helper()
 	project := proposed(t) // for the person at the terminal
 	replace(t, project, planFile, "- Status: PROPOSED", "- Status: APPROVED")
 	tasks, _, _ := strings.Cut(text(t, project, tasksFile), "\n## Review fixes")
 	write(t, project, tasksFile, strings.Replace(tasks, "- [ ] T01", "- [x] T01", 1))
 	commit(t, project, "docs: T01 is done")
+	return project
+}
+
+// afterStage5 is a project whose fix tasks a simulated session has just written. Nobody has committed them.
+func afterStage5(t *testing.T) string {
+	t.Helper()
+	project := built(t)
 	p := use(t, project, sizes[0])
 	contains(t, p.screen(), "5-fix-planning")
+	planFixes(t, project)
+	return project
+}
 
+// planFixes is the simulated session of stage 5.
+func planFixes(t *testing.T, project string) {
+	t.Helper()
 	program := filepath.Join(t.TempDir(), "spl-fake-agent")
 	if out, err := exec.Command("go", "build", "-o", program, "../../cmd/spl-fake-agent").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
@@ -40,7 +53,6 @@ func afterStage5(t *testing.T) string {
 	if out, err := session.CombinedOutput(); err != nil {
 		t.Fatalf("the session: %v\n%s", err, out)
 	}
-	return project
 }
 
 func TestFixTasksAreShownAsADiff(t *testing.T) {
@@ -120,4 +132,37 @@ func TestDecideOpensTheFixTasks(t *testing.T) {
 	p.resize(sizes[0])
 	p.run(p.app.Init())
 	contains(t, p.screen(), "FIX-001 of tips", "a approve")
+}
+
+// Each decision has only its own file in its commit, also while the other file waits, and the screens do not mix them up.
+func TestAFindingBesideItsDiffAndThenItsFixTask(t *testing.T) {
+	project := built(t)
+	replace(t, project, reviewFile, "- Decision: APPROVED", "- Decision: PENDING")
+	replace(t, project, "bill.go", "package bill\n", "package bill\n\n// A line above.\n")
+	commit(t, project, "docs: review, and a comment")
+
+	p := use(t, project, sizes[1])
+	p.press(letter('f'), enter, letter('a'))
+	contains(t, p.screen(), "── ✓ docs: approve R-001 of tips", "- Decision: APPROVED")
+	contains(t, message(t, project), "docs: approve R-001 of tips")
+	p.press(escape, escape)
+	contains(t, p.screen(), "5-fix-planning")
+	planFixes(t, project)
+	p.press(letter('r'), enter)
+	contains(t, p.screen(), "FIX-001 of tips · now not committed", "+ - [ ] FIX-001 — Split the remainder too")
+	lacks(t, p.screen(), "Also commits", "R-001 of tips")
+
+	p.press(escape, letter('f'), enter, letter('d')) // the fix task still waits
+	contains(t, message(t, project), "docs: defer R-001 of tips")
+	if got := files(t, project); got != reviewFile {
+		t.Errorf("the decision commits %q", got)
+	}
+	p.press(letter('a'), escape, escape)
+	contains(t, p.screen(), toDecide+"FIX-001")
+	p.press(enter, letter('a'))
+	contains(t, message(t, project), "docs: approve FIX-001 of tips")
+	if got := files(t, project); got != tasksFile {
+		t.Errorf("the decision commits %q", got)
+	}
+	contains(t, p.screen(), "6-fix-execution FIX-001")
 }

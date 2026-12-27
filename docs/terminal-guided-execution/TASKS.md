@@ -356,7 +356,7 @@ and the quality gates pass.
   Verification:
   - An end-to-end test per fixture that presses Continue and decides until DONE.
 
-- [ ] T14 — Decide findings next to their diff
+- [x] T14 — Decide findings next to their diff
 
   Requirements: AC-07, AC-08
   Depends on: T09
