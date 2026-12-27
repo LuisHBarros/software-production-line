@@ -213,6 +213,12 @@ func expectFree(t *testing.T, root string) {
 	expect(t, "the files of the session", left, []string(nil))
 }
 
+// expectNext checks that the next session starts at once.
+func expectNext(t *testing.T, service *session.Service, root string) {
+	t.Helper()
+	stage(t, service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, "")}).Wait()
+}
+
 const reviewed = `4-review agent started
 4-review agent tool started
 4-review agent tool ended
@@ -594,6 +600,82 @@ func TestTheEventsOfALoop(t *testing.T) {
 	expect(t, "what one gets that comes later", all(t, one), events)
 	expect(t, "the end", one.Wait(), session.End{})
 	expectOnlyTheRecord(t, root)
+	expectNext(t, &service, root)
+}
+
+// Only the second session has a tool with events.
+func TestASessionOfTheLoopWithoutEvents(t *testing.T) {
+	root, agent := simulated(t)
+	quiet := scripted(t, `[[ $PL_STAGE != 2-test ]] || unset PL_SESSION_FILE
+exec '`+agent.Adapter(t, "first")+`' "$@"`)
+	var service session.Service
+	one, err := service.StartLoop(recorded(t, root, ralph(t), "--agent", quiet, tips, "1"))
+	must(t, err)
+	t.Cleanup(func() { one.Stop() })
+	expect(t, "the events", told(all(t, one)), `T01 2-test loop session T01 2-test
+T01 2-test loop red T01
+T01 2-test loop accepted T01 2-test
+T01 3-build loop session T01 3-build
+T01 3-build agent started
+T01 3-build agent tool started
+T01 3-build agent tool ended
+T01 3-build agent output
+T01 3-build agent usage
+T01 3-build agent ended none
+T01 3-build loop accepted T01 3-build
+T01 3-build loop result LIMIT
+T01 3-build ends with 0, stopped false`)
+}
+
+// The agents say what they do also if spl cannot open its database, and then nobody hears the loop.
+func TestTheEventsOfALoopWithoutARecord(t *testing.T) {
+	root, agent := simulated(t, testagent.Step{Stage: "3-build", Hangs: true})
+	var service session.Service
+	l := recorded(t, root, ralph(t), "--agent", agent.Adapter(t, "first"), tips, "1")
+	l.Recorder = nil
+	one, err := service.StartLoop(l)
+	must(t, err)
+	t.Cleanup(func() { one.Stop() })
+	until(t, one, func(event session.Event) bool {
+		return started(event) && event.Task == "T01" && event.Stage == "3-build"
+	})
+	must(t, one.Stop())
+	expect(t, "the events", told(all(t, one)), `T01 2-test agent started
+T01 2-test agent tool started
+T01 2-test agent tool ended
+T01 2-test agent output
+T01 2-test agent usage
+T01 2-test agent ended none
+T01 3-build agent started
+T01 3-build agent ended cancelled
+T01 3-build ends with 1, stopped true`)
+}
+
+// Whoever kills only the script leaves its session behind, which goes on. The end says so, and a stop still works.
+func TestALoopThatIsKilledLeavesItsSession(t *testing.T) {
+	root := testrepo.New(t, "go")
+	directory := t.TempDir()
+	var service session.Service
+	one, err := service.StartLoop(recorded(t, root, ralph(t), "--agent", scripted(t, `loop=$(compgen -e PL_LOOP_); loop=${loop#PL_LOOP_}
+echo "${loop%_*}" >'`+directory+`/loop'; echo $$ >'`+directory+`/agent'; exec sleep 60`), tips, "1"))
+	must(t, err)
+	agent := numberIn(t, filepath.Join(directory, "agent"))
+	defer syscall.Kill(agent, syscall.SIGKILL)
+	must(t, syscall.Kill(numberIn(t, filepath.Join(directory, "loop")), syscall.SIGKILL))
+
+	end := one.Wait()
+
+	if end.Code != 137 || end.Stopped || end.Problem == nil || !strings.Contains(end.Problem.Error(), strconv.Itoa(agent)) || !runs(agent) {
+		t.Errorf("it ends with %+v, and the agent %d runs: %t", end, agent, runs(agent))
+	}
+	if _, err := service.Start(session.Stage{Root: root, Stage: workflow.Review, Adapter: "none"}); !errors.Is(err, session.ErrBusy) {
+		t.Errorf("a start beside the session that is left: %v", err)
+	}
+	for range 2 {
+		expect(t, "a stop after it", one.Stop(), nil)
+		expectGone(t, agent)
+	}
+	expectNext(t, &service, root)
 }
 
 func expectOnlyTheRecord(t *testing.T, root string) {
@@ -617,6 +699,7 @@ T01 2-test loop result T01 2-test CANCELLED
 T01 2-test ends with 1, stopped true`)
 	expectGone(t, turns(t, agent)[0].Left)
 	expectFree(t, root)
+	expectNext(t, &service, root)
 }
 
 // A loop that does not end by itself is killed, and with it what it started.
@@ -713,6 +796,34 @@ printf '%s\n' '{"v":1,"event":"output","text":"it is '"$MADE_UP_PASSWORD"'"}' >>
 	}
 	if strings.Count(said, "it is [redacted]\n") != 2 || strings.Contains(said, "bWFkZ") {
 		t.Errorf("the events say\n%s", said)
+	}
+}
+
+// Each text of an adapter or of the loop can have one.
+func TestNoFieldOfAnEventHasASecret(t *testing.T) {
+	root := testrepo.New(t, "go")
+	t.Setenv("MADE_UP_PASSWORD", "correct-horse-battery")
+	var service session.Service
+	events := all(t, stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Conversation: true, Adapter: scripted(t, `s=$MADE_UP_PASSWORD
+for event in started output tool waiting usage ended; do
+  echo '{"v":1,"event":"'$event'","task":"'$s'","stage":"'$s'","session":"'$s'","model":"'$s'","name":"'$s'","state":"'$s'","cause":"'$s'","text":"'$s'"}'
+done >>"$PL_SESSION_FILE"`)}))
+	// This is what a loop does, in the file for its events.
+	l := recorded(t, root, scripted(t, `s=$MADE_UP_PASSWORD
+printf '%s\n' '{"v":1,"event":"start"}' '{"v":1,"event":"warning","text":"it is '$s'"}' '{"v":1,"event":"new","about":"'$s'"}' \
+  '{"v":1,"event":"red","task":"T01","valid":false,"reason":"it is '$s'","evidence":"'$s'"}' \
+  '{"v":1,"event":"end","outcome":"FAILED","task":"T01","stage":"2-test","reason":"it is '$s'"}' >>"$PL_EVENTS_FILE"
+echo '{"v":1,"event":"started","task":"'$s'","stage":"'$s'"}' >>"$PL_SESSION_FILE"; exit 1`), "--agent", "none", tips)
+	one, err := service.StartLoop(l)
+	must(t, err)
+	events = append(events, all(t, one)...)
+	if len(events) != 6+1+4+1+1 {
+		t.Errorf("there are %d events:\n%s", len(events), told(events))
+	}
+	for _, event := range events {
+		if said := fmt.Sprintf("%s %s %+v %+v", event.Task, event.Stage, event.Agent, event.Loop); strings.Contains(said, "horse") {
+			t.Error(said)
+		}
 	}
 }
 

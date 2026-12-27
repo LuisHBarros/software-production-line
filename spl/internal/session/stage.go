@@ -104,7 +104,7 @@ func (s *Service) runStage(stage Stage, locked *os.File, release func()) (*Sessi
 		process.signal(syscall.SIGTERM)
 		time.AfterFunc(s.stagePatience(), func() { process.signal(syscall.SIGKILL) })
 	}
-	feed := newFeed(session, file)
+	feed := newFeed(session, file, false)
 	go feed.run()
 	var copied sync.WaitGroup
 	for _, output := range outputs {

@@ -14,60 +14,126 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
 
-// The first lines of an agent can be there before spl knows that the loop has started its session. A line that was cut
-// by a full disk, and one of a newer version, say nothing.
-func TestALineIsAboutTheSessionThatWroteIt(t *testing.T) {
+// watched is the feed of a loop, and what its tests do with it.
+type watched struct {
+	*testing.T
+	*feed
+}
+
+func newWatched(t *testing.T, recorded bool) watched {
+	t.Helper()
 	file, err := store.NewPrivateFile(t.TempDir(), "session")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer file.Remove()
-	one := newSession(nil, redact.New(nil))
-	feed := newFeed(one, file)
-	writes := func(lines ...string) {
-		t.Helper()
-		to, err := os.OpenFile(file.Path, os.O_APPEND|os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer to.Close()
-		for _, line := range lines {
-			fmt.Fprintln(to, line)
-		}
-	}
-	hears := func(kind loop.Kind, stage string) {
-		feed.hears(time.Now(), loop.Line{Kind: kind, Task: "T01", Stage: stage})
-	}
-	begin, done := `{"v":1,"event":"started"}`, `{"v":1,"event":"ended","cause":"none"}`
+	t.Cleanup(file.Remove)
+	return watched{t, newFeed(newSession(nil, redact.New(nil)), file, recorded)}
+}
 
-	hears(loop.Warning, "")
-	writes(begin)
-	feed.passes()
-	hears(loop.Session, "2-test")
-	feed.passes()
-	writes(`{"v":1,"event":"output","te`, `{"v":2,"event":"output"}`, `{"v":1,"event":"something new"}`, done, begin)
-	hears(loop.Red, "")
-	hears(loop.Accepted, "2-test")
-	feed.passes()
-	writes(done)
-	feed.passes()
-	hears(loop.Session, "3-build")
-	writes(begin)
-	feed.passes()
-	feed.agents(true)
+// writes adds lines as agents do.
+func (w watched) writes(lines ...string) {
+	w.Helper()
+	to, err := os.OpenFile(w.file.Path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		w.Fatal(err)
+	}
+	defer to.Close()
+	for _, line := range lines {
+		fmt.Fprintln(to, line)
+	}
+}
 
+func (w watched) says(kind loop.Kind, stage string) {
+	w.hears(time.Now(), loop.Line{Kind: kind, Task: "T01", Stage: stage})
+}
+
+// expect checks the events so far, each with its stage.
+func (w watched) expect(want string) {
+	w.Helper()
 	var got []string
-	events, _ := one.Next(t.Context(), 0)
-	for _, event := range events {
+	for _, event := range w.session.events {
 		if event.Loop != nil {
 			got = append(got, event.Stage+" "+string(event.Loop.Kind))
 		} else {
 			got = append(got, event.Stage+" "+event.Agent.Event)
 		}
 	}
-	want := " warning,2-test session,2-test started,2-test ended,2-test red,2-test accepted,3-build session,3-build started,3-build ended,3-build started"
 	if strings.Join(got, ",") != want {
-		t.Errorf("the events are\n%s\nwant\n%s", strings.Join(got, ","), want)
+		w.Errorf("the events are\n%s\nwant\n%s", strings.Join(got, ","), want)
+	}
+}
+
+const (
+	begin = `{"v":1,"event":"started"}`
+	done  = `{"v":1,"event":"ended","cause":"none"}`
+)
+
+// of is a line of an adapter that names its session.
+func of(stage, line string) string {
+	return strings.Replace(line, `,"event"`, `,"task":"T01","stage":"`+stage+`","event"`, 1)
+}
+
+// The first lines of an agent can be there before spl knows that the loop has started its session. A line that was cut
+// by a full disk, and one of a newer version, say nothing.
+func TestALineIsAboutTheSessionThatWroteIt(t *testing.T) {
+	w := newWatched(t, true)
+	w.says(loop.Warning, "")
+	w.writes(begin)
+	w.passes()
+	w.says(loop.Session, "2-test")
+	w.passes()
+	w.writes(`{"v":1,"event":"output","te`, `{"v":2,"event":"output"}`, `{"v":1,"event":"something new"}`, done, begin)
+	w.says(loop.Red, "")
+	w.says(loop.Accepted, "2-test")
+	w.passes()
+	w.writes(done)
+	w.passes()
+	w.says(loop.Session, "3-build")
+	w.writes(begin)
+	w.passes()
+	w.agents(true)
+	w.expect(" warning,2-test session,2-test started,2-test ended,2-test red,2-test accepted,3-build session,3-build started,3-build ended,3-build started")
+}
+
+// The tool of a session can have no events. Then there is no end after which the next ones are of another session.
+func TestTheNextSessionNamesItself(t *testing.T) {
+	w := newWatched(t, true)
+	w.says(loop.Session, "2-test")
+	w.passes()
+	w.writes(of("3-build", begin))
+	w.passes()
+	w.expect("2-test session")
+	w.says(loop.Accepted, "2-test")
+	w.says(loop.Session, "3-build")
+	w.passes()
+	w.writes(of("2-test", begin), of("3-build", done)) // something of the first one is late
+	w.passes()
+	w.expect("2-test session,2-test accepted,3-build session,3-build started,2-test started,3-build ended")
+}
+
+// Nobody waits for ever for what the loop does not say.
+func TestTheEventsOfAnAgentDoNotWaitForEver(t *testing.T) {
+	for name, one := range map[string]struct {
+		recorded bool
+		line     string
+		want     string
+	}{
+		"a session that the loop does not name": {true, of("3-build", begin), "3-build started"},
+		"nobody names it":                       {true, begin, " started"},
+		"no record":                             {false, of("3-build", begin), "3-build started"},
+		"no record, and nobody names it":        {false, begin, " started"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWatched(t, one.recorded)
+			w.writes(one.line)
+			w.passes()
+			if one.recorded {
+				w.expect("")
+				w.patience = 0
+				w.passes()
+			}
+			w.expect(one.want)
+		})
 	}
 }
 

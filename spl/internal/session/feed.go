@@ -14,6 +14,7 @@ const often = 100 * time.Millisecond
 
 // feed turns what the agents of a session write into its file, and what the loop does, into the events of the session.
 type feed struct {
+	patience    time.Duration
 	session     *Session
 	file        *store.PrivateFile // or nil
 	loop        bool
@@ -37,7 +38,8 @@ type heard struct {
 	line loop.Line
 }
 
-func newFeed(session *Session, file *store.PrivateFile) *feed {
+// recorded says if spl hears what the loop does.
+func newFeed(session *Session, file *store.PrivateFile, recorded bool) *feed {
 	f := &feed{session: session, file: file, loop: session.stage == nil, last: make(chan struct{}), written: make(chan struct{})}
 	if f.loop {
 		f.ended = true // whatever comes is for the first session

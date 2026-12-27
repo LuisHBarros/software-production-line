@@ -288,15 +288,15 @@ events_alone() { # <tool> <words> <event>
   expect_seen "$words"
   ! grep PL_SESSION "$T/variables" || fail "no variable for the events"
   grep -qxF "$event" "$T/events" || fail "$event in the events, not $(<"$T/events")"
-  [[ $(tail -n 1 "$T/events") == '{"v":1,"event":"ended","cause":"unknown"}' ]] || fail "the end of the session"
+  [[ $(tail -n 1 "$T/events") == '{"v":1,"event":"ended","task":"T01","stage":"2-test","cause":"unknown"}' ]] || fail "the end of the session"
   [[ ! -e $T/usage ]] || fail "no usage file"
 }
 test_claude_reports_what_it_does() {
-  events_alone claude $'The test is committed.\nIt fails as it should.' '{"v":1,"event":"tool","name":"Bash","state":"started"}'
+  events_alone claude $'The test is committed.\nIt fails as it should.' '{"v":1,"event":"tool","task":"T01","stage":"2-test","name":"Bash","state":"started"}'
 }
 test_codex_reports_what_it_does() {
   events_alone codex "Repo contains docs, sdk, and examples directories." \
-    '{"v":1,"event":"tool","name":"command_execution","state":"started"}'
+    '{"v":1,"event":"tool","task":"T01","stage":"2-test","name":"command_execution","state":"started"}'
 }
 
 events_and_usage() { # <tool>
@@ -307,7 +307,7 @@ events_and_usage() { # <tool>
   starts "$tool"
   expect_code 0
   ! grep PL_ "$T/variables" | grep -v '^PL_\(ALLOWED_COMMANDS\|STAGE\|TASK\)$' || fail "no other variable"
-  grep -q '^{"v":1,"event":"usage","tokens_in":' "$T/events" || fail "the tokens in the events"
+  grep -q '^{"v":1,"event":"usage","task":"T01","stage":"2-test","tokens_in":' "$T/events" || fail "the tokens in the events"
   ! grep -q '"tokens_in":null' "$T/usage" || fail "the tokens in the usage file"
 }
 test_claude_reports_events_and_usage() { events_and_usage claude; }

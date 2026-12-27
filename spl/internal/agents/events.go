@@ -19,6 +19,8 @@ const EventsVariable = "PL_SESSION_FILE"
 type Event struct {
 	Version int    `json:"v"` // set by whoever writes the line
 	Event   string `json:"event"`
+	Task    string `json:"task,omitzero"` // of the session. All sessions of a loop write to one file
+	Stage   string `json:"stage,omitzero"`
 	Session string `json:"session,omitzero"` // the ID that the tool gave it, to go on with it
 	Model   string `json:"model,omitzero"`   // as the tool reports it
 	Name    string `json:"name,omitzero"`    // of a tool of the agent, as the agent calls it

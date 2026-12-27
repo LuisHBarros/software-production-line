@@ -56,7 +56,7 @@ func (s *Service) runLoop(l Loop, release func()) (*Session, error) {
 	if file != nil {
 		l.Variables = append(l.Variables, agents.EventsVariable+"="+file.Path)
 	}
-	feed := newFeed(session, file)
+	feed := newFeed(session, file, l.Recorder != nil)
 	l.Heard = feed.hears
 	stop := make(chan os.Signal, 2)
 	l.Stop = stop

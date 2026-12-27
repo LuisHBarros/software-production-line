@@ -417,3 +417,18 @@ func TestAVeryLongText(t *testing.T) {
 		})
 	}
 }
+
+// All sessions of a loop write to the same file, and only the lines can say which one it was.
+func TestEveryEventNamesItsSession(t *testing.T) {
+	program, directory := agent(t, prints(t, recorded(t, "claude.jsonl")))
+	got, _ := eventsIn(t, directory, agents.Session{Tool: "claude", Command: []string{program, "-p"}, Task: "T01", Stage: "2-test"})
+	lines := strings.Split(strings.TrimSpace(got), "\n")
+	if len(lines) < 5 {
+		t.Errorf("there are only %d events", len(lines))
+	}
+	for _, line := range lines {
+		if event, ok := agents.ReadEvent([]byte(line)); !ok || event.Task != "T01" || event.Stage != "2-test" {
+			t.Errorf("this one does not: %s", line)
+		}
+	}
+}
