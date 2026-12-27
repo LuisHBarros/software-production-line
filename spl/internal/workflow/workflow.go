@@ -87,8 +87,9 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 		return NextAction{}, err
 	}
 	f := &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
-	if status := f.setting("Status"); status.Text != approved {
-		return NextAction{Stage: Decide, Reason: notApproved(status)}, ctx.Err()
+	if status := f.setting(theStatus); status.Text != approved {
+		next, _ := decide(status.Source, theStatus, notApproved(status))
+		return next, ctx.Err()
 	}
 	f.keep(ctx.Err())
 	f.read(feature)
@@ -108,6 +109,9 @@ const (
 	rejected = "REJECTED"
 	deferred = "DEFERRED"
 )
+
+// theStatus is what a person decides about a whole file.
+const theStatus = "Status"
 
 // facts is what the rules decide from. It keeps the first error, and asks nothing more after it.
 type facts struct {

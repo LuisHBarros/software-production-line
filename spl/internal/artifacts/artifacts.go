@@ -329,6 +329,16 @@ func (e entry) value(prefixes ...string) Value {
 	return value
 }
 
+// beforeItsSections is a learning without them. They are about it, and do not have its fields.
+func (e entry) beforeItsSections() entry {
+	for i := e.first; i < e.end; i++ {
+		if subsection.MatchString(e.document.lines[i]) {
+			e.end = i
+		}
+	}
+	return e
+}
+
 func (d *document) findings() []Finding {
 	var found []Finding
 	for _, e := range d.entries(findingTitle) {
@@ -357,12 +367,7 @@ func (d *document) verified() []Verified {
 func (d *document) learnings() []Learning {
 	var found []Learning
 	for _, e := range d.entries(learningTitle) {
-		// The sections of a learning are about it, and do not have its fields.
-		for i := e.first; i < e.end; i++ {
-			if subsection.MatchString(d.lines[i]) {
-				e.end = i
-			}
-		}
+		e = e.beforeItsSections()
 		found = append(found, Learning{
 			Source: e.Source, ID: e.id, Title: e.title,
 			Status:      e.value("- Status:"),

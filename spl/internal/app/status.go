@@ -209,5 +209,5 @@ func next(ctx context.Context, root, feature string) (*Next, error) {
 	for _, blocker := range action.Blockers {
 		blockers = append(blockers, Blocker{Kind: string(blocker.Kind), Reason: blocker.Reason})
 	}
-	return &Next{Stage: action.Stage, Task: action.Task, Reason: action.Reason, Blockers: blockers}, nil
+	return &Next{Stage: action.Stage, Task: action.Task, Reason: action.Reason, Blockers: blockers, File: action.File, Of: action.Of}, nil
 }

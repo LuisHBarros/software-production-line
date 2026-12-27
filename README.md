@@ -297,6 +297,9 @@ Run the commands in your project:
   directory, the name of the branch says which feature.
 - `spl diff <from> <to>` prints what changed between two points: `merge-base`, `reviewed` or `verified` (the
   commits in `REVIEW.md` and `VERIFICATION.md`), a fix such as `FIX-001`, `head`, `worktree`, or any commit.
+- `spl decide <file> <id> <status>` shows a file with something that you decide, and
+  [writes the decision](#deciding) when you press the key for it. The ID is that of a finding or a learning, or
+  `Status` for the whole file.
 - `spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]` runs
   [the loop](#the-loop) and records it. The arguments, the output and the exit code are those of `ralph.sh`.
 - `spl import <feature-dir>` adds the sessions and decisions that only the commits of the branch show.
@@ -307,6 +310,7 @@ Run the commands in your project:
 ```sh
 spl status
 spl diff merge-base worktree
+spl decide .production-line/features/bookmarks/PLAN.md Status APPROVED
 spl loop .production-line/features/bookmarks 3
 spl import .production-line/features/bookmarks
 spl metrics --feature .production-line/features/bookmarks
@@ -322,10 +326,32 @@ spl metrics --export csv > ~/metrics.csv
 | | Home | The next stage or decision, and what blocks it |
 | `d` | Diff | What the feature changes, or the difference between two other points |
 | `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line |
+| `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
 
 `?` shows all keys of a screen, `esc` goes back and `q` quits. The home screen reads the status again when
 you come back to it, and when you press `r`.
+
+### Deciding
+
+**Only you decide, with a key.** If the next step is a decision, `enter` on the home screen opens it. It shows the
+files as they will be committed, and these keys write the value, check it with `scripts/artifacts.sh` and commit:
+
+| Key | Value | For | Commit |
+| --- | --- | --- | --- |
+| `a` | `APPROVED` | The requirements, the plan, `PROJECT.md`, a finding or a learning | That file. `PLAN.md` and `TASKS.md` go together |
+| `c` | `PROPOSED` | The requirements or the plan, to ask for changes | The same, with your text in the message |
+| `r` | `REJECTED` | All but `PROJECT.md`. The requirements and the plan need a reason | The same, with your reason in the message |
+| `d` | `DEFERRED` | A finding or a learning | That file |
+
+`spl decide` opens the same screen for one of them, with only the key for the status that you name. So there is no way
+to decide in a script: `spl` refuses without a terminal, and in a session of an agent (if `PL_TASK` or `PL_STAGE` is
+set).
+
+`spl` never pushes, and commits nothing else. It also refuses if a file changed since you saw it, and then shows the
+new version, if other files are staged, if a loop is running, and if `HEAD` is on no branch. If the artifact check or a
+hook of your project fails, the file is as before. Each version of a plan that you approved, sent back or rejected is a
+commit, and the loop starts only with an approved one.
 
 ### What it records
 

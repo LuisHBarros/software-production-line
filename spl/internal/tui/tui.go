@@ -12,7 +12,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen, and the findings, the metrics and the diff that can be over it.
+// model is the home screen, and the findings, the metrics, the diff and the decision that can be over it.
 type model struct {
 	directory     string
 	width, height int
@@ -35,12 +35,21 @@ type model struct {
 	metrics   metrics
 	comparing bool // the screen is the diff
 	diff      diff
+	deciding  bool // the screen is a decision
+	decision  decision
+	alone     bool   // there is only that one, and the app ends after it
+	decided   string // the last decision, until the person goes on
 }
 
 // New is the app for the project that has this directory.
 func New(directory string) tea.Model { return model{directory: directory} }
 
-func (m model) Init() tea.Cmd { return m.request() }
+func (m model) Init() tea.Cmd {
+	if m.alone {
+		return m.decision.request()
+	}
+	return m.request()
+}
 
 type statusMsg struct {
 	asked  int
@@ -115,6 +124,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.diff, _ = m.diff.update(msg)
 		m.metrics = m.metrics.resize(msg.Width, msg.Height)
+		m.decision = m.decision.resize(msg.Width, msg.Height)
 		m = m.scroll(0)
 	case statusMsg:
 		m = m.set(msg)
@@ -126,10 +136,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.metrics = m.metrics.set(msg)
 	case attemptMsg:
 		m.metrics.attempt = m.metrics.attempt.set(msg)
+	case questionMsg:
+		m.decision = m.decision.set(msg)
+	case decidedMsg:
+		return m.setDecided(msg)
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	default:
 		var cmd tea.Cmd
+		if m.deciding {
+			m.decision, cmd = m.decision.typed(msg)
+			return m, cmd
+		}
 		m.diff, cmd = m.diff.update(msg)
 		return m, cmd
 	}
@@ -137,8 +155,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	typing := m.comparing && m.diff.search.typing
+	typing := m.comparing && m.diff.search.typing || m.deciding && m.decision.typing()
 	switch {
+	case m.deciding && m.decision.stop != nil:
+		return m.pressWriting(msg)
 	case key.Matches(msg, stopKey), key.Matches(msg, quitKey) && !typing:
 		return m, tea.Quit
 	case key.Matches(msg, helpKey) && !typing, m.help && key.Matches(msg, backKey):
@@ -156,17 +176,20 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // isCovered says if another screen is over the home screen.
-func (m model) isCovered() bool { return m.comparing || m.reviewing || m.measuring }
+func (m model) isCovered() bool { return m.comparing || m.reviewing || m.measuring || m.deciding }
 
 // pressCover handles a key on the screen that is over the home screen. The way back reads the status
 // again, because it can be old by now.
 func (m model) pressCover(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.offset = 0
 	m, cmd := m.pressTop(msg)
-	if !m.isCovered() {
-		return m.read(m.wanted)
+	switch {
+	case m.isCovered():
+		return m, cmd
+	case m.alone:
+		return m, tea.Quit
 	}
-	return m, cmd
+	return m.read(m.wanted)
 }
 
 // pressTop handles a key on the one of these screens that the person sees.
@@ -176,6 +199,10 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.diff, cmd, m.comparing = m.diff.press(msg)
 		return m, cmd
+	case m.deciding:
+		var cmd tea.Cmd
+		m.decision, cmd, m.deciding = m.decision.press(msg)
+		return m, cmd
 	case m.reviewing:
 		return m.pressFindings(msg)
 	}
@@ -184,7 +211,10 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 
 func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	m.decided = ""
 	switch {
+	case key.Matches(msg, openKey) && m.canDecide():
+		return m.openDecision()
 	case key.Matches(msg, openKey) && m.choosing():
 		feature := m.status.Features[m.cursor]
 		m.status, m.offset = nil, 0
@@ -248,6 +278,8 @@ func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
 	case m.comparing && m.diff.picker == nil:
 		err = m.diff.err
 	case m.comparing:
+	case m.deciding:
+		err = m.decision.err
 	case m.measuring:
 		err = m.metrics.problem()
 	case m.findings.picker == nil:

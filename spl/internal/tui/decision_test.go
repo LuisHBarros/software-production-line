@@ -132,7 +132,10 @@ func TestARequestNeedsItsText(t *testing.T) {
 			if got := message(t, project); got != before {
 				t.Fatalf("without a text it commits %q", got)
 			}
+			// The text is still there after esc, for whoever presses it by mistake.
 			p.press(letter(char))
+			contains(t, p.screen(), "┃ x")
+			p.press(tea.KeyPressMsg{Code: tea.KeyBackspace})
 			p.write("No quiet a, r or q?")
 			p.press(enter)
 			p.send(tea.PasteMsg{Content: "Two lines"})

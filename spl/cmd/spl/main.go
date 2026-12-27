@@ -1,4 +1,4 @@
-// Command spl shows where a feature of the production line stands, and runs its loop.
+// Command spl shows where a feature of the production line stands, writes the decisions of a person, and runs its loop.
 package main
 
 import (
@@ -34,6 +34,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return metrics(args[1:], stdout, stderr)
 	case len(args) == 2 && args[0] == "import" && !strings.HasPrefix(args[1], "-"):
 		return history(args[1], stdout, stderr)
+	case len(args) > 0 && args[0] == "decide":
+		return decide(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "loop":
 		return loop(args[1:], stdout, stderr)
 	case len(args) > 2 && args[0] == "usage":
@@ -67,6 +69,7 @@ func version(stdout, stderr io.Writer) int {
 func usage(stderr io.Writer) int {
 	show(stderr, "%s", "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
+		"       spl decide <file> <id> <status> (in a terminal: shows the file, and a key of yours decides)\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
 		"       spl import <feature-dir> (adds the sessions and decisions that only the commits of the branch show)\n"+
 		"       spl metrics [--export json|csv] [--feature <dir>] [--risk <risk>] [--stage <stage>] [--model <model>]\n"+

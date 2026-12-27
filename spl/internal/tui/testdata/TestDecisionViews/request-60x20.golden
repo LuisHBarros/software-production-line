@@ -1,0 +1,20 @@
+the plan of tips · now PROPOSED
+╭─ .production-line/features/tips/PLAN.md ─────────────────╮
+│ # Tips                                                   │
+│                                                          │
+│ - Status: PROPOSED                                       │
+│                                                          │
+│ ## Problem                                               │
+│                                                          │
+│ More than before.                                        │
+│                                                          │
+│ A tip has to be calculated by hand before the bill is    │
+│ split.                                                   │
+│                                                          │
+What has to change?
+┃ No                                                        
+┃ ?                                                         
+┃                                                           
+┃                                                           
+┃                                                           
+ctrl+s commit • enter new line • esc back

@@ -1,9 +1,397 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
+)
 
 // Decide is the app with only the screen for one decision. A key gives this value, and it ends after that.
-func Decide(directory, file, of, value string) tea.Model { return New(directory) }
+func Decide(directory, file, of, value string) tea.Model {
+	m := model{directory: directory, deciding: true, alone: true}
+	m.decision.directory, m.decision.file, m.decision.of, m.decision.only = directory, file, of, value
+	return m
+}
 
 // Decided says what the person decided there, or is empty.
-func Decided(app tea.Model) string { return "" }
+func Decided(ended tea.Model) string {
+	if m, ok := ended.(model); ok {
+		return m.decided
+	}
+	return ""
+}
+
+// decision is the screen with what a person decides: the files, as they will be committed, and a key for each value.
+type decision struct {
+	directory, file, of string
+	only                string // the one value of spl decide, or empty
+
+	width, height int
+	question      *app.Question // nil until it is read
+	err           error         // of reading it
+	notice        string        // why the last key decided nothing
+	// The files are not as they were when the person looked. No key decides until they have seen that.
+	unseen bool
+
+	sheet  *sheet
+	start  int // the line of the sheet where the part with the decision starts
+	offset int // the first line of the sheet on the screen
+
+	value   string // the one that the person gives a reason for, or empty
+	reason  textarea.Model
+	missing bool // they wanted to go on without one
+
+	stop     context.CancelFunc // takes back what is being written, and is nil if that is nothing
+	quitting bool               // after that
+
+	// The number of the last request. An answer to an earlier one comes too late.
+	asked int
+}
+
+type questionMsg struct {
+	asked    int
+	question *app.Question
+	err      error
+}
+
+type decidedMsg struct {
+	decided *app.Decided
+	err     error
+}
+
+// choice is a value with its key.
+type choice struct {
+	key        key.Binding
+	name, does string
+	asks       string // for the reason
+}
+
+var choices = map[string]choice{
+	app.Approved: {bind("a"), "a", "approve", ""},
+	app.Proposed: {bind("c"), "c", "revise", "What has to change?"},
+	app.Rejected: {bind("r"), "r", "reject", "Why not?"},
+	app.Deferred: {bind("d"), "d", "defer", ""},
+}
+
+func (d decision) open(directory, file, of string) (decision, tea.Cmd) {
+	return decision{directory: directory, file: file, of: of, width: d.width, height: d.height, asked: d.asked}.read()
+}
+
+func (d decision) read() (decision, tea.Cmd) {
+	d.asked++
+	return d, d.request()
+}
+
+func (d decision) request() tea.Cmd {
+	asked, directory, file, of := d.asked, d.directory, d.file, d.of
+	return func() tea.Msg {
+		question, err := app.ReadQuestion(context.Background(), directory, file, of)
+		return questionMsg{asked, question, err}
+	}
+}
+
+func (d decision) set(msg questionMsg) decision {
+	if msg.asked != d.asked {
+		return d
+	}
+	before := d.question
+	d.question, d.err = msg.question, msg.err
+	if d.err != nil {
+		return d
+	}
+	d.unseen = before != nil && !slices.Equal(before.Files, d.question.Files)
+	d.sheet = nil
+	d = d.arrange()
+	d.offset = 0
+	if d.notice == "" && d.question.Note == "" {
+		d.offset = min(d.start, d.sheet.lastTop(d.rows()))
+	}
+	return d
+}
+
+func (d decision) resize(width, height int) decision {
+	d.width, d.height = width, height
+	return d.arrange()
+}
+
+// arrange makes the lines again, with the same block at the top.
+func (d decision) arrange() decision {
+	if d.value != "" {
+		d.reason.SetWidth(max(d.width, narrowest))
+		d.reason.SetHeight(min(max(d.height/4, 1), 8))
+	}
+	if d.question == nil {
+		return d
+	}
+	before := d.sheet
+	d.sheet, d.start = d.newSheet()
+	if before != nil && before.width != d.sheet.width {
+		d.offset = d.sheet.starts[before.at(d.offset)]
+	}
+	d.offset = min(d.offset, d.sheet.lastTop(d.rows()))
+	return d
+}
+
+func (d decision) newSheet() (s *sheet, start int) {
+	s = &sheet{width: max(d.width, narrowest)}
+	width := inner(s.width)
+	if d.notice != "" {
+		s.box("Nothing was decided", func() { s.lines(entry(bad, "✗ ", d.notice, width)...) })
+	}
+	if d.question.Note != "" {
+		s.box("Before you approve", func() { s.lines(app.Wrap(d.question.Note, width)...) })
+	}
+	for i, file := range d.question.Files {
+		s.box(file.Name, func() {
+			lines := file.Lines()
+			if i == 0 {
+				s.long(lines[:file.Start-1])
+				if start = s.height; file.Start == 1 {
+					start-- // with the name of the file
+				}
+				s.long(lines[file.Start-1 : file.Line-1])
+				s.lines(styled(accent, app.Wrap(lines[file.Line-1], width))...)
+				lines = lines[file.Line:]
+			}
+			s.long(lines)
+		})
+	}
+	return s, start
+}
+
+func styled(style lipgloss.Style, lines []string) []string {
+	for i, line := range lines {
+		lines[i] = style.Render(line)
+	}
+	return lines
+}
+
+func (d decision) ready() bool { return d.err == nil && d.question != nil }
+
+func (d decision) typing() bool { return d.ready() && d.value != "" && d.stop == nil }
+
+// rows is what the title, the reason and the footer leave for the files.
+func (d decision) rows() int {
+	rows := d.height - 2
+	if d.typing() {
+		rows -= d.reason.Height() + 1
+	}
+	return max(rows, 1)
+}
+
+// values are the ones that a key gives now.
+func (d decision) values() []app.Choice {
+	if !d.ready() || d.unseen || d.stop != nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(d.question.Choices), func(one app.Choice) bool {
+		return d.only != "" && one.Value != d.only
+	})
+}
+
+// press handles a key. It returns false for one that leaves the screen.
+func (d decision) press(msg tea.KeyPressMsg) (next decision, cmd tea.Cmd, stays bool) {
+	switch {
+	case d.stop != nil: // until the decision is in Git
+		return d, nil, true
+	case d.typing():
+		next, cmd = d.pressTyping(msg)
+		return next, cmd, true
+	case key.Matches(msg, backKey):
+		return d, nil, false
+	case !d.ready():
+		return d, nil, true
+	case d.unseen && key.Matches(msg, openKey):
+		d.unseen, d.notice = false, ""
+		return d.arrange(), nil, true
+	}
+	for _, one := range d.values() {
+		if !key.Matches(msg, choices[one.Value].key) {
+			continue
+		}
+		if one.NeedsReason {
+			return d.ask(one.Value), nil, true
+		}
+		next, cmd = d.decide(one.Value)
+		return next, cmd, true
+	}
+	return d.scroll(msg), nil, true
+}
+
+func (d decision) scroll(msg tea.KeyPressMsg) decision {
+	last := d.sheet.lastTop(d.rows())
+	switch {
+	case key.Matches(msg, upKey):
+		d.offset--
+	case key.Matches(msg, downKey):
+		d.offset++
+	case key.Matches(msg, pageUpKey):
+		d.offset -= d.rows()
+	case key.Matches(msg, pageDownKey):
+		d.offset += d.rows()
+	case key.Matches(msg, startKey):
+		d.offset = 0
+	case key.Matches(msg, endKey):
+		d.offset = last
+	case key.Matches(msg, nextHunkKey):
+		d.offset = d.sheet.nextBox(d.offset)
+	case key.Matches(msg, lastHunkKey):
+		d.offset = d.sheet.lastBox(d.offset)
+	}
+	d.offset = min(max(d.offset, 0), last)
+	return d
+}
+
+// ask lets the person type the reason. What they typed before is still there, also if it was refused.
+func (d decision) ask(value string) decision {
+	text := d.reason.Value()
+	d.reason = textarea.New()
+	d.reason.Prompt, d.reason.ShowLineNumbers = "┃ ", false
+	d.reason.SetStyles(textarea.Styles{})
+	d.reason.Focus()
+	d.reason.SetValue(text)
+	d.value, d.notice, d.missing = value, "", false
+	return d.arrange()
+}
+
+func (d decision) pressTyping(msg tea.KeyPressMsg) (decision, tea.Cmd) {
+	switch {
+	case key.Matches(msg, commitKey) && strings.TrimSpace(d.reason.Value()) == "":
+		d.missing = true
+		return d, nil
+	case key.Matches(msg, commitKey):
+		return d.decide(d.value)
+	case key.Matches(msg, backKey):
+		d.value = ""
+		return d.arrange(), nil
+	}
+	return d.typed(msg)
+}
+
+// typed passes on a key or what the person pastes, which goes nowhere else.
+func (d decision) typed(msg tea.Msg) (decision, tea.Cmd) {
+	if !d.typing() {
+		return d, nil
+	}
+	var cmd tea.Cmd
+	d.reason, cmd = d.reason.Update(msg)
+	d.missing = false
+	return d, cmd
+}
+
+func (d decision) decide(value string) (decision, tea.Cmd) {
+	reason := ""
+	if d.value != "" {
+		reason = d.reason.Value()
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	d.stop, d.notice = stop, ""
+	question := d.question
+	return d, func() tea.Msg {
+		defer stop()
+		decided, err := question.Decide(ctx, value, reason)
+		return decidedMsg{decided, err}
+	}
+}
+
+// refused shows why nothing was decided, and the files as they are now.
+func (d decision) refused(err error) (decision, tea.Cmd) {
+	d.stop, d.value, d.notice = nil, "", err.Error()
+	return d.read()
+}
+
+func (d decision) view() string {
+	title := d.question.What + dot + "now " + known(&d.question.Value, "")
+	if d.stop != nil {
+		title = "Writing the decision…"
+	}
+	title = ansi.Truncate(app.Visible(title), max(d.width, narrowest), "…")
+	text := bold.Render(title) + "\n" + d.sheet.view(d.offset, d.rows(), none)
+	if d.typing() {
+		asks := bold.Render(choices[d.value].asks)
+		if d.missing {
+			asks += bad.Render(" It needs a reason")
+		}
+		text += "\n" + asks + "\n" + d.reason.View()
+	}
+	return text
+}
+
+// body is the screen while there is nothing to decide.
+func (d decision) body(width int) []string {
+	if d.err != nil {
+		return errorPanel(d.err, inner(width)).draw(width)
+	}
+	return []string{faint.Render("Reading the files…")}
+}
+
+// hints fit in 60 columns with those for the help and to quit.
+func (d decision) hints(overflows bool) []key.Binding {
+	back := hint("esc", "back")
+	switch {
+	case d.stop != nil:
+		return []key.Binding{hint("ctrl+c", "take it back and quit")}
+	case d.typing():
+		return []key.Binding{hint("ctrl+s", "commit"), hint("enter", "new line"), hint("esc", "back")}
+	case !d.ready():
+		return append(scrollHint(overflows), back, helpHint, quitHint)
+	case d.unseen:
+		return []key.Binding{hint("enter", "decide on the new version"), back, quitHint}
+	}
+	var hints []key.Binding
+	for _, one := range d.values() {
+		hints = append(hints, hint(choices[one.Value].name, choices[one.Value].does))
+	}
+	if d.width >= widest {
+		hints = append(hints, hint("↑/↓", "scroll"), hint("tab", "file"))
+	}
+	return append(hints, back, helpHint, quitHint)
+}
+
+// openDecision opens the decision that comes next.
+func (m model) openDecision() (model, tea.Cmd) {
+	var cmd tea.Cmd
+	m.deciding, m.offset = true, 0
+	m.decision, cmd = m.decision.open(m.directory, m.status.Next.File, m.status.Next.Of)
+	return m, cmd
+}
+
+// canDecide says if the next action is a decision that has a screen.
+func (m model) canDecide() bool {
+	return !m.help && m.err == nil && m.status != nil && m.status.Next != nil && m.status.Next.File != ""
+}
+
+// pressWriting handles a key while spl writes a decision. Quitting in the middle would leave a half of it.
+func (m model) pressWriting(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if key.Matches(msg, stopKey) {
+		m.decision.stop()
+		m.decision.quitting = true
+	}
+	return m, nil
+}
+
+func (m model) setDecided(msg decidedMsg) (tea.Model, tea.Cmd) {
+	quitting := m.decision.quitting
+	var cmd tea.Cmd
+	if msg.err != nil {
+		m.decision, cmd = m.decision.refused(msg.err)
+	} else {
+		m.decided = fmt.Sprintf("docs: %s (%.10s)", msg.decided.What, msg.decided.SHA)
+		m.deciding, m.decision.stop = false, nil
+		m, cmd = m.read(m.wanted)
+		quitting = quitting || m.alone
+	}
+	if quitting {
+		return m, tea.Quit
+	}
+	return m, cmd
+}

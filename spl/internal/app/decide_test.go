@@ -325,7 +325,7 @@ func TestAnEditDuringTheDecision(t *testing.T) {
 			if !strings.HasSuffix(r.read(file), "\nmine\n") {
 				t.Errorf("the edit is lost:\n%s", r.read(file))
 			}
-			if file != planFile && r.asks(planFile, "Status").Value != "PROPOSED" {
+			if r.asks(planFile, "Status").Value != "PROPOSED" {
 				t.Error("the plan is approved")
 			}
 		})
