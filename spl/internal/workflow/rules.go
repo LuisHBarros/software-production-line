@@ -11,7 +11,7 @@ import (
 // next asks the rules in the order of the stages. The first one with an answer decides.
 func (f *facts) next() NextAction {
 	for _, rule := range []func() (NextAction, bool){
-		f.planning, f.openTask, f.review, f.fixes, f.verification, f.learning,
+		f.requirements, f.planning, f.openTask, f.review, f.fixes, f.verification, f.learning,
 	} {
 		if !f.ok() {
 			return NextAction{}
@@ -33,20 +33,48 @@ func goOn() (NextAction, bool) { return NextAction{}, false }
 
 // component says that only a component was reviewed, which has no plan and no tasks. Its other
 // findings become a new request.
-func (f *facts) component() bool { return f.Plan == nil && len(f.Tasks) == 0 && f.Review != nil }
+func (f *facts) component() bool { return !f.planned() && f.Requirements == nil && f.Review != nil }
 
-// planning has the rules for stages 0 and 1. The requirements are only in the chat until there is a
-// plan, so nothing tells if they are approved.
+func (f *facts) planned() bool { return f.Plan != nil || len(f.Tasks) > 0 }
+
+const noPlan = ": there is no plan"
+
+// requirements has the rules for stage 0. Without a REQUIREMENTS.md they are only in the chat until there
+// is a plan, so nothing tells if they are approved. With one it comes before the plan, also if that is
+// there already: whoever opens the requirements again wants another plan.
+func (f *facts) requirements() (NextAction, bool) {
+	if f.Requirements == nil {
+		if f.planned() || f.component() {
+			return goOn()
+		}
+		return is(Requirements, "", f.name("PLAN.md")+noPlan)
+	}
+	status := f.Requirements.Status
+	switch {
+	case status.Text == approved:
+		return goOn()
+	case status.Text == rejected:
+		return is(Requirements, "", isRejected(status))
+	case len(f.Requirements.Criteria) == 0: // the file has only the request
+		return is(Requirements, "", at(status.Source, "the Status is %s, and there are no acceptance criteria",
+			orMissing(status.Text)))
+	}
+	return is(Decide, "", notApproved(status))
+}
+
+// planning has the rules for stage 1 and the approval of the plan.
 func (f *facts) planning() (NextAction, bool) {
 	switch {
 	case f.component():
 		return goOn()
-	case f.Plan == nil && len(f.Tasks) == 0:
-		return is(Requirements, "", f.name("PLAN.md")+": there is no plan")
+	case !f.planned():
+		return is(Plan, "", f.name("PLAN.md")+noPlan)
 	case f.Plan == nil:
 		return is(Plan, "", f.name("PLAN.md")+": there are tasks, but no plan")
 	case len(f.Tasks) == 0:
 		return is(Plan, "", f.name("TASKS.md")+": there are no tasks")
+	case f.Plan.Status.Text == rejected:
+		return is(Plan, "", isRejected(f.Plan.Status))
 	case f.Plan.Status.Text != approved:
 		return is(Decide, "", notApproved(f.Plan.Status))
 	}

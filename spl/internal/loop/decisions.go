@@ -224,10 +224,10 @@ func (h *history) decisions(one *commit, sets []artifacts.Decision) []store.Inte
 	return found
 }
 
-// isOfAFeature says if a file has the decisions of one feature: the one with its directory.
-func isOfAFeature(file string) bool {
-	return filepath.Base(file) == "PLAN.md" || filepath.Base(file) == "REVIEW.md"
-}
+// ofAFeature are the files with the decisions of one feature: the one with their directory.
+var ofAFeature = []string{"REQUIREMENTS.md", "PLAN.md", "REVIEW.md"}
+
+func isOfAFeature(file string) bool { return slices.Contains(ofAFeature, filepath.Base(file)) }
 
 // onlyNew leaves out what the database has got in the meantime, from a run of another feature that read the
 // same commits. A commit is a manual one only once, and a decision counts for one feature.

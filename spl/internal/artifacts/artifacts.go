@@ -150,6 +150,9 @@ func Read(root, feature, learnings string) (*Feature, error) {
 		return nil, fmt.Errorf("there is no directory %s (path from the repository root)", feature)
 	}
 	found := &Feature{}
+	if doc := in.read(directory + "/REQUIREMENTS.md"); doc != nil {
+		found.Requirements = &Requirements{Status: doc.setting("Status"), Criteria: doc.criteria()}
+	}
 	if doc := in.read(directory + "/PLAN.md"); doc != nil {
 		found.Plan = &Plan{Status: doc.setting("Status"), Criteria: doc.criteria()}
 	}

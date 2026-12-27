@@ -82,13 +82,17 @@ require() {
   done
 }
 
-# check_status <file>: a status that is there is PROPOSED or APPROVED.
+unknown_status() { # <file> <status> <those that it can have>
+  echo "$1:$(line_of "$1" Status): unknown Status $2: use $3"
+}
+
+# check_status <PROJECT.md>: a status that is there is PROPOSED or APPROVED.
 check_status() {
   local status
   status=$(setting_in "$1" Status)
   case $status in
     PROPOSED | APPROVED | '') ;;
-    *) echo "$1:$(line_of "$1" Status): unknown Status $status: use PROPOSED or APPROVED" ;;
+    *) unknown_status "$1" "$status" "PROPOSED or APPROVED" ;;
   esac
 }
 
@@ -177,9 +181,15 @@ check_run() {
     }' <"$1" | sort -t: -k2,2n -s
 }
 
+# check_plan <PLAN.md or REQUIREMENTS.md>: a person can also reject these.
 check_plan() {
+  local status
   require "$1" Status
-  check_status "$1"
+  status=$(setting_in "$1" Status)
+  case $status in
+    PROPOSED | APPROVED | REJECTED | '') ;;
+    *) unknown_status "$1" "$status" "PROPOSED, APPROVED or REJECTED" ;;
+  esac
   # Only in this section: others may have a list with one line for each criterion.
   file=$1 awk "$common"'
     /^##? / { criteria = /^## Acceptance Criteria/ }
@@ -397,7 +407,8 @@ check_all() {
 
   [[ -n $feature ]] || return 0
   local plan=$feature/PLAN.md tasks=$feature/TASKS.md review=$feature/REVIEW.md
-  local verification=$feature/VERIFICATION.md
+  local verification=$feature/VERIFICATION.md requirements=$feature/REQUIREMENTS.md
+  if [[ -f $requirements ]]; then check_plan "$requirements"; fi
   if [[ -f $plan ]]; then check_plan "$plan"; fi
   if [[ -f $tasks ]]; then check_tasks "$tasks" "$plan" "$review"; fi
   if [[ -f $review ]]; then check_review "$review"; fi
