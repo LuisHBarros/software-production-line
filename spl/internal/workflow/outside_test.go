@@ -181,23 +181,18 @@ func TestWhatAStageMayLeave(t *testing.T) {
 			r.write(learnings, learned)
 			r.remove(review)
 			r.save("")
-			if test.stage != workflow.ApplyLearning { // that one does not start beside changes
+			switch {
+			case test.before != nil:
+				test.before(r)
+			case test.stage != workflow.ApplyLearning: // that one does not start beside changes
 				r.write("notes.md", "one")
 				r.git("add", "notes.md")
-			}
-			if test.before != nil {
-				test.before(r)
 			}
 
 			left := r.left(test.stage, func() { test.do(r) })
 
-			if left.Missing != test.missing || len(left.Problems) != len(test.problems) {
-				t.Fatalf("missing is %q, and the problems are %q", left.Missing, left.Problems)
-			}
-			for i, part := range test.problems {
-				if !strings.Contains(left.Problems[i], part) {
-					t.Errorf("the problem is %q, without %q", left.Problems[i], part)
-				}
+			if !slices.EqualFunc(left.Problems, test.problems, strings.Contains) || left.Missing != test.missing {
+				t.Errorf("missing is %q, and the problems are %q, want %q", left.Missing, left.Problems, test.problems)
 			}
 		})
 	}
