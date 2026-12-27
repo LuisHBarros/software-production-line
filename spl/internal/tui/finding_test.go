@@ -419,7 +419,7 @@ func TestAFindingWithTheIDOfAnother(t *testing.T) {
 	p.press(enter)
 	p.expectRow(viewRow, "── R-001 stale")
 	contains(t, p.screen(), another, "Split loses cents", "esc back")
-	lacks(t, p.screen(), "a approve", "### R-001")
+	lacks(t, p.screen(), "a approve", "### R-001", "· now ") // that is the value of the other one
 	p.press(letter('a'), letter('r'), letter('d'))
 	if head(t, project) != before {
 		t.Fatalf("it commits %q", message(t, project))

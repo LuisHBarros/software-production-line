@@ -392,7 +392,7 @@ func (d decision) title() string {
 		return "Writing the decision…"
 	case d.last != nil:
 		return "✓ " + d.last.text
-	case d.question != nil:
+	case d.ready():
 		return app.Visible(d.question.What + dot + "now " + known(&d.question.Value, ""))
 	}
 	return "The finding"
