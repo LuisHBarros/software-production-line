@@ -19,7 +19,7 @@ project_override=${PRODUCTION_LINE_DIR:-}
 judge_red() { # <task>
   local tests=()
   local earlier_project PRODUCTION_LINE_DIR=$PRODUCTION_LINE_DIR
-  local before after first second alone='' reasons evidence verdict="red is valid"
+  local before after first second alone='' reasons evidence verdict="red is valid" valid=true
   local passed="the checks pass without the implementation"
   [[ $1 == T* ]] || passed="the checks pass on the test commit"
   read_earlier_test_paths "${commits[0]}"
@@ -58,13 +58,15 @@ judge_red() { # <task>
   git show "$before:$tasks" | red_exceptions "$1" >"$scratch/exceptions"
   [[ -z $alone ]] || printf '%s\n' "$alone" >"$scratch/alone"
   reasons=$(red_reasons "$1")
-  [[ -z $reasons ]] || verdict="red is not valid"
+  [[ -z $reasons ]] || verdict="red is not valid" valid=false
   save_evidence "$1" || fail "cannot write $evidence"
   rm -rf "$scratch"
   scratch=
 
+  reasons=${reasons//$'\n'/; }
+  write_event red task "$1" valid "$valid" reason "$reasons" evidence "${evidence#"$PWD"/}"
   echo "ralph: $1: $verdict: ${evidence#"$PWD"/}"
-  [[ -z $reasons ]] || fail "$verdict: ${reasons//$'\n'/; }"
+  [[ -z $reasons ]] || fail "$verdict: $reasons"
 }
 
 # True if tests failed, and all of them were there before the change. Then only the report of

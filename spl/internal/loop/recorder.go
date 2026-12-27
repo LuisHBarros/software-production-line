@@ -28,10 +28,14 @@ type About struct {
 	AgentArgs []string // those for the agent
 }
 
-// Recorder turns the lines of the loop into a run, its attempts and their events.
+// Recorder turns what the loop does into a run, its attempts and their events.
+//
+// The loop writes its events to a file, and heard.go has what they mean. An older loop does not know that file, or
+// another one writes a version that spl does not know. Then the recorder reads the output, as this file does it.
+// It takes the one or the other for the whole run, because both say the same.
 //
 // A session can print anything, also lines like those of the loop, for example if it works on this
-// framework. So a session counts only if the state file of the loop has it too, a verdict only with the
+// framework. So from the output a session counts only if the state file of the loop has it too, a verdict only with the
 // path of its evidence, and the result is the last one of the output. What the loop does next corrects
 // the rest.
 type Recorder struct {
@@ -43,7 +47,8 @@ type Recorder struct {
 	secrets     *redact.Secrets
 	model       *string
 	effort      *string
-	reports     *usageFile // of the tokens and costs, or nil
+	reports     *usageFile  // of the tokens and costs, or nil
+	events      *eventsFile // or nil
 
 	mutex   sync.Mutex // the output has two streams
 	out     *writer
@@ -54,6 +59,13 @@ type Recorder struct {
 	unknown error    // why something could not be read, or a session has no log
 	usage   string   // the problem with the arguments
 	begun   bool     // the loop took its arguments
+	source  source
+	logging *sessionLog   // of the session that prints now, or nil
+	stopped chan struct{} // closed when the run has ended
+
+	// Only with events.
+	unheard []*session // whose first line is not in the output yet
+	tip     string     // the last commit of the branch, from the last event
 
 	// For what persons did before the run.
 	places   *places           // or nil
@@ -61,13 +73,23 @@ type Recorder struct {
 	terminal bool              // spl gets its input from one
 }
 
+// source is where the recorder learns from what the loop does.
+type source int
+
+const (
+	unsure source = iota // the loop has not said anything yet
+	fromEvents
+	fromOutput
+)
+
 type session struct {
 	*row
-	task    string
-	since   time.Time // when the loop wrote the state file for it, by the clock of the file system
-	attempt store.Attempt
-	verdict *store.RedVerdict
-	log     *sessionLog // or nil
+	task     string
+	since    time.Time // when the loop wrote the state file for it, by the clock of the file system
+	attempt  store.Attempt
+	verdict  *store.RedVerdict
+	log      *os.File // or nil
+	accepted bool     // an event says so. Only a failure that is about it says more
 }
 
 // is says if this is the session of a line or of a state file.
@@ -119,6 +141,16 @@ func commitOf(framework string) *string {
 	return &head
 }
 
+// eventsFile makes the file for the events of the run. Without one the recorder reads the output, and nothing is
+// missing.
+func (r *Recorder) eventsFile() *eventsFile {
+	if r == nil {
+		return nil
+	}
+	r.events, _ = newEventsFile(filepath.Dir(r.logs))
+	return r.events
+}
+
 // usageFile makes the file for the tokens and costs of the run. Without one the loop goes on.
 func (r *Recorder) usageFile() *usageFile {
 	if r == nil {
@@ -136,6 +168,10 @@ func (r *Recorder) started(at time.Time) {
 	r.run.StartedAt = at
 	r.out = newWriter(r.about.Root, r.secrets, r.reports)
 	r.out.addRun(r.run, r.about.Args)
+	r.stopped = make(chan struct{})
+	if r.events != nil {
+		go r.listens()
+	}
 }
 
 // output hears a line that the loop, or something that it runs, printed.
@@ -143,6 +179,7 @@ func (r *Recorder) output(text string, late bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	line, at := Read(text), time.Now()
+	r.decides()
 	r.begins(text != refused)
 	if words := len(line.Text); words > 0 && words < len(text) {
 		// A session was cut in the middle of a line. In the log the loop begins a new one, because the rest
@@ -151,6 +188,12 @@ func (r *Recorder) output(text string, late bool) {
 		text = line.Text
 	}
 	defer r.log(text) // after the first line of a session, which opens its log
+	if r.source == fromEvents {
+		if line.Kind == Session {
+			r.turnsTo(line)
+		}
+		return
+	}
 	switch line.Kind {
 	case Other:
 		return
@@ -196,13 +239,21 @@ func (r *Recorder) begins(alone bool) {
 
 // log adds a line to the log of the last session. What comes before the first one has no log.
 func (r *Recorder) log(text string) {
-	if r.current != nil && r.current.log != nil {
-		r.current.log.add(text)
+	if r.logging != nil {
+		r.logging.add(text)
+	}
+}
+
+// logsFor starts to log what a session prints, and ends the log of the one before it.
+func (r *Recorder) logsFor(s *session) {
+	r.logging = nil
+	if s.log != nil {
+		r.logging = r.out.log(s.log)
 	}
 }
 
 // openLog makes the log of a session that starts. Without one the loop goes on.
-func (r *Recorder) openLog(at time.Time, task, stage string) *sessionLog {
+func (r *Recorder) openLog(at time.Time, task, stage string) *os.File {
 	file, err := createLog(r.logs, at, task, stage)
 	if err != nil {
 		if r.unknown == nil {
@@ -210,14 +261,17 @@ func (r *Recorder) openLog(at time.Time, task, stage string) *sessionLog {
 		}
 		return nil
 	}
-	return r.out.log(file)
+	return file
 }
 
 // problem hears a line on stderr. The loop prints there only what is wrong with its arguments.
 func (r *Recorder) problem(text string, _ bool) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
-	if r.usage == "" && strings.HasPrefix(text, name) {
+	if !strings.HasPrefix(text, name) {
+		return
+	}
+	if r.decides(); r.source == fromOutput && r.usage == "" {
 		r.usage = text
 		r.event(Line{Kind: Usage, Text: text}, time.Now())
 	}
@@ -251,14 +305,21 @@ func (r *Recorder) opens(line Line, at time.Time) bool {
 			r.ends(store.Accepted, at)
 		}
 	}
+	r.starts(line, before, at)
+	r.current.since = info.ModTime()
+	r.logsFor(r.current)
+	return true
+}
+
+// starts adds an attempt for a session that starts at this commit.
+func (r *Recorder) starts(line Line, before string, at time.Time) {
 	attempt := store.Attempt{Task: &line.Task, Stage: line.Stage, Risk: r.risk(line.Task), BeforeSHA: before,
 		Tool: new(agents.Tool(r.about.Adapter)), Model: r.model, Effort: r.effort, StartedAt: at}
 	log := r.openLog(at, line.Task, line.Stage)
 	if log != nil {
-		attempt.LogPath = new(log.name())
+		attempt.LogPath = new(logPath(log))
 	}
-	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, since: info.ModTime(), attempt: attempt, log: log}
-	return true
+	r.current = &session{row: r.out.startAttempt(attempt), task: line.Task, attempt: attempt, log: log}
 }
 
 // ended says if the last session has this outcome so far.
@@ -299,11 +360,8 @@ func riskOf(task artifacts.Task) *string {
 // judges saves a verdict with its evidence, which the next one replaces. It is false if the verdict is not
 // about the last session: the loop also judges the tests of an earlier run again.
 func (r *Recorder) judges(line Line, at time.Time) bool {
-	evidence := line.Evidence
-	if !filepath.IsAbs(evidence) {
-		evidence = filepath.Join(r.about.Root, evidence)
-	}
-	if evidence != r.evidence+line.Task {
+	evidence := r.evidenceOf(line)
+	if evidence == "" {
 		return false
 	}
 	if !r.current.is(line.Task, workflow.Test) && !r.current.is(line.Task, workflow.FixExecution) {
@@ -317,21 +375,40 @@ func (r *Recorder) judges(line Line, at time.Time) bool {
 	if err != nil {
 		return false
 	}
-	r.current.verdict = &store.RedVerdict{Valid: line.Valid, Evidence: string(text)}
-	r.out.setVerdict(r.current.row, *r.current.verdict)
+	r.saves(store.RedVerdict{Valid: line.Valid, Evidence: string(text)}, at)
+	return true
+}
+
+// evidenceOf is the path of the evidence of a verdict, or nothing if the loop would have another one.
+func (r *Recorder) evidenceOf(line Line) string {
+	evidence := line.Evidence
+	if !filepath.IsAbs(evidence) {
+		evidence = filepath.Join(r.about.Root, evidence)
+	}
+	if evidence != r.evidence+line.Task {
+		return ""
+	}
+	return evidence
+}
+
+// saves sets the verdict of the last session, and with it its outcome. A fix is not accepted yet if its red is valid.
+func (r *Recorder) saves(verdict store.RedVerdict, at time.Time) {
+	r.current.verdict = &verdict
+	r.out.setVerdict(r.current.row, verdict)
 	switch {
-	case !line.Valid:
+	case !verdict.Valid:
 		r.ends(store.RedRejected, at)
 	case r.current.attempt.Stage == workflow.Test:
 		r.ends(store.RedValid, at)
 	}
-	return true // the fix is not accepted yet
 }
 
 // ended writes how the run ended. The error says why something is not in the database.
 func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
+	close(r.stopped)
+	r.reads()
 	at := time.Now()
 	r.run.EndedAt, r.run.ExitCode = &at, &code
 	if _, head, err := r.repository.Head(); err == nil {
@@ -343,13 +420,20 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 		outcome, r.run.ResultLine = store.RunUsage, &r.usage
 	case state.Signaled():
 		r.result = nil // a loop that was killed did not get to its last line, so a session printed it
+	case r.contradicts(code):
+		r.result = nil
 	case r.result != nil:
 		outcome, r.run.ResultLine = r.result.Outcome, &r.result.Text
 		r.out.addEvent(nil, at, Result, r.result.Text)
 	}
 	r.run.Outcome = &outcome
-	if r.current != nil {
+	if r.current != nil && r.source == fromEvents {
+		r.settles(at)
+	} else if r.current != nil {
 		r.endsWith(at)
+	}
+	for _, one := range r.unheard {
+		r.logsFor(one) // it is empty
 	}
 	r.out.updateRun(r.run, r.about.Args)
 	if r.usage == "" {
@@ -399,7 +483,9 @@ func (r *Recorder) endsWith(at time.Time) {
 func (r *Recorder) fails(at time.Time) {
 	last, reason := r.current, r.result.Reason
 	last.attempt.Reason = &reason
-	if state, err := gitx.Recorded(r.sessionFile); err == nil && last.is(state["task"], state["stage"]) && state["ended"] != "" {
+	if r.source == fromEvents {
+		last.attempt.AfterSHA = unlessEmpty(r.tip)
+	} else if state, err := gitx.Recorded(r.sessionFile); err == nil && last.is(state["task"], state["stage"]) && state["ended"] != "" {
 		last.attempt.AfterSHA = new(state["ended"])
 	}
 	outcome := store.Failed

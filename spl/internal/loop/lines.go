@@ -16,6 +16,7 @@ const (
 	Red      Kind = "red"      // the verdict on the tests of a task
 	Warning  Kind = "warning"  // something that a person should look at
 	Finished Kind = "finished" // a task that was accepted
+	Accepted Kind = "accepted" // a session that was accepted. Only an event says so
 	Result   Kind = "result"   // how the loop ended
 	Usage    Kind = "usage"    // what is wrong with the arguments
 	Log      Kind = "log"      // a line of the loop that is none of these
@@ -30,7 +31,7 @@ type Line struct {
 	Valid    bool   // of Red
 	Evidence string // of Red: the path that the loop prints
 	Outcome  store.RunOutcome
-	Reason   string // of a failure
+	Reason   string // of a failure, and of Red if an event says it
 }
 
 const (

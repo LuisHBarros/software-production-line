@@ -72,14 +72,23 @@ curl() { echo "curl $*"; }; curl -H 'Authorization: Bearer ` + bearer + `' https
 echo '-----BEGIN PRIVATE ` + `KEY-----'; echo ` + key + `; sleep 0.2; echo ` + key + `; echo '-----END PRIVATE ` + `KEY-----'
 echo "nothing to hide"
 `
+	const failed = "FAILED 1 ralph: FAILED T01 2-test: the session failed (exit 3)"
+	another(t, `file=$`+eventsVariable+` # which has to be there
+[[ ! -e .git/old ]] || unset `+eventsVariable+`
+exec "$real" "$@"`)
 	for name, test := range map[string]struct {
 		script, ending string
+		old            bool // the loop writes no events
 	}{
-		"a session that fails": {prints + "exit 3", "FAILED 1 ralph: FAILED T01 2-test: the session failed (exit 3)"},
-		"a rejected Red": {prints + `: >"tests/` + token + `"; work`,
-			"FAILED 1 ralph: FAILED T01 2-test: red is not valid: a new test did not fail, it is passed: tests/" + mark},
+		"a session that fails": {script: prints + "exit 3", ending: failed},
+		"a rejected Red": {script: prints + `: >"tests/` + token + `"; work`,
+			ending: "FAILED 1 ralph: FAILED T01 2-test: red is not valid: a new test did not fail, it is passed: tests/" + mark},
+		"an older loop": {script: prints + "exit 3", ending: failed, old: true},
 	} {
 		project := quick(t)
+		if test.old {
+			write(t, project, ".git/old", "")
+		}
 		agent := player(t, test.script)
 		t.Setenv("DEPLOY_PASSWORD", value)
 		t.Run(name, func(t *testing.T) {
@@ -93,7 +102,8 @@ echo "nothing to hide"
 				t.Errorf("the verdict is %+v", verdict)
 			}
 			expectHiddenLines(t, logOf(t, project, run.attempts[0]))
-			if !strings.Contains(run.kinds(), "log ralph: a line with "+mark+" in it\nlog ralph: the password is "+mark) {
+			const said = "log ralph: a line with " + mark + " in it\nlog ralph: the password is " + mark
+			if strings.Contains(run.kinds(), said) != test.old || strings.Contains(run.kinds(), "log ") != test.old {
 				t.Errorf("the events are\n%s", run.kinds())
 			}
 			expectPrintedButNotStored(t, got.stdout, stored(t, project), token, value, bearer, key)
