@@ -143,7 +143,7 @@ func TestDecideAgainInTheDiff(t *testing.T) {
 	p.press(letter('a'))
 	first := head(t, project)
 	p.press(letter('a'), letter('a'))
-	if got := head(t, project); got != first {
+	if head(t, project) != first {
 		t.Error("the same key decides twice")
 	}
 	contains(t, p.screen(), "✓ docs: approve R-001 of tips", "r reject • d defer • esc back")
@@ -177,7 +177,7 @@ func TestTheKeysOfAFindingNeedIt(t *testing.T) {
 			p.press(keys...)
 			contains(t, p.screen(), test.want)
 			lacks(t, p.screen(), "✓", "Nothing was decided")
-			if got := head(t, project); got != before {
+			if head(t, project) != before {
 				t.Fatalf("it commits %q", message(t, project))
 			}
 		})
@@ -221,7 +221,7 @@ func TestAFindingThatChangedBesideItsDiff(t *testing.T) {
 	p.press(letter('a'), letter('a'), letter('r'), letter('d'))
 	p.expectRow(viewRow, "── R-001 stale")
 	contains(t, p.screen(), "Nothing was decided", "changed since it was shown", "enter decide on the new version")
-	if got := head(t, project); got != before {
+	if head(t, project) != before {
 		t.Fatalf("it commits %q", message(t, project))
 	}
 	p.press(enter)
@@ -266,7 +266,7 @@ func TestAFindingWithoutADecision(t *testing.T) {
 	before := head(t, project)
 	p.press(letter('a'), letter('d'))
 	p.expectRow(viewRow, "── R-006")
-	if got := head(t, project); got != before {
+	if head(t, project) != before {
 		t.Errorf("it commits %q", message(t, project))
 	}
 }
