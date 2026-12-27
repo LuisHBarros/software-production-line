@@ -181,7 +181,7 @@ uses() { grep -qxF "$2" < <(links "$root/$1") || echo "$1: has no link to $2"; }
 
 unchecked_artifacts() {
   local stage
-  for stage in 1-plan 4-review 5-fix-planning 7-verification 8-learn 9-apply-learnings; do
+  for stage in 0-requirements 1-plan 4-review 5-fix-planning 7-verification 8-learn 9-apply-learnings; do
     uses "prompts/$stage.md" ../scripts/artifacts.sh
   done
   uses skills/project-discovery/SKILL.md ../../scripts/artifacts.sh
@@ -258,6 +258,25 @@ unexplained_rejection() {
   says README.md "" 'state file' trailer
 }
 
+# Stage 0 answers in the chat, unless somebody asks for the file. Stage 1 works from the file if it is there.
+unexplained_requirements() {
+  uses prompts/0-requirements.md ../templates/REQUIREMENTS.md
+  says prompts/0-requirements.md Outputs "answer in the chat"
+  says prompts/0-requirements.md Outputs "direct-write mode" '`REQUIREMENTS.md`' "nothing else"
+  says prompts/0-requirements.md Limits "never change" request
+  says prompts/1-plan.md Inputs '`REQUIREMENTS.md`' "if it is there"
+  says prompts/1-plan.md "Stop if" '`REQUIREMENTS.md`' "not \`APPROVED\`"
+}
+
+# That a person can reject requirements and a plan, and what comes after it.
+unexplained_rejected_plan() {
+  local file
+  for file in REQUIREMENTS PLAN; do
+    says production-line.md "Files and statuses" '| `PROPOSED` | `APPROVED`, `REJECTED` |' "\`$file.md\`"
+    says README.md Stages "\`$file.md\`" '`REJECTED`' "again"
+  done
+}
+
 # The words that belong to one project, language, tool, database, branch or agent.
 project_words() {
   local tools='go-museion|go (test|build|vet|run|mod)|gofmt|golangci|golang|python3?|pytest|unittest'
@@ -295,6 +314,7 @@ incomplete_examples() {
   sed -n '/^## Review fixes/,$p' "$templates/TASKS.md" >fix-task.md
   missing_fields task.md "$examples/task.md"
   missing_fields fix-task.md "$examples/fix-task.md"
+  missing_fields "$templates/REQUIREMENTS.md" "$examples/requirements.md"
   missing_fields "$templates/PLAN.md" "$examples/plan.md"
   missing_fields "$templates/REVIEW.md" "$examples/review.md"
   missing_fields "$templates/VERIFICATION.md" "$examples/verification.md"
@@ -315,6 +335,11 @@ exceptions_without_approval() {
 
 wrong_formats() {
   has() { grep -qF -- "$2" "$root/$1" || echo "$1: does not have: $2"; }
+  has templates/REQUIREMENTS.md '- Status: PROPOSED'
+  has templates/REQUIREMENTS.md '> <'
+  has examples/requirements.md '- AC-01: '
+  has prompts/0-requirements.md '`- Status: PROPOSED`'
+  has prompts/0-requirements.md '`- AC-01: `'
   has templates/PLAN.md '- Status: PROPOSED'
   has prompts/1-plan.md '`- Status: PROPOSED`'
   [[ $(grep -c '^  May change: <paths, or none>$' "$root/templates/TASKS.md") == 2 ]] ||
@@ -389,6 +414,8 @@ test_the_readme_explains_a_rejected_red() { none unexplained_rejection; }
 test_the_readme_explains_the_migration_to_the_report() {
   none says README.md Migration '`Test report`'
 }
+test_the_stages_explain_the_file_with_the_requirements() { none unexplained_requirements; }
+test_the_rules_explain_a_rejected_plan() { none unexplained_rejected_plan; }
 test_architecture_review_has_eight_kinds_with_evidence() { none incomplete_kinds; }
 # The project for architecture-review has design problems, but no defects.
 test_architecture_fixture_passes_its_checks() {
@@ -412,6 +439,7 @@ test_examples_are_valid_artifacts() {
   repository
   project_md docs "Features: docs"
   mkdir "$feature"
+  cp "$root/examples/requirements.md" "$feature/REQUIREMENTS.md"
   cp "$root/examples/plan.md" "$feature/PLAN.md"
   {
     printf '%s\n' '- [x] T01 — Add the table' '- [x] T02 — Transfer an amount'

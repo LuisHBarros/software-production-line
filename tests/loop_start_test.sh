@@ -37,6 +37,15 @@ test_needs_an_approved_plan() {
   expect_refused "PLAN.md is not APPROVED"
 }
 
+# It is a valid status, so the loop does not say that the artifacts are wrong.
+test_refuses_a_rejected_plan() {
+  project
+  sed -i 's/^- Status: APPROVED/- Status: REJECTED/' "$feature/PLAN.md"
+  git commit -qam "rejected"
+  ralph "$feature"
+  expect_refused "$feature/PLAN.md is not APPROVED"
+}
+
 # The word alone, somewhere in the plan, is not an approval.
 test_needs_a_plan_with_a_status() {
   project
@@ -299,13 +308,15 @@ test_accepts_a_dependency_that_the_run_completes() {
   expect_sessions "T01 test,T01 build,T02 test,T02 build"
 }
 
-# A person approves a plan, so the template and the prompt only propose.
+# A person approves requirements and a plan, so the templates and the prompts only propose.
 test_a_new_plan_is_proposed() {
   local file
-  for file in templates/PLAN.md examples/plan.md; do
+  for file in {templates/REQUIREMENTS,examples/requirements,templates/PLAN,examples/plan}.md; do
     grep -qx -e '- Status: PROPOSED' "$root/$file" || fail "the status in $file"
   done
-  grep -q PROPOSED "$root/prompts/1-plan.md" || fail "the status in stage 1"
+  for file in 0-requirements 1-plan; do
+    grep -q PROPOSED "$root/prompts/$file.md" || fail "the status in $file"
+  done
 }
 
 

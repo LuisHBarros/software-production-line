@@ -67,7 +67,7 @@ read_settings() {
   hooks=${hooks#"$PWD"/}
   [[ $hooks == /* ]] || gates+=(":(literal)$hooks")
   artifacts=("$project" "${project_files[@]}" "$(setting Learnings)")
-  artifacts+=("$feature"/{PLAN,REVIEW,VERIFICATION}.md)
+  artifacts+=("$feature"/{REQUIREMENTS,PLAN,REVIEW,VERIFICATION}.md)
   artifacts=("${artifacts[@]/#/:(literal)}")
 
   stage_timeout=$(optional_setting "Stage timeout" 60m)

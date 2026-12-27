@@ -182,6 +182,10 @@ func notApproved(status artifacts.Value) string {
 	return at(status.Source, "the Status is %s, not APPROVED", orMissing(status.Text))
 }
 
+func isRejected(status artifacts.Value) string {
+	return at(status.Source, "the Status is %s", status.Text)
+}
+
 func orMissing(text string) string {
 	if text == "" {
 		return "missing"
