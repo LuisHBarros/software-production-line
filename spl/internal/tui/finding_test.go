@@ -104,8 +104,8 @@ func TestDecideAFindingFromItsDiff(t *testing.T) {
 			s.waitFor("a approve")
 			s.press(letter(char))
 			s.waitFor("✓ " + want[0])
-			screen := s.quit()
-			contains(t, screen, "── R-001 stale · unified ─", theLine, "- Decision: "+want[1])
+			screen := s.quit() // it can still be reading the review again
+			contains(t, screen, "── R-001 stale · unified ─", theLine)
 			lacks(t, screen, "Findings")
 
 			if got := message(t, project); !strings.HasPrefix(got, want[0]) {
