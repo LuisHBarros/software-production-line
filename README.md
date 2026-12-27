@@ -350,7 +350,9 @@ files as they will be committed, and these keys write the value, check it with `
 
 Fix tasks have no status: the commit is their approval. So for them the screen shows what is new in `TASKS.md` since the
 last commit, and `a` commits all of that together. It warns you if something else in the file changed too, and if the box
-of a new task is ticked already. If a task is not right, correct it in the file first.
+of a new task is ticked already. If a task is not right, correct it in the file first. You can still commit `TASKS.md`
+yourself. The loop takes that as well, but the metrics count only the key as a decision, and your own commit as a manual
+one.
 
 `spl decide` opens the same screen for one of them, with only the key for the status that you name. So there is no way
 to decide in a script: `spl` refuses without a terminal, and in a session of an agent (if `PL_TASK` or `PL_STAGE` is

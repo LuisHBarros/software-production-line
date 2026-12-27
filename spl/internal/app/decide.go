@@ -428,6 +428,9 @@ func (q *Question) body(value, reason string) string {
 	if value == Proposed {
 		text += "\n\n" + artifacts.ChangesRequested + ": " + Visible(q.Files[0].Name)
 	}
+	if q.isAboutTasks() {
+		text += "\n\n" + artifacts.FixesApproved + ": " + Visible(q.Files[0].Name)
+	}
 	return text + "\n"
 }
 

@@ -11,6 +11,10 @@ import (
 // can be the same as before.
 const ChangesRequested = "Changes-Requested"
 
+// FixesApproved is the trailer of a commit in which a person approves new fix tasks. It names the TASKS.md, because a task
+// has no status that says it.
+const FixesApproved = "Fixes-Approved"
+
 // wholeFile is what a decision is about that is not about a finding or a learning: the setting with this name.
 const wholeFile = "Status"
 
@@ -106,21 +110,23 @@ func (d *document) decisionOf(heading *regexp.Regexp, id, key string) (Decision,
 func CriteriaIn(file, text string) []Criterion { return newDocument(file, text).criteria() }
 
 // FixesApprovedIn has the files whose new fix tasks a commit approves.
-func FixesApprovedIn(message string) []string { return nil }
+func FixesApprovedIn(message string) []string { return trailersIn(message, FixesApproved) }
 
-// RequestedIn has the files that the message of a commit asks to change: the values of the trailer in its last
-// paragraph.
-func RequestedIn(message string) []string {
+// RequestedIn has the files that the message of a commit asks to change.
+func RequestedIn(message string) []string { return trailersIn(message, ChangesRequested) }
+
+// trailersIn has the values of a trailer in the last paragraph of a message.
+func trailersIn(message, name string) []string {
 	message = strings.TrimSpace(message)
 	last := strings.LastIndex(message, "\n\n")
 	if last < 0 { // there is only the subject
 		return nil
 	}
-	var files []string
+	var values []string
 	for line := range strings.Lines(message[last:]) {
-		if file, ok := strings.CutPrefix(line, ChangesRequested+":"); ok && strings.TrimSpace(file) != "" {
-			files = append(files, strings.TrimSpace(file))
+		if value, ok := strings.CutPrefix(line, name+":"); ok && strings.TrimSpace(value) != "" {
+			values = append(values, strings.TrimSpace(value))
 		}
 	}
-	return files
+	return values
 }

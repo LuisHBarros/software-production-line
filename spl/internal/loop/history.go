@@ -70,7 +70,7 @@ func (p places) read(what earlier) (*history, error) {
 	for name, changed := range versions {
 		for _, version := range changed {
 			one := h.commits[name]
-			one.sets, one.unsets = append(one.sets, setBy(version)...), append(one.unsets, unsetBy(version)...)
+			one.sets, one.unsets = append(one.sets, setBy(one, version)...), append(one.unsets, unsetBy(version)...)
 		}
 	}
 	if err != nil {
@@ -142,11 +142,31 @@ func newHistory(what earlier, past []gitx.Past) *history {
 	return h
 }
 
-// setBy has the decisions in a file that it had in no parent of the commit.
-func setBy(version gitx.Version) []artifacts.Decision {
-	found := artifacts.Decisions(version.Path, version.Text)
+// decisionsIn has the decisions in the text of a file. In a TASKS.md that is every fix task, because it is approved once
+// it is in Git.
+func decisionsIn(file, text string) []artifacts.Decision {
+	if filepath.Base(file) != tasksFile {
+		return artifacts.Decisions(file, text)
+	}
+	var found []artifacts.Decision
+	for _, task := range artifacts.TasksIn(file, text) {
+		if strings.HasPrefix(task.ID, "FIX-") {
+			found = append(found, artifacts.Decision{Source: task.Source, Of: task.ID, Value: "APPROVED"})
+		}
+	}
+	return found
+}
+
+// setBy has the decisions in a file that it had in no parent of the commit. Of fix tasks, only the message says that a
+// person approved them in spl, and the one of a merge can be a copy.
+func setBy(one *commit, version gitx.Version) []artifacts.Decision {
+	if filepath.Base(version.Path) == tasksFile &&
+		(len(one.Parents) > 1 || !slices.Contains(artifacts.FixesApprovedIn(one.Message), version.Path)) {
+		return nil
+	}
+	found := decisionsIn(version.Path, version.Text)
 	for _, text := range version.Before {
-		before := artifacts.Decisions(version.Path, text)
+		before := decisionsIn(version.Path, text)
 		found = slices.DeleteFunc(found, func(one artifacts.Decision) bool { return isIn(before, one) })
 	}
 	return found
@@ -157,8 +177,8 @@ func unsetBy(version gitx.Version) []artifacts.Decision {
 	if len(version.Before) != 1 {
 		return nil
 	}
-	after := artifacts.Decisions(version.Path, version.Text)
-	return slices.DeleteFunc(artifacts.Decisions(version.Path, version.Before[0]), func(one artifacts.Decision) bool { return isIn(after, one) })
+	after := decisionsIn(version.Path, version.Text)
+	return slices.DeleteFunc(decisionsIn(version.Path, version.Before[0]), func(one artifacts.Decision) bool { return isIn(after, one) })
 }
 
 // isIn compares without the line, which moves.

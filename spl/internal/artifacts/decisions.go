@@ -11,6 +11,7 @@ type Decision struct {
 
 // Decisions has the decisions in the text of a file, for example of an older commit. The name says what the
 // file is: a PROJECT.md, a REQUIREMENTS.md, a PLAN.md, a REVIEW.md, or else the learnings.
+// A TASKS.md has none: a task has no status.
 func Decisions(file, text string) []Decision {
 	doc := newDocument(file, text)
 	var found []Decision
@@ -27,6 +28,7 @@ func Decisions(file, text string) []Decision {
 		for _, finding := range doc.findings() {
 			add(finding.ID, finding.Decision)
 		}
+	case "TASKS.md":
 	default:
 		for _, learning := range doc.learnings() {
 			add(learning.ID, learning.Status)
