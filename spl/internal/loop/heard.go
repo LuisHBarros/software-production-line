@@ -102,7 +102,7 @@ func (r *Recorder) turnsTo(line Line) {
 
 // takes saves a verdict with its evidence, unless the loop judges the tests of an earlier run again.
 func (r *Recorder) takes(line Line, at time.Time) {
-	if r.current == nil || r.current.task != line.Task || r.current.accepted {
+	if r.current == nil || r.current.task != line.Task {
 		return
 	}
 	verdict := store.RedVerdict{Valid: line.Valid, Reasons: unlessEmpty(line.Reason)}
@@ -139,14 +139,14 @@ func (r *Recorder) contradicts(code int) bool {
 	return well != (code == 0)
 }
 
-// settles ends the last session if it was not accepted: with the result if that is about it, and otherwise nobody
-// checked what it did.
+// settles ends the last session: with the result if that is about it. Otherwise nobody checked what it did, unless it
+// was accepted.
 func (r *Recorder) settles(at time.Time) {
 	last := r.current
 	switch {
-	case last.accepted:
 	case r.result != nil && last.is(r.result.Task, r.result.Stage):
-		r.fails(at)
+		r.fails(at) // also if it was accepted, because a session can write to the file too
+	case last.accepted:
 	case last.attempt.Outcome == nil:
 		last.attempt.Reason = new(noResult)
 		r.ends(store.Failed, at)

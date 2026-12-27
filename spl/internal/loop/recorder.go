@@ -89,7 +89,7 @@ type session struct {
 	attempt  store.Attempt
 	verdict  *store.RedVerdict
 	log      *os.File // or nil
-	accepted bool     // an event says so, and nothing changes it any more
+	accepted bool     // an event says so. Only a failure that is about it says more
 }
 
 // is says if this is the session of a line or of a state file.
