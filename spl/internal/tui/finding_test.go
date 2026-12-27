@@ -504,8 +504,8 @@ func TestTheFindingSaysThatItGoesOn(t *testing.T) {
 
 // The panel starts at the finding, also if less than a panel comes after it.
 func TestTheLastFindingStartsAtItsTitle(t *testing.T) {
-	project := undecided(t, finding(6, "Comments", "- File: bill.go:8", "- Decision: PENDING"))
 	for _, size := range sizes {
+		project := undecided(t, finding(6, "Comments", "- File: bill.go:8", "- Decision: PENDING"))
 		p := review(t, project, size)
 		p.press(down, down, down, down, down, enter)
 		title := size.height*2/3 - 1
@@ -530,11 +530,13 @@ func TestTheKeysOfAFindingAfterASearch(t *testing.T) {
 	contains(t, p.screen(), "a approve • d defer • n/N ", " • / search • esc back")
 }
 
+const narrow = 20
+
 func TestALongErrorBesideTheDiff(t *testing.T) {
 	project := reviewed(t, finding(6, "Comments", "- File: bill.go:8"))
 	p := review(t, project, sizes[0])
 	p.press(down, down, down, down, down, enter)
-	p.resize(size{30, 16})
+	p.resize(size{narrow, 16})
 	contains(t, p.screen(), "╭─ Error", more)
 	lacks(t, p.screen(), "╰")
 }
