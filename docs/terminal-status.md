@@ -160,7 +160,7 @@ plans, so approving those settles them.
 | Request, requirements, versions and rejection of a plan, and settings | **Chosen:** in Git, committed on a key press. New: `REQUIREMENTS.md`, and `REJECTED` for a plan. `CLAUDE.md` has to allow the commits | 2 T09, T18, 2.5 T06 |
 | Questions of an agent | **Chosen:** a conversation inside `spl`, turn by turn. The agent's own screen only for adapters without that | 2 T08 |
 | A limit without a cost | **Chosen:** a limit for tokens beside the one for dollars | 2.5 T17 |
-| A session that reports no tokens | **Chosen:** it counts for the limit with an estimate, 5,000,000 tokens | 2.5 T17, T18 |
+| A session that reports no tokens | **Chosen:** it counts for the limit with an estimate. The number, 5,000,000 tokens, is a default of the plan | 2.5 T17, T18 |
 | Gemini CLI | **Chosen:** later | none |
 | Switching without a question | The preview shows all candidates, and each tool was allowed before with a key | 2 T04, 2.5 T16 |
 | Escape | Only goes back. `x` cancels, after a question | 2 T12 |
