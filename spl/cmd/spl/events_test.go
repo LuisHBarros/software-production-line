@@ -110,6 +110,28 @@ func TestLoopReadsOnlyTheEvents(t *testing.T) {
 	}
 }
 
+// A session can find the file and say there that it was accepted. What the loop says later about it still counts.
+func TestTheLoopHasTheLastWordOnASession(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	agent := player(t, `echo '{"v":1,"event":"accepted","task":"'"$PL_TASK"'","stage":"'"$PL_STAGE"'","sha":"'"$(git rev-parse HEAD)"'"}' >>.git/spl/events-*/events.jsonl
+work; sleep 0.5; [[ $PL_STAGE != 3-build ]] || exit 3`)
+
+	starts(t, project, program, "loop", "--agent", agent, tips)
+
+	const reason = "the session failed (exit 3)"
+	run := onlyRecord(t, project)
+	expect(t, "the end", run.ending(), "FAILED 1 ralph: FAILED T01 3-build: "+reason)
+	expect(t, "the attempts", run.summary(), redValid+"\nT01 3-build 1 failed: "+reason)
+	if len(run.attempts) != 2 {
+		t.Fatalf("there are %d attempts, want 2", len(run.attempts))
+	}
+	for i, commit := range []string{"HEAD~1", "HEAD"} {
+		expect(t, "the commit after an attempt", known(run.attempts[i].AfterSHA), git(t, "-C", project, "rev-parse", commit))
+	}
+	expectEvidence(t, project, "T01 2-test", run.attempts[0], run.verdicts[0])
+}
+
 // An older framework writes no events, and another one can write a version that spl does not know. Then the run is
 // recorded from the output as before, and everything is there once.
 func TestLoopReadsTheOutputWithoutEvents(t *testing.T) {
@@ -211,10 +233,11 @@ func TestLoopTrustsNoOtherEnd(t *testing.T) {
 // Without a record nobody reads the events, and a file of somebody else gets none.
 func TestLoopWritesNoEventsForSomebodyElse(t *testing.T) {
 	program := build(t)
+	projects := map[bool]string{true: quick(t), false: quick(t)}
 	another(t, `echo "file=${`+eventsVariable+`-none}"`)
-	file := filepath.Join(t.TempDir(), "file")
-	t.Setenv(eventsVariable, file)
-	for recorded, project := range map[bool]string{true: quick(t), false: quick(t)} {
+	// After the projects, because testrepo takes such variables away.
+	t.Setenv(eventsVariable, filepath.Join(t.TempDir(), "file"))
+	for recorded, project := range projects {
 		if !recorded {
 			write(t, project, ".git/spl", "") // a file where the directory should be
 		}
