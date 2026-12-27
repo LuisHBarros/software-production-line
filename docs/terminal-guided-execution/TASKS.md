@@ -178,7 +178,7 @@ and the quality gates pass.
     phase 1, each of them once.
   - README's section on the loop names the variable.
 
-- [ ] T17 — Start, answer and stop sessions through one service
+- [x] T17 — Start, answer and stop sessions through one service
 
   Requirements: AC-06, AC-13
   Depends on: T05, T06, T15, T16

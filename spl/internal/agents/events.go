@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,8 @@ const EventsVariable = "PL_SESSION_FILE"
 type Event struct {
 	Version int    `json:"v"` // set by whoever writes the line
 	Event   string `json:"event"`
+	Task    string `json:"task,omitzero"` // of the session. All sessions of a loop write to one file
+	Stage   string `json:"stage,omitzero"`
 	Session string `json:"session,omitzero"` // the ID that the tool gave it, to go on with it
 	Model   string `json:"model,omitzero"`   // as the tool reports it
 	Name    string `json:"name,omitzero"`    // of a tool of the agent, as the agent calls it
@@ -27,6 +30,24 @@ type Event struct {
 	TokensOut *int64 `json:"tokens_out,omitzero"`
 	Cause     Cause  `json:"cause,omitzero"`
 	Text      string `json:"text,omitzero"`
+}
+
+// ReadEvent reads a line of that file. It is false if spl does not know the event, or if the line is none: after a full
+// disk one can be cut. A cause that spl does not know is Unknown.
+func ReadEvent(line []byte) (event Event, ok bool) {
+	if json.Unmarshal(line, &event) != nil || event.Version != 1 {
+		return Event{}, false
+	}
+	switch event.Event {
+	case Started, Output, Tooling, Waiting, Used:
+		return event, true
+	case Ended:
+		if !slices.Contains(causes, event.Cause) {
+			event.Cause = Unknown
+		}
+		return event, true
+	}
+	return Event{}, false
 }
 
 // The events, and the states of a tool.
@@ -124,9 +145,10 @@ const longestText = 1 << 20
 // recorder writes the events of a session. A nil recorder is for nobody.
 type recorder struct {
 	listener
-	file    *os.File
-	cut     bool        // the last line in the file has no end
-	problem func(error) // is told once, and then nothing is written any more
+	task, stage string // of the session, for every line
+	file        *os.File
+	cut         bool        // the last line in the file has no end
+	problem     func(error) // is told once, and then nothing is written any more
 }
 
 // record opens the file for the events, if somebody wants them. It is nil if there is no place for them.
@@ -145,7 +167,7 @@ func (s Session) record() *recorder {
 		problem(err)
 		return nil
 	}
-	return &recorder{listener: listeners[s.Tool](), file: file, cut: isCut(file), problem: problem}
+	return &recorder{listener: listeners[s.Tool](), task: s.Task, stage: s.Stage, file: file, cut: isCut(file), problem: problem}
 }
 
 // isCut says if the last line of a file has no end, for example because the disk was full. What is no file, such as
@@ -171,7 +193,7 @@ func (r *recorder) add(events ...Event) {
 		if r == nil || r.file == nil {
 			return
 		}
-		event.Version = 1
+		event.Version, event.Task, event.Stage = 1, r.task, r.stage
 		if len(event.Text) > longestText {
 			event.Text = strings.ToValidUTF8(event.Text[:longestText], "") // without a part of a character
 		}

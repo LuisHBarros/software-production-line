@@ -65,6 +65,9 @@ type Recorder struct {
 	logging *sessionLog   // of the session that prints now, or nil
 	stopped chan struct{} // closed when the run has ended
 
+	// heard gets each event that is stored, for whoever watches the loop. It can be nil.
+	heard func(at time.Time, line Line)
+
 	// Only with events.
 	unheard []*session // whose first line is not in the output yet
 	tip     string     // the last commit of the branch, from the last event
@@ -217,7 +220,7 @@ func (r *Recorder) output(text string, late bool) {
 		}
 	case Finished:
 		if r.current == nil || r.current.task != line.Task {
-			r.out.addEvent(nil, at, line.Kind, line.Text) // an earlier task: they all come at the end
+			r.adds(nil, line, at) // an earlier task: they all come at the end
 			return
 		}
 		r.ends(store.Accepted, at)
@@ -285,10 +288,18 @@ func (r *Recorder) problem(text string, _ bool) {
 
 func (r *Recorder) event(line Line, at time.Time) {
 	if r.current == nil {
-		r.out.addEvent(nil, at, line.Kind, line.Text)
+		r.adds(nil, line, at)
 		return
 	}
-	r.out.addEvent(r.current.row, at, line.Kind, line.Text)
+	r.adds(r.current.row, line, at)
+}
+
+// adds stores an event of an attempt, or of none if that is nil, and tells whoever watches the loop.
+func (r *Recorder) adds(to *row, line Line, at time.Time) {
+	r.out.addEvent(to, at, line.Kind, line.Text)
+	if r.heard != nil {
+		r.heard(at, line)
+	}
 }
 
 // opens starts an attempt, and is false if the loop has not started this session now. The loop starts
@@ -431,7 +442,7 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 		r.result = nil
 	case r.result != nil:
 		outcome, r.run.ResultLine = r.result.Outcome, &r.result.Text
-		r.out.addEvent(nil, at, Result, r.result.Text)
+		r.adds(nil, *r.result, at)
 	}
 	r.run.Outcome = &outcome
 	if r.current != nil && r.source == fromEvents {
