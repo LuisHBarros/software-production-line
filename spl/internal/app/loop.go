@@ -58,13 +58,16 @@ func StartLoop(directory string, args []string, spl string, stdin, stdout, stder
 			started.Args = append([]string{agentOption, routeAdapter}, args...)
 		}
 	}
-	root, _ := git(directory, "rev-parse", "--show-toplevel") // without a repository the loop says so
+	root, _ := topOf(directory) // without a repository the loop says so
 	recorder, unknown := newRecorder(directory, framework, args, typed, started.Routed)
 	return sessions.StartLoop(session.Loop{Loop: started, Root: root, Recorder: recorder, Missed: unknown})
 }
 
+// topOf is the root of the worktree that has a directory.
+func topOf(directory string) (string, error) { return git(directory, "rev-parse", "--show-toplevel") }
+
 func newRecorder(directory, framework string, args []string, typed loopArguments, routed bool) (*loop.Recorder, error) {
-	root, err := git(directory, "rev-parse", "--show-toplevel")
+	root, err := topOf(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +90,7 @@ type loopArguments struct {
 // featureIn is the directory of the feature from the root of the project that has this directory. It is empty if there is
 // none, and then the loop refuses it.
 func (l loopArguments) featureIn(directory string) string {
-	root, err := git(directory, "rev-parse", "--show-toplevel")
+	root, err := topOf(directory)
 	if err != nil || l.feature == "" {
 		return ""
 	}

@@ -331,32 +331,37 @@ func TestNothingOfASessionStays(t *testing.T) {
 			root := testrepo.New(t, "go")
 			t.Run(fmt.Sprintf("%s, stop %t", name, stop), func(t *testing.T) {
 				t.Parallel()
-				file := filepath.Join(directory, strings.ReplaceAll(t.Name(), "/", " "))
-				line := start + "'" + file + "' &"
-				if strings.HasPrefix(start, "(") {
-					line += ")"
-				}
-				line += "\nuntil [[ -s '" + file + "' ]]; do sleep 0.01; done\n"
-				if stop {
-					line += `trap "" TERM; echo ready; while :; do sleep 0.1; done`
-				} else {
-					line += "exit 3"
-				}
-				service := session.Service{StagePatience: 300 * time.Millisecond}
-				one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, line)})
-				want := session.End{Code: 3}
-				id := numberIn(t, file)
-				if stop {
-					until(t, one, func(event session.Event) bool { return event.Printed != nil && *event.Printed == "ready" })
-					must(t, one.Stop())
-					want = session.End{Code: 128 + int(syscall.SIGKILL), Stopped: true}
-				}
-				expect(t, "the end", one.Wait(), want)
-				expectGone(t, id)
-				expectFree(t, root)
+				endsWithAll(t, root, filepath.Join(directory, strings.ReplaceAll(t.Name(), "/", " ")), start, stop)
 			})
 		}
 	}
+}
+
+// endsWithAll runs a session that starts a process, which writes its ID to a file. The session ends by itself or by Stop.
+func endsWithAll(t *testing.T, root, file, start string, stop bool) {
+	t.Helper()
+	line := start + "'" + file + "' &"
+	if strings.HasPrefix(start, "(") {
+		line += ")"
+	}
+	line += "\nuntil [[ -s '" + file + "' ]]; do sleep 0.01; done\n"
+	if stop {
+		line += `trap "" TERM; echo ready; while :; do sleep 0.1; done`
+	} else {
+		line += "exit 3"
+	}
+	service := session.Service{StagePatience: 300 * time.Millisecond}
+	one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, line)})
+	want := session.End{Code: 3}
+	id := numberIn(t, file)
+	if stop {
+		until(t, one, func(event session.Event) bool { return event.Printed != nil && *event.Printed == "ready" })
+		must(t, one.Stop())
+		want = session.End{Code: 128 + int(syscall.SIGKILL), Stopped: true}
+	}
+	expect(t, "the end", one.Wait(), want)
+	expectGone(t, id)
+	expectFree(t, root)
 }
 
 // Everything in the group can end by itself first, as with the time limit of the loop.

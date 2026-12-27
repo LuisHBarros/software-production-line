@@ -47,11 +47,13 @@ func simulated(t *testing.T, rules string, script testagent.Script) (root string
 		}
 	}
 	t.Setenv("SPL_FRAMEWORK_DIR", framework)
-	cache, err := exec.Command("go", "env", "GOCACHE").Output() // for the checks of the fixture
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"GOCACHE", "GOMODCACHE"} { // which Go would look for in the new home
+		cache, err := exec.Command("go", "env", name).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(name, strings.TrimSpace(string(cache)))
 	}
-	t.Setenv("GOCACHE", strings.TrimSpace(string(cache)))
 	t.Setenv("HOME", t.TempDir()) // the person who runs the tests can have a default route
 	project := repo{t, root}
 	project.write(".production-line/RUN.md", "# Run\n\n## Routing\n\n"+rules)
