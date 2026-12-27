@@ -425,8 +425,39 @@ with a slash is the path of your own.
 | `PL_TASK`, `PL_STAGE` | For example `T01` and `2-test` |
 | `PL_USAGE_FILE` | Only from `spl loop`: a file for the tokens and the cost of the session |
 | `PL_USAGE_READER` | With it: the path of `spl`, which reads them from what the agent prints |
+| `PL_MODEL`, `PL_EFFORT` | The model and the effort of the session |
+| `PL_INTERACTIVE=turn` | One turn of a conversation: stdin has the message, and the turn ends with the agent |
+| `PL_INTERACTIVE=screen` | The agent uses the terminal itself, and starts with the prompt from stdin |
+| `PL_RESUME=<id>` | Go on with this session of the agent |
+| `PL_CAPABILITIES=1` | Start nothing, and print what the agent supports |
+| `PL_DRY_RUN=1` | Start nothing, and print the command that would run |
 
 It ends with exit code 0 if the session ended normally.
+
+An adapter that knows the variables from `PL_MODEL` on says so in a line of its own,
+`# production-line-adapter: 2`. An older one would ignore `PL_DRY_RUN` and start a real session. Without
+these variables, or if they are empty, everything is as before. `PL_CAPABILITIES` prints:
+
+```text
+installed: yes
+models: any
+efforts: low, medium, high, xhigh, max
+interactive: turn, screen
+resume: yes
+tokens: yes
+cost: yes
+```
+
+- `installed` only says if the program was found. It was not started.
+- `models` is a list, or `any` if only the agent itself can refuse a name. `efforts` has every level of the
+  agent, and a model can have fewer.
+- `interactive` has `turn`, `screen` or both, or is `none`. `resume` is about `PL_RESUME`.
+- `tokens` and `cost` say if the agent reports them, as described below.
+
+If the agent does not take what a variable asks for, the adapter starts nothing, prints
+`unsupported: <option>` on stderr and ends with exit code 64, also in a dry run. So it does if an argument
+after `--` sets the model or the effort that a variable sets too. In the command of a dry run, `<prompt>`
+stands for a prompt that would be an argument.
 
 With `PL_USAGE_FILE` the adapter appends one line of JSON for each session. Your own adapter can do the
 same, and `null` is for what it does not know:
