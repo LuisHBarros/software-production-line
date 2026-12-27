@@ -22,6 +22,7 @@ while IFS= read -r line; do
   case $line in
     PL_ADAPTER=*) adapter=${line#*=} ;;
     PL_MODEL=* | PL_EFFORT=*) export "${line?}" ;;
+    *) ;; # of a newer spl
   esac
 done <<<"$route"
 [[ -n $adapter ]] || { echo "route.sh: $spl named no adapter" >&2; exit 1; }

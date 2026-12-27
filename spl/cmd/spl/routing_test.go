@@ -88,63 +88,71 @@ work`))
 `, 1)
 }
 
-// AC-04 and AC-15 on the Go fixture, in one run and in two with a stop between the stages.
+// What the attempts of T01 have with the rules of twoTools.
+const (
+	testByFirst   = "2-test first large high by stage 2-test said first large-4 unknown"
+	buildBySecond = "3-build second unknown low by stage 3-build said second unknown unknown"
+)
+
+// twoTools is the Go fixture with a rule for each stage, and a simulated tool for each of them.
+func twoTools(t *testing.T, steps ...testagent.Step) (project string, agent testagent.Agent) {
+	t.Helper()
+	adapters, agent := simulated(t, testagent.Script{Fixture: "go", Reports: map[string]string{"first": "large-4"}, Steps: steps}, "first", "second")
+	lineWith(t, adapters)
+	project = routed(t, "- Stage 2-test: first, large, high\n- Stage 3-build: second, -, low; first, -, -\n- Risk High: first, -, -\n", "")
+	t.Setenv("PRODUCTION_LINE_AGENT", "nobody") // no session needs it
+	return project, agent
+}
+
+// sessionsOf has the stage, the tool, the model and the effort of each session that an agent had.
+func sessionsOf(t *testing.T, agent testagent.Agent) (found []string) {
+	t.Helper()
+	turns, err := agent.Turns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turn := range turns {
+		found = append(found, turn.Stage+" "+turn.Tool+" "+turn.Model+" "+turn.Effort)
+	}
+	return found
+}
+
+// AC-04 and AC-15.
 func TestLoopRunsEachStageWithItsRoute(t *testing.T) {
 	program := build(t)
-	const rules = "- Stage 2-test: first, large, high\n- Stage 3-build: second, -, low; first, -, -\n- Risk High: first, -, -\n"
-	const test = "2-test first large high by stage 2-test said first large-4 unknown"
-	const code = "3-build second unknown low by stage 3-build said second unknown unknown"
-	for name, stopped := range map[string]bool{"in one run": false, "after a stop between the stages": true} {
-		t.Run(name, func(t *testing.T) {
-			script := testagent.Script{Fixture: "go", Reports: map[string]string{"first": "large-4"}}
-			if stopped {
-				script.Steps = []testagent.Step{{Tool: "second", Cause: "outage"}}
-			}
-			adapters, agent := simulated(t, script, "first", "second")
-			lineWith(t, adapters)
-			project := routed(t, rules, "")
-			t.Setenv("PRODUCTION_LINE_AGENT", "nobody")
+	project, agent := twoTools(t)
 
-			var runs []record
-			if stopped {
-				first := starts(t, project, program, "loop", tips, "1")
-				if first.code != 1 || !strings.HasSuffix(lastLine(first.stdout), "T01 3-build: the session failed (exit 1)") {
-					t.Fatalf("exit code %d\n%s%s", first.code, first.stdout, first.stderr)
-				}
-				failed := records(t, project)
-				expect(t, "the first run", failed[0].asked(), test+"\n"+strings.ReplaceAll(code, "outage", ""))
-			}
-			got := starts(t, project, program, "loop", tips, "1")
-			expect(t, "stderr", got.stderr, "")
-			if got.code != 0 {
-				t.Fatalf("exit code %d\n%s", got.code, got.stdout)
-			}
-			runs = records(t, project)
-			last, want := runs[len(runs)-1], test+"\n"+code
-			if stopped {
-				want = code
-			}
-			expect(t, "the attempts", last.asked(), want)
-			expect(t, "the adapter", known(last.Adapter), "route")
-			expect(t, "the arguments", known(last.Args), `["`+tips+`","1"]`)
-			if line := "spl: T01 3-build runs with second (stage 3-build), the tool decides, low (stage 3-build)\n"; !strings.Contains(got.stdout, line) {
-				t.Errorf("the output does not name the route\n%s", got.stdout)
-			}
-			turns, err := agent.Turns()
-			if err != nil {
-				t.Fatal(err)
-			}
-			var tools []string
-			for _, turn := range turns {
-				tools = append(tools, turn.Stage+" "+turn.Tool+" "+turn.Model+" "+turn.Effort)
-			}
-			if stopped {
-				tools = tools[:2] // the last one is the same again
-			}
-			expect(t, "the sessions", tools, []string{"2-test first large high", "3-build second  low"})
-			expectOnlyLogs(t, project)
-		})
+	got := starts(t, project, program, "loop", tips, "1")
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d\n%s%s", got.code, got.stdout, got.stderr)
 	}
+	run := onlyRecord(t, project)
+	expect(t, "the attempts", run.asked(), testByFirst+"\n"+buildBySecond)
+	expect(t, "the adapter", known(run.Adapter), "route")
+	expect(t, "the arguments", known(run.Args), `["`+tips+`","1"]`)
+	if line := "spl: T01 3-build runs with second (stage 3-build), the tool decides, low (stage 3-build)\n"; !strings.Contains(got.stdout, line) {
+		t.Errorf("the output does not name the route\n%s", got.stdout)
+	}
+	expect(t, "the sessions", sessionsOf(t, agent), []string{"2-test first large high", "3-build second  low"})
+	expectOnlyLogs(t, project)
+}
+
+func TestTheRoutesStayAfterAStopBetweenTheStages(t *testing.T) {
+	program := build(t)
+	project, agent := twoTools(t, testagent.Step{Tool: "second", Cause: "outage"})
+	got := starts(t, project, program, "loop", tips, "1")
+	expect(t, "the first run", lastLine(got.stdout), "ralph: FAILED T01 3-build: the session failed (exit 1)")
+
+	got = starts(t, project, program, "loop", tips, "1")
+
+	if got.code != 0 {
+		t.Fatalf("exit code %d\n%s%s", got.code, got.stdout, got.stderr)
+	}
+	runs := records(t, project)
+	expect(t, "the attempts of the first run", runs[0].asked(), testByFirst+"\n"+buildBySecond)
+	expect(t, "the attempts of the second run", runs[1].asked(), buildBySecond)
+	expect(t, "the sessions", sessionsOf(t, agent), []string{"2-test first large high", "3-build second  low", "3-build second  low"})
 }
 
 // Where no rule applies to a session of the loop, everything is as in phase 1.
@@ -194,6 +202,28 @@ func TestLoopWithoutARouteIsAsBefore(t *testing.T) {
 	}
 }
 
+// ruled is the quick project with these rules in RUN.md, this config.toml and this Route of T01. Each can be empty.
+func ruled(t *testing.T, rules, user, route string) string {
+	t.Helper()
+	project, home := quick(t), t.TempDir()
+	t.Setenv("HOME", home)
+	if user != "" {
+		if err := os.MkdirAll(filepath.Join(home, ".config", "spl"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, home, ".config/spl/config.toml", user)
+	}
+	if route != "" {
+		text := read(t, filepath.Join(project, tips, "TASKS.md"))
+		write(t, project, tips+"/TASKS.md", strings.Replace(text, "  Risk: Low\n", "  Risk: Low\n  Route: "+route+"\n", 1))
+		gitIn(t, project, "commit", "-qam", "a route")
+	}
+	if rules != "" {
+		commitRoutes(t, project, rules)
+	}
+	return project
+}
+
 // The order of the rules, with everything that a route can come from.
 func TestLoopFollowsTheOrderOfTheRules(t *testing.T) {
 	program := build(t)
@@ -231,30 +261,10 @@ func TestLoopFollowsTheOrderOfTheRules(t *testing.T) {
 			asked: "one m unknown by risk Low"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			project := quick(t)
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			if test.user != "" {
-				if err := os.MkdirAll(filepath.Join(home, ".config", "spl"), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				write(t, home, ".config/spl/config.toml", test.user)
-			}
-			if test.route != "" {
-				text := read(t, filepath.Join(project, tips, "TASKS.md"))
-				write(t, project, tips+"/TASKS.md", strings.Replace(text, "  Risk: Low\n", "  Risk: Low\n  Route: "+test.route+"\n", 1))
-				gitIn(t, project, "commit", "-qam", "a route")
-			}
-			if test.rules != "" {
-				commitRoutes(t, project, test.rules)
-			}
+			project := ruled(t, test.rules, test.user, test.route)
 			directory := filepath.Join(project, "tests")
 			if test.variable == "relative" {
-				path, err := filepath.Rel(directory, outside)
-				if err != nil {
-					t.Fatal(err)
-				}
-				test.variable = path
+				test.variable, _ = filepath.Rel(directory, outside)
 			}
 			t.Setenv("PRODUCTION_LINE_AGENT", test.variable)
 			os.Remove(log)

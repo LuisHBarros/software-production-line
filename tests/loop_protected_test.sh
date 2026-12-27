@@ -189,15 +189,15 @@ test_no_session_can_add_an_artifact() {
 # The file says which agent the next session gets. Only a person decides that.
 test_no_session_can_change_the_routes() {
   local run=.production-line/RUN.md
-  export rules=$'# Run\n\n## Routing\n\n- Risk Low: one, -, -'
+  export RULES=$'# Run\n\n## Routing\n\n- Risk Low: one, -, -'
   project
   start=$(git rev-parse HEAD)
-  on test "write_test; echo \"\$rules\" >$run; git add $run; commit test"
+  on test "write_test; echo \"\$RULES\" >$run; git add $run; commit test"
   ralph "$feature"
   expect_failed "T01 2-test" "changed protected files: $run"
 
   restart
-  echo "$rules" >$run
+  echo "$RULES" >$run
   save
   start=$(git rev-parse HEAD)
   on test 'write_test; commit test'

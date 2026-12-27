@@ -622,13 +622,14 @@ start_route() { # <arguments>…
 }
 
 test_route_starts_the_adapter_that_spl_names() {
+  local words="two  words"
   route
   export PL_ROUTE_FILE=$T/routes PL_MODEL=old PL_EFFORT=old
-  start_route --model big "two  words" ''
+  start_route --model big "$words" ''
   expect_code 0
   expect_prompt
-  diff "$T/arguments" <(printf '%s\n' --model big "two  words" '') || fail "the arguments"
-  diff "$T/question" <(printf '%s\n' "$(cd "$T/a line" && pwd)" 9 route resolve --format env -- --model big "two  words" '') ||
+  diff "$T/arguments" <(printf '%s\n' --model big "$words" '') || fail "the arguments"
+  diff "$T/question" <(printf '%s\n' "$(cd "$T/a line" && pwd)" 9 route resolve --format env -- --model big "$words" '') ||
     fail "the question to spl"
   # The effort is set and empty, so that an older one does not count.
   for variable in PL_MODEL=a=b PL_EFFORT= PL_TASK=T01 PL_STAGE=2-test; do
