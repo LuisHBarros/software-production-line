@@ -308,7 +308,8 @@ func (m model) setQuestion(msg questionMsg) (model, tea.Cmd) {
 
 // fit gives the decision its room: the whole screen, or what the diff leaves for a finding.
 func (m model) fit() model {
-	if below := m.diff.below(); m.comparing && !m.deciding && below > 0 {
+	below := m.diff.below()
+	if m.decision.small = m.comparing && !m.deciding && below > 0; m.decision.small {
 		m.decision = m.decision.resize(m.width, below+1).home()
 		return m
 	}

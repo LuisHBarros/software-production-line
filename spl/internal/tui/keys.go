@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -314,13 +315,27 @@ func (m model) diffHints(overflows bool) []key.Binding {
 		return m.decision.hints(overflows)
 	}
 	decides := m.decision.valueHints()
-	if !d.ready() || d.below() == 0 || d.search.text != "" || len(decides) == 0 {
+	wide, searched := d.width >= widest, d.search.text != ""
+	switch {
+	case !d.ready() || d.below() == 0 || len(decides) == 0:
 		return append(d.hints(overflows), helpHint, quitHint)
-	}
-	if d.width >= widest {
+	case searched && wide:
+		decides = append(decides, hint("n/N", d.search.count()), hint("/", "search"))
+	case searched:
+		decides = []key.Binding{hint(namesOf(decides), "decide"), hint("n/N", d.search.count())}
+	case wide:
 		decides = append(decides, hint("enter", "review"), hint("tab", "hunk"), hint("/", "search"))
 	}
 	return append(decides, hint("esc", "back"), helpHint, quitHint)
+}
+
+// namesOf has the keys of some hints, like a/r/d.
+func namesOf(hints []key.Binding) string {
+	var names []string
+	for _, one := range hints {
+		names = append(names, one.Help().Key)
+	}
+	return strings.Join(names, "/")
 }
 
 // hints fit in 60 columns with those for the help and to quit. The help has the other keys.

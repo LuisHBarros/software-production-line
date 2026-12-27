@@ -350,7 +350,9 @@ files as they will be committed, and these keys write the value, check it with `
 
 You can decide a finding next to its code too. Choose it in the findings (`f`) and press `enter`: the finding is under its
 diff, and `a`, `r` and `d` decide it there while the diff stays open. `enter` shows all of `REVIEW.md`, which is the file
-that gets into the commit, and has the same keys. In a terminal with fewer than 16 lines only that screen has them.
+that gets into the commit, and has the same keys. In a terminal with fewer than 16 lines only that screen has them. If the
+file has other changes that are not committed yet, a line above the finding or the learning names them, because they get
+into the commit too.
 
 `spl decide` opens the same screen for one of them, with only the key for the status that you name. So there is no way
 to decide in a script: `spl` refuses without a terminal, and in a session of an agent (if `PL_TASK` or `PL_STAGE` is

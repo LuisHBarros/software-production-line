@@ -10,7 +10,7 @@ Reviewed commit 0000000 → HEAD 0000000
 25 26   }
 
 deleted old.go
-── R-001 of tips · now PENDING ─────────────────────────────
+── R-001 of tips · now PENDING ─────────────── enter: more ─
 │ ### R-001 — Names has the same name twice if two rules   │
 │ share it                                                 │
 │                                                          │

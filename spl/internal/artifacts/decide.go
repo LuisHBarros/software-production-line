@@ -88,7 +88,7 @@ func (d *document) decisionOf(heading *regexp.Regexp, id, key string) (Decision,
 	default:
 		return Decision{}, fmt.Errorf("%s:%d: %s is already on line %d", d.file, found[1].Line, id, found[0].Line)
 	}
-	one := found[0]
+	one, end := found[0], found[0].end
 	if heading == learningTitle {
 		one = one.beforeItsSections()
 	}
@@ -99,7 +99,7 @@ func (d *document) decisionOf(heading *regexp.Regexp, id, key string) (Decision,
 	case strings.Contains(value.Text, "\n"):
 		return Decision{}, fmt.Errorf("%s:%d: %s has the line %q more than once", d.file, value.Line, id, key)
 	}
-	return Decision{Source: value.Source, Of: id, Value: value.Text, Title: one.title}, nil
+	return Decision{Source: value.Source, Of: id, Value: value.Text, Title: one.title, End: end}, nil
 }
 
 // CriteriaIn has the acceptance criteria in the text of a plan or of requirements.

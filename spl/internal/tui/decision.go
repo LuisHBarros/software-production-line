@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,8 +46,10 @@ type decision struct {
 	unseen bool
 
 	sheet  *sheet
-	start  int // the line of the sheet where the part with the decision starts
-	offset int // the first line of the sheet on the screen
+	start  int  // the line of the sheet where the part with the decision starts
+	end    int  // and the one after its text
+	small  bool // it is under a diff, and shows only that part
+	offset int  // the first line of the sheet on the screen
 
 	value   string // the one that the person gives a reason for, or empty
 	reason  textarea.Model
@@ -152,7 +155,10 @@ func (d decision) home() decision {
 	}
 	d.offset = 0
 	if d.notice == "" && d.question.Note == "" && d.problem() == "" {
-		d.offset = min(d.start, d.sheet.lastTop(d.rows()))
+		d.offset = d.start
+		if !d.small {
+			d.offset = min(d.offset, d.sheet.lastTop(d.rows()))
+		}
 	}
 	return d
 }
@@ -180,7 +186,7 @@ func (d decision) arrange() decision {
 		return d
 	}
 	before := d.sheet
-	d.sheet, d.start = d.newSheet()
+	d.sheet, d.start, d.end = d.newSheet()
 	if before != nil && before.width != d.sheet.width {
 		d.offset = d.sheet.starts[before.at(d.offset)]
 	}
@@ -188,7 +194,7 @@ func (d decision) arrange() decision {
 	return d
 }
 
-func (d decision) newSheet() (s *sheet, start int) {
+func (d decision) newSheet() (s *sheet, start, end int) {
 	s = &sheet{width: max(d.width, narrowest)}
 	width := inner(s.width)
 	if d.notice != "" {
@@ -210,12 +216,14 @@ func (d decision) newSheet() (s *sheet, start int) {
 				}
 				s.long(lines[file.Start-1 : file.Line-1])
 				s.lines(styled(accent, app.Wrap(lines[file.Line-1], width))...)
-				lines = lines[file.Line:]
+				last := cmp.Or(file.End, len(lines))
+				s.long(lines[file.Line:last])
+				end, lines = s.height, lines[last:]
 			}
 			s.long(lines)
 		})
 	}
-	return s, start
+	return s, start, end
 }
 
 func styled(style lipgloss.Style, lines []string) []string {
@@ -405,14 +413,27 @@ func (d decision) text() string {
 // panel is the finding under its diff: a line that says what it is about, and the rows that fit.
 func (d decision) panel() string {
 	width := max(d.width, narrowest)
-	rule := ansi.Truncate("── "+d.title()+" ", width, "…")
-	text := bold.Render(rule) + faint.Render(strings.Repeat("─", max(width-lipgloss.Width(rule), 0))) + "\n"
 	if d.ready() {
-		return text + d.text()
+		return d.rule(width, d.offset+d.rows() < d.end) + "\n" + d.text()
 	}
 	lines := d.body(width)
-	lines = lines[:min(len(lines), d.rows())]
-	return text + strings.Join(lines, "\n") + strings.Repeat("\n", d.rows()-len(lines))
+	shown := lines[:min(len(lines), d.rows())]
+	return d.rule(width, len(shown) < len(lines)) + "\n" + strings.Join(shown, "\n") + strings.Repeat("\n", d.rows()-len(shown))
+}
+
+// rule is the first line of the panel. If something does not fit below it, it names the key that shows all.
+func (d decision) rule(width int, goesOn bool) string {
+	end := ""
+	switch {
+	case goesOn && d.unseen: // enter has another meaning until the person has seen the new version
+		end = " more ─"
+	case goesOn:
+		end = " enter: more ─"
+	}
+	rest := width - lipgloss.Width(end)
+	title := ansi.Truncate("── "+d.title()+" ", rest, "…")
+	line := strings.Repeat("─", max(rest-lipgloss.Width(title), 0))
+	return bold.Render(title) + faint.Render(line) + bold.Render(end)
 }
 
 func (d decision) view() string {

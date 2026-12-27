@@ -49,6 +49,7 @@ type ShownFile struct {
 	Line int // the one with the decision, or 0
 	// Start is the line where the part begins that the decision is about. It is 1 if that is the whole file.
 	Start int
+	End   int // the last line of that part with a text, or 0 if it goes on to the end of the file
 }
 
 // SameAs says if a person sees the same in both, so that a key can still be about what they saw.
@@ -136,7 +137,7 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	}
 	q.Value, q.Files[0].Line = oneLine(now.Value), now.Line
 	if of != wholeFile {
-		q.Files[0].Start, q.Title = headingAbove(q.Files[0]), now.Title
+		q.Files[0].Start, q.Files[0].End, q.Title = headingAbove(q.Files[0]), lastText(q.Files[0], now.End), now.Title
 		if err := q.aboutTheRest(); err != nil {
 			return nil, err
 		}
@@ -178,6 +179,15 @@ func headingAbove(file ShownFile) int {
 		}
 	}
 	return 1
+}
+
+// lastText is the last line up to this one that is not empty.
+func lastText(file ShownFile, line int) int {
+	lines := file.Lines()
+	for line > file.Line && strings.TrimSpace(lines[line-1]) == "" {
+		line--
+	}
+	return line
 }
 
 // placeOf is the file from the root of the project, without links in its directory, as Git knows it.
