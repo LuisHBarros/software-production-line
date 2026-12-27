@@ -24,10 +24,11 @@ const noRenames = "--no-renames"
 // Content is a file with the text that a commit gives it.
 type Content struct{ Name, Text string }
 
-// Commit commits these files with these texts and nothing else, and returns the SHA. It never reads the files on the
-// disk: another text can be there by now, and stays as a change. The hooks of the project run as for git commit, but if
-// they change what the commit would have, there is none, and the same is true if somebody else commits in the meantime.
-// If there is a SHA and an error too, the commit is there, and the error says what is left to do.
+// Commit commits these files with these texts and nothing else, and returns the SHA. The parent is the last commit that the
+// caller has seen, because a later one can have other texts of the files. It never reads the files on the disk: another
+// text can be there by now, and stays as a change. The hooks of the project run as for git commit, but if they change what
+// the commit would have, there is none, and the same is true if somebody else commits in the meantime. If there is a SHA
+// and an error too, the commit is there, and the error says what is left to do.
 func (r Repository) Commit(ctx context.Context, parent, message string, contents []Content) (sha string, err error) {
 	git, err := r.reader()
 	if err != nil {
@@ -42,7 +43,10 @@ func (r Repository) Commit(ctx context.Context, parent, message string, contents
 		return "", err
 	}
 	defer os.RemoveAll(directory)
-	d := &draft{reader: git, index: "GIT_INDEX_FILE=" + filepath.Join(directory, "index")}
+	if now := git.commitOfHEAD(); now != parent {
+		return "", errors.Join(git.err, committedInTheMeantime(now))
+	}
+	d := &draft{reader: git, index: "GIT_INDEX_FILE=" + filepath.Join(directory, "index"), before: parent}
 	tree, err := d.tree(ctx, filepath.Join(directory, "index"), contents)
 	if err != nil {
 		return "", err
@@ -59,7 +63,7 @@ func (r Repository) Commit(ctx context.Context, parent, message string, contents
 	_, err = git.write(final, nil, "", "update-ref", "-m", "commit: "+subject, "HEAD", sha, d.before)
 	if now := git.commitOfHEAD(); err != nil && now != sha {
 		if now != d.before {
-			err = fmt.Errorf("somebody else committed in the meantime: %.10s", now)
+			err = committedInTheMeantime(now)
 		}
 		return "", err
 	}
@@ -67,6 +71,10 @@ func (r Repository) Commit(ctx context.Context, parent, message string, contents
 	// Git ignores what this one says, too.
 	_ = git.hook(ctx, nil, "post-commit")
 	return sha, err
+}
+
+func committedInTheMeantime(sha string) error {
+	return fmt.Errorf("somebody else committed in the meantime: %.10s", sha)
 }
 
 func namesOf(contents []Content) []string {
@@ -165,7 +173,6 @@ type draft struct {
 
 // tree makes the tree of the last commit with these files in it, and lets a hook look at it.
 func (d *draft) tree(ctx context.Context, index string, contents []Content) (string, error) {
-	d.before = d.commitOfHEAD()
 	// With a copy of the index, Git does not have to read all files again for the hooks.
 	if original := d.placeOf("index"); d.err == nil {
 		d.fail(copyIndex(original, index))

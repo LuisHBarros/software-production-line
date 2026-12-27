@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"slices"
@@ -23,7 +24,8 @@ func (q *Question) aboutTheTasks() error {
 		return err
 	}
 	q.before = before
-	added := newFixes(artifacts.TasksIn(file.Name, before), artifacts.TasksIn(file.Name, file.Text))
+	tasks := artifacts.TasksIn(file.Name, file.Text)
+	added := newFixes(artifacts.TasksIn(file.Name, before), tasks)
 	switch {
 	case len(added) == 0:
 		return fmt.Errorf("%w: every fix task is in Git", notDecided(file.Name))
@@ -31,10 +33,17 @@ func (q *Question) aboutTheTasks() error {
 		return fmt.Errorf("%s has no fix task %s that waits for a person. These do: %s", file.Name, q.of, strings.Join(added, ", "))
 	}
 	q.What, q.Value = listed(added)+" of "+path.Base(q.feature), "not committed"
+	var notes []string
 	if line := besides(added, file.Name, before, file.Text); line > 0 {
-		q.Note = fmt.Sprintf("%s:%d is no part of these tasks and changes too. Stage 5 only adds fix tasks, so look for why "+
-			"before you commit it with them", file.Name, line)
+		notes = append(notes, fmt.Sprintf("%s:%d is no part of these tasks and changes too. Stage 5 only adds fix tasks, so "+
+			"look for why before you commit it with them.", file.Name, line))
 	}
+	for _, task := range tasks {
+		if task.Done && slices.Contains(added, task.ID) {
+			notes = append(notes, task.ID+" is ticked already, so the loop will not do it.")
+		}
+	}
+	q.Note = strings.Join(notes, " ")
 	hunks, err := diffs.CompareTexts(q.root, file.Name, before, file.Text)
 	if err == nil && len(hunks) == 0 {
 		err = fmt.Errorf("Git sees no change in %s, so there is nothing to commit. Look for a filter in .gitattributes", file.Name)
@@ -89,24 +98,28 @@ func besides(added []string, name, before, now string) int {
 	for _, task := range artifacts.TasksIn(name, now) {
 		starts[task.Line] = slices.Contains(added, task.ID)
 	}
-	old := slices.DeleteFunc(textLines(before), isLayout)
-	inside, last := false, 1
+	old := slices.DeleteFunc(textLines(before), isEmpty)
+	inside := false
+	heading, last := 0, 1 // a new heading that can be in the place of an old one, and the last line that both have
 	for i, line := range textLines(now) {
-		if isOne, ok := starts[i+1]; ok {
+		isHeading := strings.HasPrefix(line, "#")
+		if isOne, ok := starts[i+1]; ok || isHeading {
 			inside = isOne
-		} else if strings.HasPrefix(line, "#") {
-			inside = false
 		}
-		if inside || isLayout(line) {
-			continue
+		switch {
+		case isEmpty(line):
+		case inside:
+			heading = 0 // it is the one of the new tasks
+		case len(old) > 0 && old[0] == line:
+			old, heading, last = old[1:], 0, i+1
+		case !isHeading:
+			return cmp.Or(heading, i+1)
+		case heading == 0:
+			heading = i + 1
 		}
-		if last = i + 1; len(old) == 0 || old[0] != line {
-			return last
-		}
-		old = old[1:]
 	}
 	if len(old) > 0 { // the end is gone
-		return last
+		return cmp.Or(heading, last)
 	}
 	return 0
 }
@@ -115,4 +128,4 @@ func textLines(text string) []string {
 	return strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 }
 
-func isLayout(line string) bool { return strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") }
+func isEmpty(line string) bool { return strings.TrimSpace(line) == "" }

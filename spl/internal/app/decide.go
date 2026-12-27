@@ -444,22 +444,30 @@ func (q *Question) commit(ctx context.Context, text, message string) (string, er
 			return "", err
 		}
 	}
-	err = checkArtifacts(ctx, framework, q.root, q.feature)
+	sha, err := "", checkArtifacts(ctx, framework, q.root, q.feature)
 	if err == nil {
-		err = q.unchanged(text)
+		sha, err = q.commitUnchanged(ctx, text, message)
 	}
-	if err == nil {
-		contents := q.contents()
-		contents[0].Text = text
-		var sha string
-		if sha, err = (gitx.Repository{Root: q.root}).Commit(ctx, "", message, contents); sha != "" {
-			return sha, err
-		}
-	}
-	if writes {
+	if sha == "" && writes {
 		err = errors.Join(err, q.restore(text))
 	}
-	return "", err
+	return sha, err
+}
+
+// commitUnchanged looks at the files a last time. What somebody else commits after that is not taken back, because the
+// commit has to follow the one that was the last before this look.
+func (q *Question) commitUnchanged(ctx context.Context, text, message string) (string, error) {
+	repository := gitx.Repository{Root: q.root}
+	_, parent, err := repository.Head()
+	if err != nil {
+		return "", err
+	}
+	if err := q.unchanged(text); err != nil {
+		return "", err
+	}
+	contents := q.contents()
+	contents[0].Text = text
+	return repository.Commit(ctx, parent, message, contents)
 }
 
 // ErrHalf means that a decision did not get into Git and could not be taken out of the file either.
