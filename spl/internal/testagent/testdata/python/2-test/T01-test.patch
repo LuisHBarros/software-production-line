@@ -1,0 +1,31 @@
+diff --git a/slugs/__init__.py b/slugs/__init__.py
+index 13fb2ec..fd0075f 100644
+--- a/slugs/__init__.py
++++ b/slugs/__init__.py
+@@ -6,3 +6,8 @@ import re
+ def slugify(title):
+     """Lower case letters and digits, with single dashes between the words."""
+     return re.sub(r"[^a-z0-9]+", "-", title.lower())
++
++
++def unique(slug, taken):
++    """The slug, or the slug with the first free number if it is taken."""
++    return ""
+diff --git a/tests/test_slugs.py b/tests/test_slugs.py
+index f3992cb..75e346b 100644
+--- a/tests/test_slugs.py
++++ b/tests/test_slugs.py
+@@ -8,5 +8,13 @@ class SlugifyTest(unittest.TestCase):
+         self.assertEqual(slugs.slugify("Hello,  big World"), "hello-big-world")
+ 
+ 
++class UniqueTest(unittest.TestCase):
++    def test_keeps_a_free_slug(self):
++        self.assertEqual(slugs.unique("news", {"sport"}), "news")
++
++    def test_takes_the_first_free_number(self):
++        self.assertEqual(slugs.unique("news", {"news", "news-2"}), "news-3")
++
++
+ if __name__ == "__main__":
+     unittest.main()
