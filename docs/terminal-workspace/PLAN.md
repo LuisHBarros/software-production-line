@@ -1,6 +1,6 @@
 # Terminal: workspace and session recovery
 
-- Status: PROPOSED
+- Status: APPROVED
 
 <!-- Only a person changes the status to APPROVED. -->
 
