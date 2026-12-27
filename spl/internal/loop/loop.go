@@ -44,7 +44,9 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	cmd.Dir, cmd.Stdin, cmd.Stdout, cmd.Stderr = l.Directory, l.Stdin, outputs[0].loops, outputs[1].loops
 	usage := recorder.usageFile()
 	defer usage.remove()
-	cmd.Env = usage.environment(l.Spl)
+	events := recorder.eventsFile()
+	defer events.remove()
+	cmd.Env = events.environment(usage.environment(l.Spl))
 
 	signals := catch()
 	defer func() {

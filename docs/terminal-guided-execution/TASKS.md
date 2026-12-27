@@ -153,7 +153,7 @@ and the quality gates pass.
   - Go tests that run each stage once per fixture in a throwaway repository, and each of these behaviors
     once.
 
-- [ ] T15 — Let the loop write its events to a file
+- [x] T15 — Let the loop write its events to a file
 
   Requirements: AC-09, AC-10
   Depends on: none
