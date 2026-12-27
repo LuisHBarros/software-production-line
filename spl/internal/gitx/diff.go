@@ -92,11 +92,7 @@ func (r *reader) diff(flags []string, commits ...string) string {
 // track lets the next commands use a copy of the index that has these files too, because git diff
 // finds only files in the index. The index of the worktree stays as it is.
 func (r *reader) track(files []string, index string) {
-	original := r.line(revParse, "--git-path", "index")
-	if !filepath.IsAbs(original) {
-		original = filepath.Join(r.root, original)
-	}
-	if r.err == nil {
+	if original := r.placeOf("index"); r.err == nil {
 		r.fail(copyIndex(original, index))
 	}
 	// An entry of an empty file. Git sees that the one on the disk is another one, and reads that. It

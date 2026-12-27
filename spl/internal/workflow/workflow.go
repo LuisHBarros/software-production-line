@@ -45,6 +45,9 @@ type NextAction struct {
 	Task     string    // T03 or FIX-001, and empty if the stage has no task
 	Reason   string    // why this is next: "<file>:<line>: <text>", without the line if the file is missing
 	Blockers []Blocker // what stops it, in the order in which the loop would find it
+	// What a person decides, as in artifacts.Decision, if Stage is Decide. It is empty for fix tasks, which only a
+	// commit approves.
+	File, Of string
 }
 
 // Blocker is something that stops the next action, and only that one. A changed file, for example,
@@ -84,8 +87,9 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 		return NextAction{}, err
 	}
 	f := &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
-	if status := f.setting("Status"); status.Text != approved {
-		return NextAction{Stage: Decide, Reason: notApproved(status)}, ctx.Err()
+	if status := f.setting(theStatus); status.Text != approved {
+		next, _ := decide(status.Source, theStatus, notApproved(status))
+		return next, ctx.Err()
 	}
 	f.keep(ctx.Err())
 	f.read(feature)
@@ -105,6 +109,9 @@ const (
 	rejected = "REJECTED"
 	deferred = "DEFERRED"
 )
+
+// theStatus is what a person decides about a whole file.
+const theStatus = "Status"
 
 // facts is what the rules decide from. It keeps the first error, and asks nothing more after it.
 type facts struct {

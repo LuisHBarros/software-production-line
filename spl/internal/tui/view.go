@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
 const (
@@ -23,6 +25,10 @@ func (m model) View() tea.View {
 	}
 	if m.measuring && !m.comparing && !m.help && m.metrics.ready() {
 		view.SetContent(m.metrics.view() + "\n" + m.footer(false))
+		return view
+	}
+	if m.deciding && !m.help && m.decision.ready() {
+		view.SetContent(m.decision.view() + "\n" + m.footer(false))
 		return view
 	}
 	lines, chosen := m.body()
@@ -60,6 +66,8 @@ func (m model) body() (lines []string, chosen int) {
 		return keysPanel(m.keys(), inner(width)).draw(width), 0
 	case m.comparing:
 		return m.diff.body(width)
+	case m.deciding:
+		return m.decision.body(width), 0
 	case m.reviewing:
 		return m.findings.body(width)
 	case m.measuring:
@@ -78,7 +86,15 @@ func (m model) body() (lines []string, chosen int) {
 		return lines, start + chosen
 	}
 	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next))
-	return append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...), 0
+	lines = append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...)
+	if m.decided.text != "" {
+		text := app.Wrap(m.decided.text, inner(width))
+		if m.decided.problem != "" {
+			text = append(text, entry(bad, "✗ ", m.decided.problem, inner(width))...)
+		}
+		lines = append(lines, panel{"Decided", text}.draw(width)...)
+	}
+	return lines, 0
 }
 
 // keys is the help of the screen.
@@ -86,6 +102,8 @@ func (m model) keys() [][2]string {
 	switch {
 	case m.comparing:
 		return diffHelp
+	case m.deciding:
+		return decisionHelp
 	case m.reviewing:
 		return findingsHelp
 	case m.measuring && m.metrics.inside:

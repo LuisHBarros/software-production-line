@@ -20,7 +20,8 @@ var (
 	findingsKey = bind("f")
 	metricsKey  = bind("m")
 	againKey    = bind("r")
-	filterKey   = bind("f") // on the screen with the metrics
+	filterKey   = bind("f")      // on the screen with the metrics
+	commitKey   = bind("ctrl+s") // while a person types why
 
 	pageUpKey    = bind("pgup", "b")
 	pageDownKey  = bind("pgdown", "space")
@@ -66,12 +67,31 @@ var (
 var homeHelp = [][2]string{
 	{upKeys, "scroll up, or choose the feature above"},
 	{downKeys, "scroll down, or choose the feature below"},
-	{"enter", "open the chosen feature"},
+	{"enter", "open the chosen feature, or the decision that is next"},
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
 	{"r", "read the status again"},
 	{"esc", "close the help, or go back to the features"},
+	helpOfHelp, helpOfQuit,
+}
+
+// decisionHelp is the same for the screen with a decision.
+var decisionHelp = [][2]string{
+	{"a", "approve, and commit what is on the screen"},
+	{"c", "ask for changes, with a text. The status is PROPOSED then"},
+	{"r", "reject. A plan and requirements need a reason"},
+	{"d", "defer a finding or a learning"},
+	{upKeys, "scroll up"},
+	{downKeys, "scroll down"},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd},
+	{"tab", "next file"},
+	{lastPartKeys, "file before"},
+	{"ctrl+s", "commit with the text that you typed"},
+	{"esc", "leave the text, or go back. It decides nothing"},
 	helpOfHelp, helpOfQuit,
 }
 
@@ -154,6 +174,8 @@ func (m model) footer(overflows bool) string {
 			return m.diff.search.line(m.width)
 		}
 		hints = append(m.diff.hints(overflows), helpHint, quitHint)
+	case m.deciding:
+		hints = m.decision.hints(overflows)
 	case m.reviewing:
 		hints = append(m.findings.hints(overflows, m.width), helpHint, quitHint)
 	case m.measuring:

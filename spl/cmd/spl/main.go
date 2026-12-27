@@ -1,4 +1,4 @@
-// Command spl shows where a feature of the production line stands, and runs its loop.
+// Command spl shows where a feature of the production line stands, writes the decisions of a person, and runs its loop.
 package main
 
 import (
@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
@@ -35,6 +34,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return metrics(args[1:], stdout, stderr)
 	case len(args) == 2 && args[0] == "import" && !strings.HasPrefix(args[1], "-"):
 		return history(args[1], stdout, stderr)
+	case len(args) > 0 && args[0] == "decide":
+		return decide(args[1:], stdout, stderr)
 	case len(args) > 1 && args[0] == "route" && args[1] == "preview":
 		return preview(args[2:], stdout, stderr)
 	case len(args) > 3 && slices.Equal(args[:4], []string{"route", "resolve", "--format", "env"}):
@@ -53,7 +54,11 @@ func inTerminal() bool {
 }
 
 func home(stderr io.Writer) int {
-	if _, err := tea.NewProgram(tui.New(".")).Run(); err != nil {
+	decided, err := tui.Run(tui.New("."))
+	if err != nil {
+		if decided != "" {
+			say(stderr, "the last decision is in Git: %s", decided)
+		}
 		return failed(stderr, err)
 	}
 	return 0
@@ -72,6 +77,7 @@ func version(stdout, stderr io.Writer) int {
 func usage(stderr io.Writer) int {
 	show(stderr, "%s", "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
+		"       spl decide <file> <id> <status> (in a terminal: shows the file, and a key of yours decides)\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
 		"       spl route preview --stage <stage> [--task <id>] [--agent <name or path>] [feature-dir] [-- <agent arguments>]\n"+
 		"       spl import <feature-dir> (adds the sessions and decisions that only the commits of the branch show)\n"+

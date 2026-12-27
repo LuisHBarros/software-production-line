@@ -188,7 +188,7 @@ func TestStatusNeedsNoFeatureBeforeTheProjectIsApproved(t *testing.T) {
 		r.edit("- Status: APPROVED", "- Status: PROPOSED")
 		same(t, read(t, r.root, ""), &app.Status{Project: "bill", Branch: "feature/x", Features: []string{},
 			Next: &app.Next{Stage: "decide", Blockers: []app.Blocker{},
-				Reason: projectFile + ":3: the Status is PROPOSED, not APPROVED"}})
+				Reason: projectFile + ":3: the Status is PROPOSED, not APPROVED", File: projectFile, Of: "Status"}})
 	})
 	t.Run("missing", func(t *testing.T) {
 		r := newRepo(t)
