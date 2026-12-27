@@ -88,7 +88,10 @@ func placesOf(root, feature string) *places {
 	if err != nil {
 		return nil
 	}
-	files := []string{found.Dir + "/PROJECT.md", feature + "/PLAN.md", feature + "/REVIEW.md"}
+	files := []string{found.Dir + "/PROJECT.md"}
+	for _, name := range ofAFeature {
+		files = append(files, feature+"/"+name)
+	}
 	if os.Getenv("PRODUCTION_LINE_DIR") == "" {
 		files = append(files, ".production-line/PROJECT.md", "docs/PROJECT.md") // it can have been in the other one
 	}
@@ -114,7 +117,9 @@ func (p places) of(runs []store.Run) (where []string, counts func(file string) b
 		files[file] = true
 	}
 	for _, run := range runs { // a feature can be anywhere
-		files[run.Feature+"/PLAN.md"], files[run.Feature+"/REVIEW.md"] = true, true
+		for _, name := range ofAFeature {
+			files[run.Feature+"/"+name] = true
+		}
 	}
 	where = slices.Collect(maps.Keys(files))
 	if p.features != "" {

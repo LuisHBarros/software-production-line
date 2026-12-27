@@ -35,12 +35,19 @@ type Value struct {
 
 // Feature has what the files of a feature say.
 type Feature struct {
-	Plan         *Plan // nil without a PLAN.md
+	Requirements *Requirements // nil without a REQUIREMENTS.md
+	Plan         *Plan         // nil without a PLAN.md
 	Tasks        []Task
 	Review       *Review       // nil without a REVIEW.md
 	Verification *Verification // nil without a VERIFICATION.md
 	Learnings    []Learning    // those of every feature
 	Cited        []Citation    // the findings of every feature that LEARNINGS.md names
+}
+
+// Requirements is a REQUIREMENTS.md.
+type Requirements struct {
+	Status   Value
+	Criteria []Criterion // none until stage 0 has worked out the request
 }
 
 // Plan is a PLAN.md.
@@ -49,7 +56,7 @@ type Plan struct {
 	Criteria []Criterion
 }
 
-// Criterion is an item in the Acceptance Criteria of a plan.
+// Criterion is an item in the Acceptance Criteria of a plan or of requirements.
 type Criterion struct {
 	Source
 	ID   string // AC-01
@@ -143,6 +150,9 @@ func Read(root, feature, learnings string) (*Feature, error) {
 		return nil, fmt.Errorf("there is no directory %s (path from the repository root)", feature)
 	}
 	found := &Feature{}
+	if doc := in.read(directory + "/REQUIREMENTS.md"); doc != nil {
+		found.Requirements = &Requirements{Status: doc.setting("Status"), Criteria: doc.criteria()}
+	}
 	if doc := in.read(directory + "/PLAN.md"); doc != nil {
 		found.Plan = &Plan{Status: doc.setting("Status"), Criteria: doc.criteria()}
 	}

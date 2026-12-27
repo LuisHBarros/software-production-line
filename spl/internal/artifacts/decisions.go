@@ -10,7 +10,7 @@ type Decision struct {
 }
 
 // Decisions has the decisions in the text of a file, for example of an older commit. The name says what the
-// file is: a PROJECT.md, a PLAN.md, a REVIEW.md, or else the learnings.
+// file is: a PROJECT.md, a REQUIREMENTS.md, a PLAN.md, a REVIEW.md, or else the learnings.
 func Decisions(file, text string) []Decision {
 	doc := newDocument(file, text)
 	var found []Decision
@@ -21,7 +21,7 @@ func Decisions(file, text string) []Decision {
 		}
 	}
 	switch filepath.Base(file) {
-	case "PROJECT.md", "PLAN.md":
+	case "PROJECT.md", "REQUIREMENTS.md", "PLAN.md":
 		add("Status", doc.setting("Status"))
 	case "REVIEW.md":
 		for _, finding := range doc.findings() {

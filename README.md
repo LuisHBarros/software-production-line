@@ -84,7 +84,7 @@ commit both. From stage 2 on, use a new session for each stage, or [the loop](#t
 
 | Stage | Needs | Leaves | Then you |
 | --- | --- | --- | --- |
-| [0 Requirements](prompts/0-requirements.md) | The feature request | An answer in the chat | Approve the requirements |
+| [0 Requirements](prompts/0-requirements.md) | The feature request | An answer in the chat, or `REQUIREMENTS.md` | Approve the requirements |
 | [1 Plan](prompts/1-plan.md) | `FEATURE_DIR` | `PLAN.md`, `TASKS.md` | Approve the plan |
 | [2 Test](prompts/2-test.md) | `FEATURE_DIR`, `TASK_ID` | A commit with failing tests | |
 | [3 Build](prompts/3-build.md) | `FEATURE_DIR`, `TASK_ID` | A commit that makes them pass | |
@@ -96,6 +96,12 @@ commit both. From stage 2 on, use a new session for each stage, or [the loop](#t
 | [9 Apply learnings](prompts/9-apply-learnings.md) | `LEARNING_IDS` | Lint rules, scripts or tests | |
 
 - Stages 2 and 3 run once for each task, and stage 6 once for each fix task.
+- Stage 0 answers in the chat. Name the feature directory and add "in direct-write mode", and it
+  writes `REQUIREMENTS.md` there. Change its `Status` to `APPROVED` and commit it. Stage 1 then takes the
+  requirements from it, also in a new session.
+- To reject requirements or a plan, change the `Status` in `REQUIREMENTS.md` or `PLAN.md` to `REJECTED`, and
+  commit the file with your reason in the message. Then do stage 0 or 1 again. The loop
+  does not start with a rejected plan.
 - Stage 4 answers with the report. Add "in direct-write mode" and it writes `REVIEW.md`.
 - Findings start as `PENDING`, and stage 5 plans only those that you change to `APPROVED`.
   The other answers are `REJECTED` and `DEFERRED`. Learnings work the same way, from
@@ -579,7 +585,8 @@ your project/
     check.sh                   the quality gates, if there is no command for them
     test-report.sh             the result of each test, if there is no command for it
     LEARNINGS.md               shared by all features
-    features/<feature>/        PLAN.md, TASKS.md, REVIEW.md, VERIFICATION.md
+    features/<feature>/        REQUIREMENTS.md if you want one, PLAN.md, TASKS.md, REVIEW.md,
+                               VERIFICATION.md
 ```
 
 The state of the work is only in files and commits, so every session starts fresh and every step

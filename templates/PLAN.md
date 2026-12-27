@@ -2,7 +2,7 @@
 
 - Status: PROPOSED
 
-<!-- Only a person changes the status to APPROVED. -->
+<!-- Only a person changes the status to APPROVED or REJECTED. -->
 
 ## Problem
 

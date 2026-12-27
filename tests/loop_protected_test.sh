@@ -161,9 +161,10 @@ test_no_session_can_change_an_artifact() {
   local file
   project
   echo "# Learnings" >"$home/LEARNINGS.md"
+  printf '# Requirements\n\n- Status: APPROVED\n' >"$feature/REQUIREMENTS.md"
   save
   start=$(git rev-parse HEAD)
-  for file in "$home/PROJECT.md" "$home/LEARNINGS.md" "$feature/PLAN.md" "$feature/REVIEW.md"; do
+  for file in "$home/PROJECT.md" "$home/LEARNINGS.md" "$feature"/{REQUIREMENTS,PLAN,REVIEW}.md; do
     on test "write_test; echo more >>'$file'; commit test"
     ralph "$feature"
     expect_failed "T01 2-test" "changed protected files: $file"
@@ -177,7 +178,7 @@ test_no_session_can_add_an_artifact() {
   git rm -q "$feature/REVIEW.md"
   save
   start=$(git rev-parse HEAD)
-  for file in "$home/LEARNINGS.md" "$feature/REVIEW.md" "$feature/VERIFICATION.md"; do
+  for file in "$home/LEARNINGS.md" "$feature"/{REQUIREMENTS,REVIEW,VERIFICATION}.md; do
     on build "implement; tick; echo '# New' >'$file'; git add '$file'; commit build"
     ralph "$feature"
     expect_failed "T01 3-build" "changed protected files: $file"
