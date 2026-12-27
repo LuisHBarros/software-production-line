@@ -143,9 +143,9 @@ out from tokens and prices, also if the tool does that itself. A cost that nobod
 known zero is 0.
 
 An intervention is `explicit` only if a commit without a trailer of a session sets a value that only
-a person may set: `APPROVED`, `REJECTED` or `DEFERRED`. A commit without a trailer, a restart and a
-cancel can also come from a program, so they are `inferred`. The same event is stored once, also if spl
-reads it again.
+a person may set: `APPROVED`, `REJECTED` or `DEFERRED`, or if it approves new fix tasks in `spl`, which
+its trailer `Fixes-Approved` says. A commit without a trailer, a restart and a cancel can also come from
+a program, so they are `inferred`. The same event is stored once, also if spl reads it again.
 
 An import records the decisions too, because no later run finds them once the branch is merged. It leaves
 a manual commit to the next run.
