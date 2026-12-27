@@ -356,6 +356,7 @@ func TestTheAgentDoesNotLearnOfTheFile(t *testing.T) {
 	}
 	t.Setenv(agents.FileVariable, "/file")
 	t.Setenv(agents.ReaderVariable, "/reader")
+	t.Setenv("PL_SESSION_FILE", "/events")
 	t.Setenv("PL_TASK", "T01")
 	got := play(t, "claude", "env | grep ^PL_", "-p")
 	same(t, "its variables", got.stdout, "PL_TASK=T01\n")

@@ -29,6 +29,7 @@ type Session struct {
 	Task    string
 	Stage   string
 	File    string // that gets the line
+	Events  string // the file that gets the events, or empty if nobody wants them
 
 	Stdin, Stdout, Stderr *os.File
 }

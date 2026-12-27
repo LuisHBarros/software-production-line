@@ -1,0 +1,12 @@
+{"v":1,"event":"started","session":"0199a213-81c0-7800-8aa1-bbab2a035a53"}
+{"v":1,"event":"tool","name":"db.query","state":"started"}
+{"v":1,"event":"tool","name":"db.query","state":"ended"}
+{"v":1,"event":"tool","name":"web_search","state":"started"}
+{"v":1,"event":"tool","name":"web_search","state":"ended"}
+{"v":1,"event":"tool","name":"file_change","state":"started"}
+{"v":1,"event":"tool","name":"file_change","state":"ended"}
+{"v":1,"event":"tool","name":"view_image","state":"started"}
+{"v":1,"event":"tool","name":"view_image","state":"ended"}
+{"v":1,"event":"tool","name":"spawn_agent","state":"started"}
+{"v":1,"event":"tool","name":"command_execution","state":"started"}
+{"v":1,"event":"ended","cause":"none"}
