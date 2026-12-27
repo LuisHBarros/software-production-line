@@ -85,7 +85,7 @@ func (r Repository) Versions(commits, paths []string, counts func(path string) b
 	if err != nil {
 		return nil, err
 	}
-	git.env = append(git.env, "GIT_LITERAL_PATHSPECS=1")
+	git.env = append(git.env, literal)
 	local := slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return !filepath.IsLocal(path) })
 	if len(commits) == 0 || len(local) == 0 {
 		return nil, nil

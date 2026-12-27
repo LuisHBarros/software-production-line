@@ -37,8 +37,8 @@ Write a technical plan for the approved requirements, and split it into tasks.
 9. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
    what it reports about your files.
 
-A `PLAN.md` that was sent back or is `REJECTED` has the reason in the message of its last commit.
-Plan again in the same files, and keep the IDs that still mean the same.
+A plan that was sent back or is `REJECTED` has the reason in the message of the last commit of
+`PLAN.md` or `TASKS.md`. Plan again in the same files, and keep the IDs that still mean the same.
 
 ## Limits
 

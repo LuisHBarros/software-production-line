@@ -6,7 +6,7 @@ import "path/filepath"
 type Decision struct {
 	Source
 	Of    string // Status, or the ID of a finding or a learning
-	Value string // APPROVED, REJECTED or DEFERRED
+	Value string // APPROVED, REJECTED or DEFERRED, and for DecisionIn any other too
 }
 
 // Decisions has the decisions in the text of a file, for example of an older commit. The name says what the
@@ -22,7 +22,7 @@ func Decisions(file, text string) []Decision {
 	}
 	switch filepath.Base(file) {
 	case "PROJECT.md", "REQUIREMENTS.md", "PLAN.md":
-		add("Status", doc.setting("Status"))
+		add(wholeFile, doc.setting(wholeFile))
 	case "REVIEW.md":
 		for _, finding := range doc.findings() {
 			add(finding.ID, finding.Decision)

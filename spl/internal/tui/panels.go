@@ -102,7 +102,11 @@ func nextPanel(next *app.Next) func(width int) panel {
 		if next.Stage != "" {
 			title = strings.TrimSpace(next.Stage + " " + next.Task)
 		}
-		return panel{"Next action", append([]string{bold.Render(title)}, app.Wrap(next.Reason, width)...)}
+		lines := append([]string{bold.Render(title)}, app.Wrap(next.Reason, width)...)
+		if next.File != "" {
+			lines = append(lines, bold.Render("enter")+" opens the decision")
+		}
+		return panel{"Next action", lines}
 	}
 }
 

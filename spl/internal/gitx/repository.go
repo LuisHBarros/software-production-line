@@ -65,7 +65,7 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 	if sha == "" || !filepath.IsLocal(path) {
 		return "", false, git.err
 	}
-	git.env = append(git.env, "GIT_LITERAL_PATHSPECS=1")
+	git.env = append(git.env, literal)
 	// The object of a submodule is not in this repository, so Git can only say here what it is.
 	entry, _, _ := strings.Cut(git.run("", false, "ls-tree", "--full-tree", "-z", sha, "--", path), "\x00")
 	about, name, _ := strings.Cut(entry, "\t") // "<mode> <type> <object>", and the path
@@ -96,7 +96,7 @@ func (r Repository) Changed(since string, places []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := git.paths(append([]string{"diff", "--name-only", "--no-renames", "-z", since, "HEAD", "--"}, places...)...)
+	files := git.paths(append([]string{"diff", "--name-only", noRenames, "-z", since, "HEAD", "--"}, places...)...)
 	return files, git.err
 }
 

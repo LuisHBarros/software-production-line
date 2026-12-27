@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -72,7 +73,40 @@ func (p places) read(what earlier) (*history, error) {
 			one.sets, one.unsets = append(one.sets, setBy(version)...), append(one.unsets, unsetBy(version)...)
 		}
 	}
-	return h, err
+	if err != nil {
+		return nil, err
+	}
+	for _, one := range h.order {
+		requests, err := requestsIn(repository, one, counts)
+		if err != nil {
+			return nil, err
+		}
+		one.sets = append(one.sets, requests...)
+	}
+	return h, nil
+}
+
+// requestsIn has the requests for changes in a commit. The status is PROPOSED after one, and often also before it, so
+// only the message says it.
+func requestsIn(repository gitx.Repository, one *commit, counts func(file string) bool) ([]artifacts.Decision, error) {
+	if len(one.Parents) > 1 { // its message can be a copy of one that it brings
+		return nil, nil
+	}
+	var found []artifacts.Decision
+	for _, file := range artifacts.RequestedIn(one.Message) {
+		if !counts(file) || filepath.Base(file) == "REVIEW.md" {
+			continue
+		}
+		texts, err := repository.Texts([]string{one.SHA}, file)
+		if err != nil {
+			return nil, err
+		}
+		status, err := artifacts.DecisionIn(file, texts[one.SHA], "Status")
+		if err == nil && status.Value == "PROPOSED" && !isIn(found, status) {
+			found = append(found, status)
+		}
+	}
+	return found, nil
 }
 
 // named has the commits that are known by their SHA.

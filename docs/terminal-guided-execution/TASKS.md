@@ -240,7 +240,7 @@ and the quality gates pass.
   - `spl/internal/artifacts/framework_test.go` knows the new words, and a table test has one case for each next
     action.
 
-- [ ] T09 — Write a decision safely
+- [x] T09 — Write a decision safely
 
   Requirements: AC-07, AC-14
   Depends on: T18

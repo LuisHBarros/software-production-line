@@ -14,7 +14,7 @@ import (
 )
 
 // setIn finds the values in the evidence of a decision, as evidenceOf writes them.
-var setIn = regexp.MustCompile(`(?:^|, )(.+?):[0-9]+ (\S+) (APPROVED|REJECTED|DEFERRED)`)
+var setIn = regexp.MustCompile(`(?:^|, )(.+?):[0-9]+ (\S+) (APPROVED|REJECTED|DEFERRED|PROPOSED)`)
 
 const andSets = " has no trailer of a session and sets "
 

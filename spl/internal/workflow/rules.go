@@ -28,6 +28,11 @@ func is(stage, task, reason string) (NextAction, bool) {
 	return NextAction{Stage: stage, Task: task, Reason: reason}, true
 }
 
+// decide asks a person for a decision in a file.
+func decide(where artifacts.Source, of, reason string) (NextAction, bool) {
+	return NextAction{Stage: Decide, Reason: reason, File: where.File, Of: of}, true
+}
+
 // goOn leaves the answer to the next rule.
 func goOn() (NextAction, bool) { return NextAction{}, false }
 
@@ -59,7 +64,7 @@ func (f *facts) requirements() (NextAction, bool) {
 		return is(Requirements, "", at(status.Source, "the Status is %s, and there are no acceptance criteria",
 			orMissing(status.Text)))
 	}
-	return is(Decide, "", notApproved(status))
+	return decide(status.Source, theStatus, notApproved(status))
 }
 
 // planning has the rules for stage 1 and the approval of the plan.
@@ -76,7 +81,7 @@ func (f *facts) planning() (NextAction, bool) {
 	case f.Plan.Status.Text == rejected:
 		return is(Plan, "", isRejected(f.Plan.Status))
 	case f.Plan.Status.Text != approved:
-		return is(Decide, "", notApproved(f.Plan.Status))
+		return decide(f.Plan.Status.Source, theStatus, notApproved(f.Plan.Status))
 	}
 	return goOn()
 }
@@ -112,7 +117,7 @@ func (f *facts) review() (NextAction, bool) {
 	}
 	for _, finding := range f.Review.Findings {
 		if decision := finding.Decision; !slices.Contains([]string{approved, rejected, deferred}, decision.Text) {
-			return is(Decide, "", at(decision.Source, "the Decision of %s is %s", finding.ID, orMissing(decision.Text)))
+			return decide(decision.Source, finding.ID, at(decision.Source, "the Decision of %s is %s", finding.ID, orMissing(decision.Text)))
 		}
 	}
 	return goOn()
@@ -297,7 +302,7 @@ func (f *facts) learning() (NextAction, bool) {
 	}
 	for _, learning := range f.Learnings {
 		if !slices.Contains([]string{approved, rejected, deferred, "ENFORCED"}, learning.Status.Text) {
-			return is(Decide, "", at(learning.Status.Source,
+			return decide(learning.Status.Source, learning.ID, at(learning.Status.Source,
 				"the Status of %s is %s", learning.ID, orMissing(learning.Status.Text)))
 		}
 	}

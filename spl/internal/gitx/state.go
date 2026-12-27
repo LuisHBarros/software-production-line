@@ -151,7 +151,7 @@ func (r *reader) head() string { return r.line(revParse, "--verify", "HEAD") }
 
 // changed has the files that stop the loop: list_changes in scripts/loop/git.sh.
 func (r *reader) changed() []string {
-	files := r.paths("status", "--porcelain", "-z", "--no-renames", "--untracked-files=no")
+	files := r.paths("status", "--porcelain", "-z", noRenames, "--untracked-files=no")
 	for i, file := range files {
 		files[i] = file[len("XY "):]
 	}

@@ -1,0 +1,40 @@
+╭─ Keys ───────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ a              approve, and commit what is on the screen                                                             │
+│ c              ask for changes, with a text. The status is PROPOSED then                                             │
+│ r              reject. A plan and requirements need a reason                                                         │
+│ d              defer a finding or a learning                                                                         │
+│ ↑ or k         scroll up                                                                                             │
+│ ↓ or j         scroll down                                                                                           │
+│ pgup or b      one page up                                                                                           │
+│ pgdn or space  one page down                                                                                         │
+│ home or g      go to the start                                                                                       │
+│ end or G       go to the end                                                                                         │
+│ tab            next file                                                                                             │
+│ shift+tab      file before                                                                                           │
+│ ctrl+s         commit with the text that you typed                                                                   │
+│ esc            leave the text, or go back. It decides nothing                                                        │
+│ ?              open or close the help                                                                                │
+│ q or ctrl+c    quit                                                                                                  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+? close • q quit
