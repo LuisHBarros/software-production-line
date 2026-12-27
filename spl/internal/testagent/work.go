@@ -67,6 +67,8 @@ var written = map[string][]string{
 	workflow.Discovery:    {projectFile},
 }
 
+const revParse = "rev-parse" // the command of Git
+
 // prepare finds the work of a stage, and changes nothing.
 func (s *session) prepare() (work, error) {
 	version, err := s.agent.version(s.turn)
@@ -85,7 +87,7 @@ func (s *session) prepare() (work, error) {
 		return work{}, errors.New("the text names no feature directory")
 	}
 	in := &place{feature: s.turn.Feature, task: s.turn.Task}
-	if in.root, err = git(".", nil, "rev-parse", "--show-toplevel"); err != nil {
+	if in.root, err = git(".", nil, revParse, "--show-toplevel"); err != nil {
 		return work{}, err
 	}
 	all := work{in: in, answer: strings.TrimSpace(s.turn.Stage+" "+s.turn.Task) + " is done."}
@@ -253,7 +255,7 @@ func git(directory string, input []byte, args ...string) (string, error) {
 func (p *place) fill(text string) (string, error) {
 	for placeholder, value := range map[string]func() (string, error){
 		"@FEATURE@": func() (string, error) { return path.Base(p.feature), nil },
-		"@HEAD@":    func() (string, error) { return p.git(nil, "rev-parse", "HEAD") },
+		"@HEAD@":    func() (string, error) { return p.git(nil, revParse, "HEAD") },
 		"@BASE@":    func() (string, error) { return p.setting("Base branch") },
 		"@MERGE_BASE@": func() (string, error) {
 			base, err := p.setting("Base branch")
@@ -317,7 +319,7 @@ func (e edit) all() error {
 // writes writes the file, and commits it if it has a message.
 func (e edit) writes() error {
 	if strings.Contains(e.text, lastCommit) {
-		head, err := e.in.git(nil, "rev-parse", "HEAD")
+		head, err := e.in.git(nil, revParse, "HEAD")
 		if err != nil {
 			return err
 		}
