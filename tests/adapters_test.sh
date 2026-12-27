@@ -298,11 +298,12 @@ claude_words() {
 codex_words() {
   words=(exec)
   [[ $3 != screen ]] || words=()
-  words+=(--sandbox workspace-write -c "sandbox_workspace_write.writable_roots=[\"$(pwd -P)/.git\"]")
+  [[ -n $4 ]] || words+=(--sandbox workspace-write)
+  words+=(-c "sandbox_workspace_write.writable_roots=[\"$(pwd -P)/.git\"]")
   [[ -z $1 ]] || words+=(--model "$1")
   [[ -z $2 ]] || words+=(-c "model_reasoning_effort=\"$2\"")
   words+=(--verbose)
-  [[ -z $4 ]] || words+=(resume "$4")
+  [[ -z $4 ]] || words+=(--sandbox workspace-write resume "$4")
   if [[ $3 == screen ]]; then words+=(-- "$prompt"); else words+=(-); fi
 }
 
@@ -338,6 +339,22 @@ every_command_line() { # <tool>
 test_claude_gets_every_command_line() { every_command_line claude; }
 test_codex_gets_every_command_line() { every_command_line codex; }
 
+# For Codex every word after -i is an image, until the next option. Then it would start another conversation.
+test_codex_goes_on_after_an_image() {
+  local mode
+  agent codex
+  export PL_RESUME=0199-a2
+  for mode in "" turn screen; do
+    PL_INTERACTIVE=$mode PL_DRY_RUN=1 start codex -i a.png >"$T/out"
+    eval "$(<"$T/out")" </dev/null
+    [[ $(<"$T/arguments") == *$'\n-i\na.png\n--'* ]] || fail "an option after the image"
+    [[ $(<"$T/arguments") == *$'\nresume\n0199-a2\n-'* ]] || fail "the session, not $(<"$T/arguments")"
+  done
+  PL_INTERACTIVE=turn start codex -i a.png
+  expect_prompt
+  [[ $(tail -n 7 "$T/arguments") == $'-i\na.png\n--sandbox\nworkspace-write\nresume\n0199-a2\n-' ]] || fail "a turn"
+}
+
 test_a_dry_run_is_easy_to_read() {
   agent claude
   export PL_ALLOWED_COMMANDS=make PL_MODEL=big PL_DRY_RUN=1
@@ -368,12 +385,17 @@ refuses_values() { # <tool>
   local tool=$1
   agent "$tool"
   PL_EFFORT=huge refuses "$tool" "effort huge"
-  PL_EFFORT='high low' refuses "$tool" "effort high low"
+  PL_EFFORT='high low' refuses "$tool" "effort 'high low'"
   PL_EFFORT=, refuses "$tool" "effort ,"
   PL_INTERACTIVE=1 refuses "$tool" "interactive 1"
   # These would be options of the tool.
   PL_MODEL=--yolo refuses "$tool" "model --yolo"
   PL_RESUME=--last refuses "$tool" "resume --last"
+  # No value reaches the terminal as it is.
+  PL_EFFORT=$'\e[2J\nhigh' refuses "$tool" "effort \$'\\E[2J\\nhigh'"
+  PL_MODEL=$'-\e[2J' refuses "$tool" "model \$'-\\E[2J'"
+  PL_RESUME=$'-\nx' refuses "$tool" "resume \$'-\\nx'"
+  PL_INTERACTIVE=$'turn\n' refuses "$tool" "interactive \$'turn\\n'"
 }
 test_claude_refuses_values() { refuses_values claude; }
 test_codex_refuses_values() { refuses_values codex; }
