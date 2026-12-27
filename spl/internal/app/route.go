@@ -152,16 +152,19 @@ func readSettings(root string) (user route.UserConfig, warnings []string, err er
 		warnings = append(warnings, route.Problems{warning}.Error())
 	}
 	err = committedRules(root)
-	if errors.Is(err, errNotCommitted) {
+	if errors.Is(err, errNotCommitted) || errors.Is(err, errLinked) {
 		warnings, err = append(warnings, err.Error()), nil
 	}
 	return user, warnings, err
 }
 
-var errNotCommitted = errors.New(route.File + " is not as in the last commit. Commit it before you start a session")
+var (
+	errNotCommitted = errors.New(route.File + " is not as in the last commit. Commit it before you start a session")
+	errLinked       = errors.New(route.File + " is behind a link or in a submodule. It has to be a regular file of this repository")
+)
 
-// committedRules is errNotCommitted if the RUN.md is not the one of the last commit: a regular file at that path, with
-// the same content. Git status would not say it, for example for a file behind a link or with a mark in the index.
+// committedRules is an error if the RUN.md is not the one of the last commit: a regular file at that path, with the same
+// content. Git status would not say it, for example for a file behind a link or with a mark in the index.
 func committedRules(root string) error {
 	committed, inHead, err := gitx.Repository{Root: root}.File("HEAD", route.File)
 	if err != nil {
@@ -172,10 +175,14 @@ func committedRules(root string) error {
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && !inHead:
 		return nil
-	case errors.Is(err, fs.ErrNotExist) || err == nil && (!inHead || !info.Mode().IsRegular()):
+	case errors.Is(err, fs.ErrNotExist):
 		return errNotCommitted
 	case err != nil:
 		return err
+	case !info.Mode().IsRegular() || isElsewhere(filepath.Dir(path)):
+		return errLinked
+	case !inHead:
+		return errNotCommitted
 	}
 	text, err := os.ReadFile(path)
 	if err != nil || string(text) == committed {
@@ -190,6 +197,13 @@ func committedRules(root string) error {
 		return cmp.Or(err, errNotCommitted)
 	}
 	return nil
+}
+
+// isElsewhere says if what a directory of the project has is not in its commits: it is a link or another repository.
+func isElsewhere(directory string) bool {
+	info, err := os.Lstat(directory)
+	_, other := os.Lstat(filepath.Join(directory, ".git"))
+	return err != nil || !info.IsDir() || other == nil
 }
 
 // tasksFor has the tasks of the feature. Before there is a PROJECT.md there is none.
