@@ -104,12 +104,13 @@ func readLoopArguments(args []string) loopArguments {
 	return typed
 }
 
-// RunSession runs an agent for its adapter, which has this name, and appends the tokens and the cost to the file
-// that the environment names. It returns the exit code of the agent, and does not return if a signal ended the
-// agent: Bash tells a person about that.
+// RunSession runs an agent for its adapter, which has this name, and appends the tokens and the cost, and what the
+// session does, to the files that the environment names. It returns the exit code of the agent, and does not
+// return if a signal ended the agent: Bash tells a person about that.
 func RunSession(tool string, command []string, stdin, stdout, stderr *os.File) (code int, err error) {
 	end, err := agents.Session{Tool: tool, Command: command, Task: os.Getenv("PL_TASK"), Stage: os.Getenv("PL_STAGE"),
-		File: os.Getenv(agents.FileVariable), Stdin: stdin, Stdout: stdout, Stderr: stderr}.Run()
+		File: os.Getenv(agents.FileVariable), Events: os.Getenv(agents.EventsVariable),
+		Stdin: stdin, Stdout: stdout, Stderr: stderr}.Run()
 	switch end.Signal {
 	case syscall.SIGKILL, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP: // Go would explain itself after others
 		signal.Reset(end.Signal)

@@ -1,0 +1,10 @@
+{"v":1,"event":"started","session":"5b7f2c1e-0000-4000-8000-0000000000aa","model":"claude-opus-5"}
+{"v":1,"event":"tool","name":"Agent","state":"started"}
+{"v":1,"event":"tool","name":"mcp__db__query","state":"started"}
+{"v":1,"event":"tool","name":"mcp__db__query","state":"ended"}
+{"v":1,"event":"tool","name":"Agent","state":"ended"}
+{"v":1,"event":"tool","name":"Bash","state":"started"}
+{"v":1,"event":"tool","name":"Bash","state":"ended"}
+{"v":1,"event":"tool","name":"Edit","state":"started"}
+{"v":1,"event":"output","text":"Only in the result"}
+{"v":1,"event":"ended","cause":"none"}

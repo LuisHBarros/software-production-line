@@ -135,6 +135,8 @@ test_codex_returns_the_exit_code() {
 
 unknown='"model":null,"tokens_in":null,"tokens_out":null,"cost_usd":null,"cost_source":null'
 
+in_words="two  words" # what a speaker says without that format
+
 # Like agent, but it also prints what the real one does, in the format that it is asked for.
 speaker() { # <command>
   local tool=$1
@@ -187,7 +189,7 @@ same_without_a_usage_file() { # <tool>
   EXIT=7 starts "$tool" --model big
   expect_code 7
   expect_prompt
-  expect_seen "two  words"
+  expect_seen "$in_words"
   [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
   expect_no_argument json
   [[ ! -e $T/usage ]] || fail "no usage file"
@@ -251,7 +253,7 @@ without_a_reader() { # <tool> <path of the reader>
   export PL_USAGE_READER=$reader
   EXIT=7 starts "$tool" --model big
   expect_code 7
-  expect_seen "two  words"
+  expect_seen "$in_words"
   expect_no_argument json
   expect_usage "$tool" "$unknown"
 }
@@ -266,11 +268,70 @@ no_place_for_the_usage() { # <tool>
   export PL_USAGE_FILE=$T/none/usage
   starts "$tool"
   expect_code 0
-  expect_seen "two  words"
+  expect_seen "$in_words"
   [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
 }
 test_claude_without_a_place_for_its_usage() { no_place_for_the_usage claude; }
 test_codex_without_a_place_for_its_usage() { no_place_for_the_usage codex; }
+
+# With PL_SESSION_FILE spl also writes there what the session does.
+
+events_alone() { # <tool> <words> <event>
+  local tool=$1 words=$2 event=$3
+  speaker "$tool"
+  reader
+  unset PL_USAGE_FILE
+  export PL_SESSION_FILE=$T/events
+  EXIT=7 starts "$tool" --model big
+  expect_code 7
+  expect_prompt
+  expect_seen "$words"
+  ! grep PL_SESSION "$T/variables" || fail "no variable for the events"
+  grep -qxF "$event" "$T/events" || fail "$event in the events, not $(<"$T/events")"
+  [[ $(tail -n 1 "$T/events") == '{"v":1,"event":"ended","cause":"unknown"}' ]] || fail "the end of the session"
+  [[ ! -e $T/usage ]] || fail "no usage file"
+}
+test_claude_reports_what_it_does() {
+  events_alone claude $'The test is committed.\nIt fails as it should.' '{"v":1,"event":"tool","name":"Bash","state":"started"}'
+}
+test_codex_reports_what_it_does() {
+  events_alone codex "Repo contains docs, sdk, and examples directories." \
+    '{"v":1,"event":"tool","name":"command_execution","state":"started"}'
+}
+
+events_and_usage() { # <tool>
+  local tool=$1
+  speaker "$tool"
+  reader
+  export PL_SESSION_FILE=$T/events
+  starts "$tool"
+  expect_code 0
+  ! grep PL_ "$T/variables" | grep -v '^PL_\(ALLOWED_COMMANDS\|STAGE\|TASK\)$' || fail "no other variable"
+  grep -q '^{"v":1,"event":"usage","tokens_in":' "$T/events" || fail "the tokens in the events"
+  ! grep -q '"tokens_in":null' "$T/usage" || fail "the tokens in the usage file"
+}
+test_claude_reports_events_and_usage() { events_and_usage claude; }
+test_codex_reports_events_and_usage() { events_and_usage codex; }
+
+# Then nothing reads what the agent prints. It runs as without the variable.
+no_events() { # <tool>
+  local tool=$1
+  speaker "$tool"
+  unset PL_USAGE_FILE
+  export PL_SESSION_FILE=$T/events
+  for PL_USAGE_READER in "" "$T/none"; do
+    export PL_USAGE_READER
+    EXIT=7 starts "$tool" --model big
+    expect_code 7
+    expect_seen "$in_words"
+    [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
+    expect_no_argument json
+    ! grep PL_SESSION "$T/variables" || fail "no variable for the events"
+    [[ ! -e $T/events && ! -e $T/usage ]] || fail "no file"
+  done
+}
+test_claude_without_a_reader_has_no_events() { no_events claude; }
+test_codex_without_a_reader_has_no_events() { no_events codex; }
 
 # The contract that lets spl choose the model and the effort, hold a conversation, and ask first what would run.
 
@@ -548,13 +609,14 @@ on_the_screen() { # <tool>
   agent "$tool"
   cat >"$T/bin/$tool" <<'SH'
 #!/usr/bin/env bash
-[[ -t 0 && -t 1 && -t 2 ]] || exit 3
+[[ -t 0 && -t 1 && -t 2 && -z ${PL_SESSION_FILE-} ]] || exit 3
 printf '%s\n' "$@" >"$T/arguments"
 exit 7
 SH
   printf '%s\n' '- $HOME `date` \n *' '' 'two  words' >"$T/prompt"
   prompt=$(<"$T/prompt")
   export PL_INTERACTIVE=screen PL_MODEL=big PL_USAGE_FILE=$T/usage PL_USAGE_READER=$T/bin/$tool
+  export PL_SESSION_FILE=$T/events
   for session in "" 0199-a2; do
     code=0
     PL_RESUME=$session python3 -c 'import os, pty, sys
@@ -588,7 +650,8 @@ test_codex_needs_a_terminal_for_its_screen() { no_terminal codex; }
 
 test_the_readme_has_the_variables() {
   local variable
-  for variable in PL_MODEL PL_EFFORT PL_CAPABILITIES PL_DRY_RUN PL_INTERACTIVE PL_RESUME; do
+  for variable in PL_MODEL PL_EFFORT PL_CAPABILITIES PL_DRY_RUN PL_INTERACTIVE PL_RESUME \
+    PL_SESSION_FILE; do
     grep -q "^| .*\`${variable}[\`=]" "$root/README.md" || fail "$variable in the table of the adapters"
   done
 }

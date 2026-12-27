@@ -3,8 +3,8 @@
 # production-line-adapter: 2
 # One session of Codex. The prompt comes on stdin. Codex has no list of allowed commands, so
 # $PL_ALLOWED_COMMANDS is not used: its sandbox is the limit.
-# The README has the other variables. With $PL_USAGE_FILE it appends a line there with the tokens, which
-# spl reads.
+# The README has the other variables. With $PL_USAGE_FILE it appends a line there with the tokens, and
+# with $PL_SESSION_FILE what the session does. spl reads both.
 set -euo pipefail
 
 # From model_reasoning_effort in the documentation of its configuration. A model can have fewer.
@@ -110,12 +110,12 @@ fi
 if [[ $mode == screen ]]; then
   { exec </dev/tty; } 2>/dev/null || { echo "codex.sh: there is no terminal for the session" >&2; exit 1; }
 fi
-if [[ -n ${PL_USAGE_FILE:-} ]]; then
-  # spl starts the session then, shows what it says and appends the line. It cannot read a screen.
+if [[ -n ${PL_USAGE_FILE:-}${PL_SESSION_FILE:-} ]]; then
+  # spl starts the session then, shows what it says and appends the lines. It cannot read a screen.
   [[ $mode == screen || ! -x ${PL_USAGE_READER:-} ]] || exec "$PL_USAGE_READER" usage codex "${session[@]}"
-  # Without spl nothing is known. The session does not learn of the file.
-  { printf '{"task":"%s","stage":"%s","tool":"codex","model":null,"tokens_in":null,"tokens_out":null,%s}\n' \
+  # Without spl nothing is known. The session does not learn of the files.
+  [[ -z ${PL_USAGE_FILE:-} ]] || { printf '{"task":"%s","stage":"%s","tool":"codex","model":null,"tokens_in":null,"tokens_out":null,%s}\n' \
     "${PL_TASK:-}" "${PL_STAGE:-}" '"cost_usd":null,"cost_source":null' >>"$PL_USAGE_FILE"; } 2>/dev/null || true
-  unset PL_USAGE_FILE PL_USAGE_READER
+  unset PL_USAGE_FILE PL_USAGE_READER PL_SESSION_FILE
 fi
 exec "${session[@]}"

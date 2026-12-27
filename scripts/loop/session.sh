@@ -13,6 +13,15 @@ project=   # the PROJECT.md of the project, set by require_approved_artifacts
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
 stage_timeout= # the setting Stage timeout, set by read_settings
+session_file= # the file that gets the events of the sessions, set by take_session_file
+
+# Before the loop starts anything, so that only the adapter gets the variable.
+take_session_file() {
+  session_file=${PL_SESSION_FILE:-}
+  unset PL_SESSION_FILE
+  # The loop goes to another directory.
+  [[ -z $session_file || $session_file == /* ]] || session_file=$PWD/$session_file
+}
 
 run_session() { # <task> <stage>
   local text count file
@@ -37,6 +46,7 @@ run_session() { # <task> <stage>
     env PL_TASK="$1" PL_STAGE="$2" PL_ALLOWED_COMMANDS="$(allowed_commands)" \
     GIT_CONFIG_COUNT=$((count + 1)) \
     "GIT_CONFIG_KEY_$count=url.push-is-blocked://.pushInsteadOf" "GIT_CONFIG_VALUE_$count=" \
+    ${session_file:+"PL_SESSION_FILE=$session_file"} \
     "$adapter" "${agent_arguments[@]}" <<<"$text"
   ! took_too_long || fail "the session took longer than $stage_timeout"
   ((status == 0)) || fail "the session failed (exit $status)"

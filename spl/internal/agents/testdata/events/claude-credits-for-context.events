@@ -1,0 +1,2 @@
+{"v":1,"event":"started","session":"5b7f2c1e-0000-4000-8000-0000000000aa","model":"claude-opus-5"}
+{"v":1,"event":"ended","cause":"unknown","text":"API Error: Usage credits required for 1M context · run /usage-credits to turn them on (they take effect after you restart Claude Code), or /model to switch to standard context"}
