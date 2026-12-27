@@ -71,8 +71,10 @@ language, a tool or an agent.
 - **Only a person decides.** No prompt or script may set `APPROVED`, `REJECTED` or `DEFERRED`, or
   go past a point where a stage stops for approval. The one exception is `spl`: it writes such a
   value only when a person presses a key in an interactive terminal. It refuses when `PL_TASK` or
-  `PL_STAGE` is set or when stdin is not a terminal, commits only the file with the decision, and
-  never pushes. No flag, setting or environment variable turns this check off.
+  `PL_STAGE` is set or when stdin is not a terminal, commits only the files that it has just shown for
+  that key press, which are the one with the decision, a plan with its `TASKS.md`, `REQUIREMENTS.md`,
+  `RUN.md` with a changed route or recovery policy, or `TASKS.md` with a changed route, and never pushes.
+  No flag, setting or environment variable turns this check off.
 - **The prompts use the templates, never the examples.** Where they differ, the template is
   right.
 - `How to use it/` is a guide for people. `.claude/settings.json` stops Claude Code from reading or
@@ -99,5 +101,7 @@ language, a tool or an agent.
 - **A message of the loop:** its test, and the table in `How to use it/README.md`.
 - **What an adapter gets:** `scripts/loop/session.sh`, `scripts/loop/prompt.sh`, every file in
   `adapters/`, `spl/internal/agents/`, and the table in `README.md`.
+- **What an adapter supports, or an event of a session:** `adapters/`, `spl/internal/agents/`, the
+  simulated agent in `spl/cmd/`, and the table in `README.md`.
 - **A line that `ralph.sh` prints at the end (DONE, LIMIT or FAILED):** its test, and the code in
   `spl/` that reads it.

@@ -1,7 +1,7 @@
 # Project — software-production-line
 
 - Status: APPROVED
-- Discovered at: 4ad08a211af9018c3de249319d3301662cc9a31d
+- Discovered at: e8453d99248ae485e277b863f966d0a886609e45
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
@@ -14,7 +14,7 @@ What has no source goes only under Assumptions.
 - Check: .production-line/check.sh
 - Base branch: main
 - Test paths: tests/, spl/*_test.go, spl/*testdata/*
-- Gate paths: .production-line/check.sh, .shellcheckrc, tests/run.sh, tests/report.sh, tests/helpers.sh, .github/workflows/, spl/go.mod, spl/go.sum
+- Gate paths: .production-line/check.sh, .production-line/check-loop-variables.sh, .shellcheckrc, tests/run.sh, tests/report.sh, tests/helpers.sh, .github/workflows/, spl/go.mod, spl/go.sum
 - Allowed commands: .production-line/check.sh, tests/run.sh, shellcheck, bash -n, go test, go vet, gofmt
 - Sources: CLAUDE.md, .production-line/check.sh, .shellcheckrc, tests/run.sh, tests/report.sh, spl/go.mod, .github/workflows/
 - Features: docs
@@ -41,15 +41,19 @@ What has no source goes only under Assumptions.
   interactive terminal (CLAUDE.md, How the parts fit together)
 - What depends on one agent in `spl/` is only in `spl/internal/agents/` (CLAUDE.md, Where something
   goes)
+- `spl/internal/tui` uses only `spl/internal/app` of the packages of `spl`
+  (spl/internal/tui/tui_test.go, `TestTheTUICallsOnlyApp`)
 
 ## Dependencies
 
 - No package manager or lock file for the framework (`git ls-files`)
-- Go modules for `spl/`: `spl/go.mod` and `spl/go.sum` hold every library of v1, added by a person
-  before phase 1. Bubble Tea, Bubbles and Lip Gloss v2 (charm.land), Chroma v2, modernc.org/sqlite
-  and golang.org/x/term. A session may not change them (spl/go.mod, CLAUDE.md, Where something goes)
-- They are marked `// indirect` until code imports them, so `go mod tidy` would remove them before
-  that (spl/go.mod)
+- Go modules for `spl/`: `spl/go.mod` and `spl/go.sum` hold every library, added by a person. Bubble
+  Tea, Bubbles and Lip Gloss v2 (charm.land), Chroma v2, modernc.org/sqlite, golang.org/x/term and
+  go-toml v2, and for the tests `x/exp/golden`, `x/exp/teatest/v2` and go-udiff. A session may not
+  change them (spl/go.mod, CLAUDE.md, Where something goes)
+- They are all still marked `// indirect`, also those that code imports (spl/go.mod,
+  spl/internal/tui/tui_test.go). No code imports go-toml yet, so `go mod tidy` would remove it
+  (`git grep go-toml -- 'spl/*.go'`)
 - The gates need Git, Bash, shellcheck, Go, Python 3 and Node.js (CLAUDE.md, Commands)
 
 ## Commands
@@ -72,7 +76,7 @@ What has no source goes only under Assumptions.
 - It fails if shellcheck is not installed (.production-line/check.sh)
 - Once `spl/` has a Go file: `gofmt -l`, `go vet ./...` and `go test ./...` there, and it fails if
   Go is not installed (.production-line/check.sh)
-- Last run: exit code 0, 20 s, every gate (`.production-line/check.sh`)
+- Last run: success, every gate, 8 minutes on GitHub at e8453d9 (`gh run list`)
 
 ## Tests
 
@@ -98,6 +102,7 @@ What has no source goes only under Assumptions.
   requests, one test file at a time, with gawk, shellcheck 0.12 and Node 24, the stub agents only
   and no secrets
   (.github/workflows/check.yml)
+- The four latest runs, on pull requests, passed in 7 to 10 minutes (`gh run list --limit 4`)
 
 ## External services
 
@@ -123,12 +128,18 @@ What has no source goes only under Assumptions.
 - Rules about texts: `tests/text_test.sh` (CLAUDE.md, Where something goes)
 - Lint: the rules of shellcheck, configured in `.shellcheckrc`, and `go vet` and `gofmt` for
   `spl/` (.production-line/check.sh)
+- Rules about the code of `spl/`: Go tests that read the source, such as
+  `spl/internal/gitx/path_test.go`, `spl/internal/artifacts/framework_test.go` and
+  `spl/cmd/spl/print_test.go` (docs/LEARNINGS.md, L-008 to L-010)
 - Instructions: `CLAUDE.md` (CLAUDE.md)
+- Variables of the loop declared too high: `.production-line/check-loop-variables.sh`, run by
+  `tests/loop_files_test.sh` (tests/loop_files_test.sh)
 
 ## Assumptions
 
-- The scripts should work with Bash 4.4. Only 5.3 was tried here. To confirm: run
+- The scripts should work with Bash 4.4. Only 5.2 and 5.3 were tried. To confirm: run
   `.production-line/check.sh` with 4.4.
+- `TestLoopIsTheSameAsWithoutSpl/no_repository` and `TestImportOfAHistoryThatIsPartlyRecorded` of
+  `spl/cmd/spl` failed on the machine of the person before c395540 corrected them. To confirm that they
+  pass there now: run `.production-line/check.sh` on that machine.
 - Real sessions of both agents work with their adapters. Only stubs were tried.
-- The check passes on the 4-core runner of GitHub. It was only run on one machine. To confirm:
-  the first run of the workflow.

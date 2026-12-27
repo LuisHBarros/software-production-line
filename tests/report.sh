@@ -18,9 +18,10 @@ trap 'rm -rf "$results"' EXIT
 PL_TEST_RESULTS=$results "$tests/run.sh" || true
 
 # The results of go test -json, one line for each test. Only the lines with the result of a test
-# or a package are read, and the order of their keys is fixed.
+# or a package are read, and the order of their keys is fixed. The name of a test stays as JSON has
+# it, where a backslash stands before a quote.
 go_results() {
-  local line='^\{("Time":"[^"]*",)?"Action":"(pass|fail|skip)","Package":"([^"]*)"(,"Test":"([^"]*)")?.*'
+  local line='^\{("Time":"[^"]*",)?"Action":"(pass|fail|skip)","Package":"([^"]*)"(,"Test":"(([^"\\]|\\.)*)")?.*'
   if ! command -v go >/dev/null; then
     printf 'error\tspl: go is not installed\n'
     return

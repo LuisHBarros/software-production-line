@@ -293,4 +293,45 @@ REPORT
   expect_code 1
 }
 
+# go test prints JSON, where a quote or a backslash in the name of a subtest has a backslash before it.
+test_go_tests_with_quotes_in_their_names_have_their_own_ids() {
+  reported tests/report.sh
+  mkdir tests spl
+  cp "$root/tests/helpers.sh" "$root/tests/run.sh" "$root/tests/report.sh" tests/
+  chmod +x tests/report.sh
+  cat >tests/some_test.sh <<'SH'
+. "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+test_passes() { true; }
+run_tests
+SH
+  printf 'module example.com/quotes\n\ngo 1.21\n' >spl/go.mod
+  cat >spl/quotes_test.go <<'GO'
+package quotes
+
+import "testing"
+
+func TestTexts(t *testing.T) {
+	for _, name := range []string{`"a"`, `"b"`, `c\`, `c\"d`} {
+		t.Run(name, func(t *testing.T) {
+			if name == `"b"` {
+				t.Fail()
+			}
+		})
+	}
+}
+GO
+  report
+  expect_code 0
+  [[ $(sort <<<"$out") == "$(sort <<'REPORT'
+complete
+failed	example.com/quotes TestTexts
+failed	example.com/quotes TestTexts/\"b\"
+passed	example.com/quotes TestTexts/\"a\"
+passed	example.com/quotes TestTexts/c\\
+passed	example.com/quotes TestTexts/c\\\"d
+passed	some_test.sh test_passes
+REPORT
+  )" ]] || fail "each Go test with its whole name, not: $out"
+}
+
 run_tests
