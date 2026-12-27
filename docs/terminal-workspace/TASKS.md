@@ -141,8 +141,9 @@ and the quality gates pass.
   - `RUN.md` and the `Route` of a task are committed alone, with the guards of a decision. `config.toml` is in
     no commit. A change to `PROJECT.md` sets it to PROPOSED.
   - The SHA of each commit that it makes is stored in `settings_commits`, in a new migration.
-  - The policy, limits, retention and mouse are settings with the defaults of the plan. The key of T05 still
-    turns the mouse off for now, and the setting decides how `spl` starts.
+  - The policy, limits, the estimate for a session without figures, retention and mouse are settings with the
+    defaults of the plan. The key of T05 still turns the mouse off for now, and the setting decides how `spl`
+    starts.
 
   Verification:
   - Fails first: `TestWriteChangesOnlyItsLines`.
@@ -220,7 +221,7 @@ and the quality gates pass.
     gives one, its cause, and the one that it replaces.
   - A turn of a conversation belongs to the session that it goes on with. A retry is a session of its own.
   - Each session has its piece of work, tokens and cost, also in stages without a task. The tokens and cost of
-    an attempt are the sum of its sessions.
+    an attempt are the sum of its sessions. The column for the estimate of T17 is there and stays 0.
 
   Verification:
   - Fails first: `TestASessionNamesTheOneItReplaces`.
@@ -404,21 +405,30 @@ and the quality gates pass.
   Requirements: AC-16
   Depends on: T06, T09
   Risk: High
-  Affected files: `spl/internal/recovery/`, `spl/internal/session/`, `spl/internal/metrics/`,
-    `spl/internal/agents/`
+  Affected files: `spl/internal/recovery/`, `spl/internal/session/`, `spl/internal/loop/`,
+    `spl/internal/store/`, `spl/internal/metrics/`, `spl/internal/agents/`, `spl/internal/tui/`
   May change: none
   Red exceptions: none
 
   Expected behavior:
   - Tokens, dollars, retries and switches are counted over all sessions of a piece of work, as the plan
     defines it, also after `spl` was started again.
-  - A tool without a cost counts for the tokens. If the tokens of a session are unknown, or no limit is set
-    for them, the answer is that the budget is unknown.
-  - The screen shows what is used and left, and that one session can go over a limit.
+  - A tool without a cost counts for the tokens. If no limit is set for them, the answer is that there is
+    none.
+  - A turn that ends without figures counts for the limit with the estimate of the settings, or with a higher
+    figure that it had shown before. A tool that never started counts nothing.
+  - The estimate is stored apart from what was reported. Known figures, estimates and what is left are three
+    numbers on the screen, and Settings says how many sessions without figures fit in the limit.
+  - The screen says that one session can go over a limit.
 
   Verification:
   - Fails first: `TestAnUnknownUseIsNotZero`.
   - A table with known, partial and unknown figures for each limit. A session at exactly the limit.
+  - A failed session of the simulated tool that reports no tokens: 5,000,000 are reserved, its own tokens stay
+    unknown, and the next session starts only if the limit has room. The same for one that was killed with
+    `spl`, for a conversation in which one of three turns has no figures, and for another value in the
+    settings.
+  - A session that showed more than the estimate, and a tool that never started.
   - Two sessions of which the second is not started, for a task, for planning, and for stage 4. A second
     review starts at zero.
 
@@ -446,6 +456,9 @@ and the quality gates pass.
     simulated tool finishes: one task, three linked sessions of stage 3, two switches, and the Red evidence
     from before.
   - The same with three retries: each one is a linked session, and there are still two switches.
+  - The same with sessions that fail and report no tokens: Automatic still switches, and pauses when the
+    estimates have used up the limit. Without a limit for tokens it pauses at once. The screen gives the
+    reason each time.
   - A quota in stage 2 after a committed test pauses also with Automatic.
   - A table with every way to end, policy, permission and limit. No switch after failed tests, a rejected Red,
     a protected file, a cancel or an unknown failure.
@@ -583,6 +596,7 @@ and the quality gates pass.
   - Fails first: `TestOneTaskOverThreeSessionsCountsOnce`.
   - The run of T18: one task, not a first pass, two switches, and a total that is partial if one cost is
     unknown.
+  - A session with an estimate is unknown in the metrics and exports, neither 0 nor 5,000,000.
   - The histories of R-008. Exports of phase 1 keep the names of their fields.
 
 - [ ] T25 — Explain the workspace in the README

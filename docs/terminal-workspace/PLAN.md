@@ -68,7 +68,8 @@ runs stay in [phase 3](../terminal-backlog/PLAN.md), and the web UI in v2.
   before, by a key, after seeing what it gets.
 - AC-16: There are limits for tokens, dollars, retries and switches of one piece of work, which is a task, the
   planning of a feature, or one run of another stage. A tool that reports no cost is held to the limit for
-  tokens. If `spl` cannot tell what was used, or no limit is set, Automatic pauses.
+  tokens. A session that reports no tokens counts with a fixed estimate. If no limit for tokens is set, or
+  what was used and the estimates reach a limit, Automatic pauses.
 - AC-17: A person creates a feature, types a request of several lines, answers questions, and sees `PLAN.md`
   and `TASKS.md` together, with the difference to the version before. Approve, Request changes and Reject are
   keys. Planning that ended early goes on from the last thing that was approved or written.
@@ -148,6 +149,7 @@ CREATE TABLE sessions (
   tool TEXT NOT NULL, tool_session TEXT,               -- the ID that the tool gave
   cause TEXT,                                          -- why it ended, as in the events
   tokens_in INTEGER, tokens_out INTEGER,               -- of this session alone, with all its turns
+  tokens_reserved INTEGER NOT NULL DEFAULT 0,          -- estimate for turns without figures, only for limits
   cost_nanousd INTEGER, cost_source TEXT,              -- NULL if unknown, as in attempts
   switch_reason TEXT, started_at TEXT NOT NULL, ended_at TEXT);
 CREATE TABLE checkpoints (
@@ -158,6 +160,7 @@ CREATE TABLE checkpoints (
   verified TEXT NOT NULL, remaining TEXT NOT NULL,     -- JSON: steps, with what shows them
   red_evidence TEXT, pending_input TEXT,               -- redacted
   tokens INTEGER, cost_nanousd INTEGER,                -- of the piece of work so far, NULL if unknown
+  tokens_reserved INTEGER NOT NULL DEFAULT 0,          -- the estimates among them, apart from what is known
   snapshot TEXT, complete INTEGER NOT NULL,            -- the directory, and if nothing was left out
   set_aside_at TEXT);                                  -- when its files were taken out of the worktree
 CREATE TABLE settings_commits (
@@ -235,6 +238,16 @@ CREATE TABLE permissions (
   the approved plan. Each run of stage 4, 5, 7, 8 or 9 is one too. `spl` knows what was used at the end of a
   turn or a session, so one session can go over a limit, and the next one does not start. The screen says
   that.
+- **A session without figures:** a tool can end without saying how many tokens it used, above all when it
+  failed or was killed. Each turn that ends like that counts for the limit with `unknown_tokens`, 5,000,000
+  unless changed. A session of the loop is one turn. If the turn had shown a higher figure before it ended,
+  that one counts. A tool that never started counts nothing. The estimate is stored in `tokens_reserved`,
+  apart from what the tool reported, and the screen shows it as an estimate. It is never a figure in metrics,
+  exports or costs, where such a session stays unknown.
+- **Why 5,000,000:** the tokens of `spl` include what is read from the cache, so each step of an agent counts
+  its whole context again. 50 steps with a context of 100,000 tokens are 5,000,000. That is a long session, so
+  the limit is reached too early rather than too late. It is a guess, not a measurement: no paid session was
+  run for this plan. Settings shows how many such sessions fit in the limit.
 
 ### Go API
 
@@ -264,6 +277,9 @@ func Handoff(last checkpoint.Checkpoint, limit int) (string, error)
   of the loop only through commits, and nobody checked that code.
 - Dollars worked out from a table of prices, or a pause before each tool without a cost: rejected by the
   person for a limit in tokens beside the one in dollars.
+- Always pause after a session that reports no tokens: a failed session often reports none, so Automatic would
+  hardly ever switch. Count only what is known: the limit would not hold. The person chose the estimate on
+  2026-12-27.
 - An adapter for Gemini CLI: left for later by the person. A simulated third tool shows that the chain works,
   and an adapter with the contract of phase 2 can join without a change in `spl`.
 - Snapshots as Git stashes or hidden refs: rejected. A stash changes the worktree, a ref can be pushed or
@@ -285,8 +301,8 @@ outside the loop), `scripts/session-text.sh` (its text can end with a handoff), 
   `checkpoint`, `loop`, `metrics`, `recovery`, `route`, `session`, `settings`, `store`, `testagent`, `tui` and
   `workflow` of `spl/internal/`, and in `spl/cmd/`, for every task of this phase.
 - `RUN.md` gets `## Recovery` with `- Policy: pause | ask | automatic`. `config.toml` gets `[recovery]`
-  (`policy`, `max_tokens`, `max_usd`, `max_retries`, `max_switches`), `[checkpoints]` (`keep_days`, `keep_mb`)
-  and `[screen]` (`mouse`).
+  (`policy`, `max_tokens`, `max_usd`, `max_retries`, `max_switches`, `unknown_tokens`), `[checkpoints]`
+  (`keep_days`, `keep_mb`) and `[screen]` (`mouse`).
 - `SPL_CANDIDATE=<task or ->/<stage>/<number>`. The agent does not get it.
 - The capabilities of an adapter get `small`, `medium` and `large`, each with a model and an effort. Without
   them, no preset uses the tool.
@@ -302,7 +318,8 @@ outside the loop), `scripts/session-text.sh` (its text can end with a handoff), 
 - The branch was rebased, or a commit on top is from a person: `spl` pauses, and `ralph.sh` judges it by its
   own rules.
 - The second tool ends with a quota error too: the next candidate, until the limit for switches.
-- A tool reports no tokens: the limit cannot be checked, so Automatic pauses and says why.
+- A session ends without figures, also because it was killed with `spl`: it counts with the estimate, and
+  Automatic goes on while the limit allows it.
 - A permission is taken back while a retry waits: the switch does not happen.
 - `config.toml` has an error: Settings shows the line, and nothing starts that needs it.
 
@@ -352,6 +369,7 @@ the person names others.
 | Policy | Pause and resume |
 | Switches and retries of one piece of work | 2 and 3, with 1, 2 and 4 minutes before the retries |
 | Tokens and dollars | No limit is set, and Automatic pauses until there is one for tokens |
+| A session that reports no tokens | Counts as 5,000,000 tokens for the limit, marked as an estimate |
 | Checkpoint while a session runs | Every five minutes |
 | Saved code | 200 MB for one snapshot, the last three of open work, 1 GB in all. 14 days after the work is finished they are deleted. Code that was set aside is never deleted to make room |
 | Mouse | On |
@@ -371,7 +389,7 @@ All tasks ticked, `.production-line/check.sh` passes, and these are shown with s
 | Only the keyboard, then with the mouse, with a resize. No click approves, and none reaches an old picture | T04, T05 |
 | A quota and then an outage, and the third tool finishes, without retries: one task, three linked sessions, two switches, all evidence | T18, T24 |
 | `spl` is killed while it writes, the last checkpoint is used, and the changes of a person are still there | T11, T12, T13 |
-| No permission, no budget, a rejected Red, a cancel or a protected file never lead to a switch | T18 |
+| No permission, no limit for tokens, a used-up limit, a rejected Red, a cancel or a protected file never lead to a switch | T18 |
 | No made-up secret in logs, exports and handoffs | T10, T15, T24 |
 | The commands of phases 1 and 2 and `ralph.sh` alone behave as before | every task |
 | The README has the tools, limits, settings, recovery and one feature from start to end | T25 |
