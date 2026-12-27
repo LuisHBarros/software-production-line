@@ -10,7 +10,7 @@ and the quality gates pass.
 
 ## Implementation
 
-- [ ] T01 — Print the text of a session from a script
+- [x] T01 — Print the text of a session from a script
 
   Requirements: AC-03
   Depends on: none
