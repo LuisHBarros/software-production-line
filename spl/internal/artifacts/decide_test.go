@@ -61,6 +61,19 @@ func TestDecideRefusesWhatIsNotClear(t *testing.T) {
 	}
 }
 
+func TestFixesApprovedIn(t *testing.T) {
+	for message, want := range map[string][]string{
+		"docs: approve FIX-001 of x\n\nFixes-Approved: docs/x/TASKS.md\n": {"docs/x/TASKS.md"},
+		"docs: x\n\n> Fixes-Approved: docs/x/TASKS.md\n":                  nil,
+		"docs: request changes\n\nChanges-Requested: docs/x/PLAN.md\n":    nil,
+		"docs: x\n\nFixes-Approved: docs/x/TASKS.md\n\nmore words":        nil,
+	} {
+		if got := artifacts.FixesApprovedIn(message); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: %q, want %q", message, got, want)
+		}
+	}
+}
+
 func TestRequestedIn(t *testing.T) {
 	for message, want := range map[string][]string{
 		"": nil,

@@ -298,8 +298,8 @@ Run the commands in your project:
 - `spl diff <from> <to>` prints what changed between two points: `merge-base`, `reviewed` or `verified` (the
   commits in `REVIEW.md` and `VERIFICATION.md`), a fix such as `FIX-001`, `head`, `worktree`, or any commit.
 - `spl decide <file> <id> <status>` shows a file with something that you decide, and
-  [writes the decision](#deciding) when you press the key for it. The ID is that of a finding or a learning, or
-  `Status` for the whole file.
+  [writes the decision](#deciding) when you press the key for it. The ID is that of a finding, a learning or a new
+  fix task, or `Status` for the whole file.
 - `spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]` runs
   [the loop](#the-loop) and records it. The arguments, the output and the exit code are those of `ralph.sh`.
   Without `--agent` it follows [the rules for the agent](#which-agent-runs-a-session), if there are any.
@@ -343,9 +343,9 @@ files as they will be committed, and these keys write the value, check it with `
 
 | Key | Value | For | Commit |
 | --- | --- | --- | --- |
-| `a` | `APPROVED` | The requirements, the plan, `PROJECT.md`, a finding or a learning | That file. `PLAN.md` and `TASKS.md` go together |
+| `a` | `APPROVED` | The requirements, the plan, `PROJECT.md`, a finding, a learning or new fix tasks | That file. `PLAN.md` and `TASKS.md` go together |
 | `c` | `PROPOSED` | The requirements or the plan, to ask for changes | The same, with your text in the message |
-| `r` | `REJECTED` | All but `PROJECT.md`. The requirements and the plan need a reason | The same, with your reason in the message |
+| `r` | `REJECTED` | All but `PROJECT.md` and fix tasks. The requirements and the plan need a reason | The same, with your reason in the message |
 | `d` | `DEFERRED` | A finding or a learning | That file |
 
 You can decide a finding next to its code too. Choose it in the findings (`f`) and press `enter`: the finding is under its
@@ -353,6 +353,12 @@ diff, and `a`, `r` and `d` decide it there while the diff stays open. `enter` sh
 that gets into the commit, and has the same keys. In a terminal with fewer than 16 lines only that screen has them. If the
 file has other changes that are not committed yet, a line above the finding or the learning names them, because they get
 into the commit too.
+
+Fix tasks have no status: the commit is their approval. So for them the screen shows what is new in `TASKS.md` since the
+last commit, and `a` commits all of that together. It warns you if something else in the file changed too, and if the box
+of a new task is ticked already. If a task is not right, correct it in the file first. You can still commit `TASKS.md`
+yourself. The loop takes that as well, but the metrics count only the key as a decision, and your own commit as a manual
+one.
 
 `spl decide` opens the same screen for one of them, with only the key for the status that you name. So there is no way
 to decide in a script: `spl` refuses without a terminal, and in a session of an agent (if `PL_TASK` or `PL_STAGE` is

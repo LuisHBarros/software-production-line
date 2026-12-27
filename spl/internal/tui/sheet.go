@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 	"strings"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
 // sheet is a long text in boxes. It draws only what is on the screen, because a list or a log can have many
@@ -57,15 +59,39 @@ func (s *sheet) lines(lines ...string) {
 func (s *sheet) long(lines []string) {
 	width := inner(s.width)
 	for _, line := range lines {
-		s.item(len(breaks(line, width))+1, func(bool) []string {
-			var parts []string
-			start := 0
-			for _, end := range append(breaks(line, width), len(line)) {
-				parts = append(parts, line[start:end])
-				start = end
-			}
-			return parts
-		})
+		s.item(len(breaks(line, width))+1, func(bool) []string { return broken(line, width) })
+	}
+}
+
+func broken(line string, width int) []string {
+	var parts []string
+	start := 0
+	for _, end := range append(breaks(line, width), len(line)) {
+		parts = append(parts, line[start:end])
+		start = end
+	}
+	return parts
+}
+
+// changes adds a diff. Each line has its sign before it, and what does not fit goes on below its text.
+func (s *sheet) changes(hunks []app.Hunk) {
+	width := inner(s.width) - len("+ ")
+	for _, hunk := range hunks {
+		s.lines(styled(faint, app.Wrap(hunk.Heading(), inner(s.width)))...)
+		for _, line := range hunk.Lines {
+			text := line.Text + line.End()
+			s.item(len(breaks(text, width))+1, func(bool) []string {
+				parts := broken(text, width)
+				for i, part := range parts {
+					sign := " "
+					if i == 0 {
+						sign = line.Sign
+					}
+					parts[i] = signStyle(line.Sign).Render(sign) + " " + part
+				}
+				return parts
+			})
+		}
 	}
 }
 

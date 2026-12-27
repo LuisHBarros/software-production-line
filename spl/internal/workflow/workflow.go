@@ -45,8 +45,8 @@ type NextAction struct {
 	Task     string    // T03 or FIX-001, and empty if the stage has no task
 	Reason   string    // why this is next: "<file>:<line>: <text>", without the line if the file is missing
 	Blockers []Blocker // what stops it, in the order in which the loop would find it
-	// What a person decides, as in artifacts.Decision, if Stage is Decide. It is empty for fix tasks, which only a
-	// commit approves.
+	// What a person decides, as in artifacts.Decision, if Stage is Decide. For fix tasks, which only a commit approves, it
+	// is TASKS.md with the first of them.
 	File, Of string
 }
 

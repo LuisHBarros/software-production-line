@@ -208,6 +208,10 @@ func (d decision) newSheet() (s *sheet, start, end int) {
 	}
 	for i, file := range d.question.Files {
 		s.box(file.Name, func() {
+			if len(d.question.Changes) > 0 {
+				s.changes(d.question.Changes)
+				return
+			}
 			lines := file.Lines()
 			if i == 0 {
 				s.long(lines[:file.Start-1])

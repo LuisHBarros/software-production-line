@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -71,6 +72,28 @@ func (r Repository) DiffWorktree(commit string, flags ...string) (string, error)
 		git.track(untracked, filepath.Join(directory, "index"))
 	}
 	text := git.diff(flags, sha)
+	return text, git.err
+}
+
+// DiffTexts is what git diff prints for two texts of a file: the one of a commit, and the one that the next commit gives
+// it. Git can change that one first, for example its line ends. The names in the output are not the one of the file.
+func (r Repository) DiffTexts(name, before, after string) (string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return "", err
+	}
+	// Git compares objects. These two are in a directory of their own, so the repository stays as it is.
+	directory, err := os.MkdirTemp("", "spl-objects-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(directory)
+	objects := git.placeOf("objects")
+	git.env = append(git.env, "GIT_OBJECT_DIRECTORY="+directory, "GIT_ALTERNATE_OBJECT_DIRECTORIES="+strconv.Quote(objects))
+	object := func(text, how string) string {
+		return strings.TrimSuffix(git.run(text, false, "hash-object", "-w", "--stdin", how), "\n")
+	}
+	text := git.diff([]string{"--text"}, object(before, "--no-filters"), object(after, "--path="+name))
 	return text, git.err
 }
 
