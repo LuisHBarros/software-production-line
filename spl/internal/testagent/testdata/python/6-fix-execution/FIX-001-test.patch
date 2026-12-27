@@ -1,0 +1,14 @@
+diff --git a/tests/test_slugs.py b/tests/test_slugs.py
+index 75e346b..c597eb5 100644
+--- a/tests/test_slugs.py
++++ b/tests/test_slugs.py
+@@ -7,6 +7,9 @@ class SlugifyTest(unittest.TestCase):
+     def test_joins_words_with_dashes(self):
+         self.assertEqual(slugs.slugify("Hello,  big World"), "hello-big-world")
+ 
++    def test_has_no_dash_at_the_start_or_end(self):
++        self.assertEqual(slugs.slugify('"What now?"'), "what-now")
++
+ 
+ class UniqueTest(unittest.TestCase):
+     def test_keeps_a_free_slug(self):
