@@ -220,6 +220,13 @@ func TestTheStagesWithATaskAreThoseOfTheFramework(t *testing.T) {
 	}
 }
 
+func failsWith(t *testing.T, err error, want string) {
+	t.Helper()
+	if err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("the error %v, want %s", err, want)
+	}
+}
+
 func TestChoose(t *testing.T) {
 	routed := func(tool, model, effort string) []route.Route {
 		one := route.Route{Tool: tool, Model: model, Effort: effort, Rule: "risk High"}
@@ -274,9 +281,7 @@ func TestChoose(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			found, err := test.line.Choose(test.sessions...)
 			if test.problem != "" {
-				if err == nil || !strings.HasPrefix(err.Error(), test.problem) {
-					t.Errorf("the error %v, want %s", err, test.problem)
-				}
+				failsWith(t, err, test.problem)
 				return
 			}
 			if err != nil {
