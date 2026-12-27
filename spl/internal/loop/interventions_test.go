@@ -267,8 +267,10 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			adds("by hand", "FIX-004")
 			adds("of a session", "FIX-005", trailer, approved)
 			adds("no fix", "T02", approved)
+			adds("another file", "FIX-007", "Fixes-Approved: docs/other/TASKS.md")
 			s.commit("nothing new", approved)
-			s.expect("the second run", s.run(store.RunDone, nil), decision+"second", manual+"by hand", manual+"no fix", manual+"nothing new")
+			s.expect("the second run", s.run(store.RunDone, nil), decision+"second", manual+"by hand", manual+"no fix", manual+"another file",
+				manual+"nothing new")
 			s.git("rebase", "-q", "--force-rebase", "main")
 			s.expect("the run after a rebase", s.run(store.RunDone, nil))
 			s.git("switch", "-qc", "other")
