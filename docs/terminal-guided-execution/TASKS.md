@@ -69,7 +69,7 @@ and the quality gates pass.
   - A test with a cut line, one with an agent that prints lines like the events, and one that looks for the
     variable.
 
-- [ ] T03 — Read RUN.md, the Route field of a task and the user default
+- [x] T03 — Read RUN.md, the Route field of a task and the user default
 
   Requirements: AC-04
   Depends on: none

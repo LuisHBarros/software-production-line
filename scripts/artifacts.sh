@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/artifacts.sh [feature-dir]
-# Checks IDs, statuses and references in PROJECT.md and LEARNINGS.md, and in the files of
-# <feature-dir> that exist. Prints each problem as "file:line: message" and then fails.
+# Checks IDs, statuses, references and routes in PROJECT.md, LEARNINGS.md and RUN.md, and in the files
+# of <feature-dir> that exist. Prints each problem as "file:line: message" and then fails.
 set -euo pipefail
 shopt -s inherit_errexit # an error while checking must not look like "no problems"
 
@@ -21,6 +21,23 @@ common='
   # Is this one word of the list?
   function has(list, word) { return word ~ /^[^ ]+$/ && index(" " list " ", " " word " ") > 0 }
   function known(name, word) { return has(ENVIRON[name], word) }
+  # The candidates of a route, always written in the same way, or nothing if it is malformed. A tool is a name and
+  # no path, and nothing can look like an option.
+  function route(text,  all, part, count, i, found) {
+    count = split(text, all, ";")
+    for (i = 1; i <= count; i++) {
+      if (split(all[i], part, ",") != 3) return ""
+      if (trim(part[1]) !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) return ""
+      if (trim(part[2]) !~ /^(-|[A-Za-z0-9][][A-Za-z0-9._:\/@+-]*)$/) return ""
+      if (trim(part[3]) !~ /^(-|[A-Za-z0-9][][A-Za-z0-9._:\/@+-]*)$/) return ""
+      found = found trim(part[1]) "," trim(part[2]) "," trim(part[3]) ";"
+    }
+    return found
+  }
+  function malformed(line, name) {
+    problem(line, name " has a malformed route: write \"<tool>, <model>, <effort>\", with \";\" before each " \
+      "fallback candidate and \"-\" for what another rule decides")
+  }
 '
 
 # ids <kind> <file>: every ID of a kind, such as AC, that the file names. In one line.
@@ -81,6 +98,85 @@ check_project() {
   check_status "$1"
 }
 
+# check_run <RUN.md>: the routes of the sessions. Under Routing there are only rules, comments and empty lines, so
+# that nobody takes a line for a rule that counts for nothing.
+check_run() {
+  local stages
+  stages=$(cd "$here/../prompts" && printf '%s ' [0-9]-*.md)
+  file=$1 stages=${stages//.md/} awk "$common"'
+    # The text without its comments, which can go on over several lines. comment is the line where one starts.
+    function without_comments(text,  at, rest) {
+      while (text != "") {
+        at = index(text, comment ? "-->" : "<!--")
+        if (!comment) rest = rest (at ? substr(text, 1, at - 1) : text)
+        if (!at) break
+        text = substr(text, at + (comment ? 3 : 4))
+        comment = comment ? 0 : NR
+      }
+      return rest
+    }
+    # Two rules for the one conversation of stages 0 and 1.
+    function compare(name, other) {
+      if (routes[name] != "" && routes[other] != "" && routes[name] != routes[other])
+        problem(seen[name], name " has another route than " other " on line " seen[other] one_rule)
+    }
+    function check_conversation(  first, second) {
+      first = "Stage 0-requirements"
+      second = "Stage 1-plan"
+      one_rule = ". They share a conversation: write only the rule Planning"
+      if ("Planning" in seen) {
+        if (first in seen) compare(first, "Planning")
+        if (second in seen) compare(second, "Planning")
+      } else if (first in seen && second in seen) compare(second, first)
+      else if (first in seen) problem(seen[first], first " has no " second " beside it" one_rule)
+      else if (second in seen) problem(seen[second], second " has no " first " beside it" one_rule)
+    }
+    {
+      text = without_comments($0)
+      gsub(/`/, "", text)
+    }
+    text ~ /^##? / { routing = trim(text) == "## Routing"; next }
+    trim(text) == "" { next }
+    {
+      item = text ~ /^- [^:]+:/
+      name = substr(text, 3)
+      sub(/:.*/, "", name)
+      gsub(/[[:space:]]+/, " ", name)
+      name = trim(name)
+      kind = of = name
+      sub(/ .*/, "", kind)
+      if (!sub(/^[^ ]* /, "", of)) of = ""
+      rule = name == "Planning" || (kind == "Risk" && has("High Medium Low", of)) || \
+        (kind == "Stage" && known("stages", of))
+    }
+    !routing {
+      if (item && rule) problem(NR, name " is not under ## Routing")
+      next
+    }
+    !item {
+      problem(NR, "not a rule: write \"- <rule>: <tool>, <model>, <effort>\", or put it in a comment")
+      next
+    }
+    !rule && kind == "Risk" && of != "" { problem(NR, "unknown risk " of ": use High, Medium or Low"); next }
+    !rule && kind == "Stage" && of != "" {
+      stages = trim(ENVIRON["stages"])
+      gsub(/ /, ", ", stages)
+      problem(NR, "unknown stage " of ": use " stages)
+      next
+    }
+    !rule { problem(NR, "unknown rule " name ": use Planning, Risk <risk> or Stage <stage>"); next }
+    name in seen { problem(NR, name " is already on line " seen[name]); next }
+    {
+      seen[name] = NR
+      routes[name] = route(value(text))
+      if (routes[name] == "") malformed(NR, name)
+    }
+    END {
+      if (comment) problem(comment, "a comment that does not end")
+      check_conversation()
+    }' <"$1" | sort -t: -k2,2n -s
+}
+
 check_plan() {
   require "$1" Status
   check_status "$1"
@@ -133,6 +229,14 @@ check_tasks() {
     field == "Red exceptions" && text ~ /^<[^<>]*>$/ {
       problem(line, "Red exceptions has a placeholder: write none, or one test ID on each line")
     }
+    field == "Route" {
+      if (!(id in routed)) {
+        routed[id] = start
+        routes[start] = ""
+      }
+      if (routed[id] == start) routes[start] = routes[start] " " text
+      else if (line == start) problem(line, "the Route of " id " is already on line " routed[id])
+    }
     field == "Requirements" {
       for (i = 1; i <= count; i++)
         if (words[i] ~ /^AC-[0-9]+$/ && !known("criteria", words[i]))
@@ -165,6 +269,8 @@ check_tasks() {
       for (start in needs)
         if (!needs[start])
           problem(start, "Depends on has no task: write none if there is none")
+      for (id in routed)
+        if (route(routes[routed[id]]) == "") malformed(routed[id], "Task " id)
     }' - fields=1 <(task_fields <"$1") <"$1" | sort -t: -k2,2n -s
 }
 
@@ -287,6 +393,7 @@ check_all() {
   check_project "$dir/PROJECT.md"
   learnings=$(setting_in "$dir/PROJECT.md" Learnings)
   if [[ -f $learnings ]]; then check_learnings "$learnings"; fi
+  if [[ -f .production-line/RUN.md ]]; then check_run .production-line/RUN.md; fi
 
   [[ -n $feature ]] || return 0
   local plan=$feature/PLAN.md tasks=$feature/TASKS.md review=$feature/REVIEW.md
