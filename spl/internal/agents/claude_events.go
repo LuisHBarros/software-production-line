@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -42,6 +43,7 @@ type claudeLine struct {
 
 	Limits struct {
 		Status string `json:"status"`
+		Extra  bool   `json:"isUsingOverage"` // the plan is used up, and the account pays for more
 	} `json:"rate_limit_info"`
 }
 
@@ -78,7 +80,7 @@ func (c *claudeEvents) hear(line []byte) ([]Event, bool) {
 			return []Event{{Event: Started, Session: message.Session, Model: message.Model}}, true
 		}
 	case "rate_limit_event":
-		c.refused = message.Limits.Status == "rejected"
+		c.refused = message.Limits.Status == "rejected" && !message.Limits.Extra
 	case "assistant":
 		return c.works(message), true
 	case "user":
@@ -185,7 +187,9 @@ func (c *claudeEvents) ending() outcome {
 
 // cause is why a turn failed. The text comes first, because it tells some failures apart that have the same fields.
 func (c *claudeEvents) cause(result claudeLine, text string) Cause {
-	if cause := causeOf("claude", strings.TrimPrefix(text, "API Error: ")); cause != "" {
+	// Claude Code prints most texts with and without these words before them.
+	short := strings.TrimPrefix(text, "API Error: ")
+	if cause := cmp.Or(causeOf("claude", text), causeOf("claude", short)); cause != "" {
 		return cause
 	}
 	if result.Reason == "prompt_too_long" {

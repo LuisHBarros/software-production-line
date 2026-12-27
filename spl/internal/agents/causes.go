@@ -39,7 +39,8 @@ var knownTexts = []struct {
 	{"claude", Quota, start(`spend limit reached|This request exceeds your group['’]s budget`), claudeErrors},
 	{"claude", Context, start(`Prompt is too long|Input is too long for requested model`), claudeErrors},
 	{"claude", Context, start(`capability_rejected: prompt_too_long`), claudeErrors},
-	{"claude", Outage, start(`5\d\d |Repeated 529 Overloaded errors`), claudeErrors},
+	// With a number alone it can be about anything, such as "500 tests failed".
+	{"claude", Outage, start(`API Error: 5\d\d |Repeated 529 Overloaded errors`), claudeErrors},
 	{"claude", Outage, start(`No response from API|Request timed out|Unable to connect to API`), claudeErrors},
 	{"claude", Outage, start(`Connection (refused|dropped|lost)|Can['’]t reach the API server|No internet route`), claudeErrors},
 	{"claude", Auth, start(`Not logged in|Invalid API key|Login expired|OAuth token revoked`), claudeErrors},

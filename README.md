@@ -582,6 +582,7 @@ the same. The agent, its commands and the checks of the loop do not get the vari
 - If there is no last `ended`, the session was killed with `spl`. A session with the terminal of the agent, or
   without `PL_USAGE_READER`, has no events at all. Codex does not name its model.
 - The texts are not redacted, and one of more than 1 MB is cut.
+- A full disk can leave a part of a line, which is no JSON. The next session starts a new line after it.
 
 ```sh
 ralph.sh .production-line/features/bookmarks 3 -- --model opus

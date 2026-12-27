@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -86,7 +87,7 @@ func (s Session) Run() (End, error) {
 // result is all that is known about the process of an agent after it ended.
 type result struct {
 	End
-	stopped bool  // spl got a signal that asks it to end, and passed it on
+	stopped bool  // by a signal to spl, before its work was done
 	problem error // why the agent could not start
 }
 
@@ -127,11 +128,12 @@ func (s Session) run(command []string, to *screen) (result, error) {
 		}
 		return result{End: End{Code: 126}, problem: err}, nil
 	}
-	var stopped atomic.Bool
+	stopped := make(chan struct{})
 	go func() {
+		stop := sync.OnceFunc(func() { close(stopped) })
 		for received := range signals {
 			if received != syscall.SIGPIPE {
-				stopped.Store(true)
+				stop()
 				cmd.Process.Signal(received) // an error means that it has ended
 			}
 		}
@@ -152,7 +154,7 @@ func (s Session) run(command []string, to *screen) (result, error) {
 	if state.Signaled() {
 		end = End{Code: 128 + int(state.Signal()), Signal: state.Signal()}
 	}
-	return result{End: end, stopped: stopped.Load()}, nil
+	return result{End: end, stopped: to.events.cancelled(end, stopped)}, nil
 }
 
 // start starts the agent as exec of Bash does in the adapter without spl.

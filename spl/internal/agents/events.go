@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // EventsVariable is the file that an adapter wants the events of a session in. Without it nobody asks.
@@ -81,7 +82,7 @@ func closing(how result, said outcome, usage Usage) []Event {
 func (r result) cause(said outcome) Cause {
 	well := r.Code == 0 && said.cause == ""
 	switch {
-	case well && (said.finished || !r.stopped):
+	case well && !r.stopped:
 		return None
 	case r.stopped || r.bySignal():
 		return Cancelled
@@ -101,6 +102,22 @@ func (r result) bySignal() bool {
 	return false
 }
 
+// late is how long a signal can need to reach spl after the agent has ended of it. Ctrl+C goes to both.
+const late = 100 * time.Millisecond
+
+// cancelled says if spl got a signal that asks it to end, before the agent finished its work. Only the events ask.
+func (r *recorder) cancelled(how End, stopped <-chan struct{}) bool {
+	if r == nil || how.Code == 0 && r.ending().finished {
+		return false
+	}
+	select {
+	case <-stopped:
+		return true
+	case <-time.After(late):
+		return false
+	}
+}
+
 // longestText is how much of a text an event has.
 const longestText = 1 << 20
 
@@ -108,6 +125,7 @@ const longestText = 1 << 20
 type recorder struct {
 	listener
 	file    *os.File
+	cut     bool        // the last line in the file has no end
 	problem func(error) // is told once, and then nothing is written any more
 }
 
@@ -127,7 +145,24 @@ func (s Session) record() *recorder {
 		problem(err)
 		return nil
 	}
-	return &recorder{listener: listeners[s.Tool](), file: file, problem: problem}
+	return &recorder{listener: listeners[s.Tool](), file: file, cut: isCut(file), problem: problem}
+}
+
+// isCut says if the last line of a file has no end, for example because the disk was full. What is no file, such as
+// a pipe, has none.
+func isCut(file *os.File) bool {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return false
+	}
+	reader, err := os.Open(file.Name())
+	if err != nil {
+		return false
+	}
+	defer reader.Close()
+	last := make([]byte, 1)
+	_, err = reader.ReadAt(last, info.Size()-1)
+	return err == nil && last[0] != '\n'
 }
 
 // add writes a line for each event in one step, so that a reader never sees a part of one.
@@ -142,7 +177,11 @@ func (r *recorder) add(events ...Event) {
 		}
 		line, err := json.Marshal(event, jsontext.AllowInvalidUTF8(true))
 		if err == nil {
+			if r.cut {
+				line = append([]byte{'\n'}, line...)
+			}
 			_, err = r.file.Write(append(line, '\n'))
+			r.cut = false
 		}
 		if err != nil {
 			r.close()
