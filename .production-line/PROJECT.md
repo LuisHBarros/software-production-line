@@ -1,7 +1,7 @@
 # Project — software-production-line
 
 - Status: PROPOSED
-- Discovered at: 3515e63fb6d5d917772dc002a820c854ad4b8ebb
+- Discovered at: e0b842f98e83488bd00ddb174869c5c853c649ee
 
 <!-- Only a person changes the status to APPROVED. That also approves the commands below. -->
 
@@ -47,11 +47,12 @@ What has no source goes only under Assumptions.
 ## Dependencies
 
 - No package manager or lock file for the framework (`git ls-files`)
-- Go modules for `spl/`: Bubble Tea, Bubbles and Lip Gloss v2 (charm.land), Chroma v2,
-  modernc.org/sqlite, golang.org/x/term, and teatest v2 for the tests (spl/go.mod). Only a person
-  changes `spl/go.mod` and `spl/go.sum`, also for a new library (CLAUDE.md, Where something goes)
-- Every library is marked `// indirect` there, also those that code imports. The build works like
-  that, and `go mod tidy` would change the file (spl/go.mod, `go mod tidy -diff`)
+- Go modules for `spl/`: `spl/go.mod` and `spl/go.sum` hold every library of v1, added by a person
+  before phase 1. Bubble Tea, Bubbles and Lip Gloss v2 (charm.land), Chroma v2, modernc.org/sqlite
+  and golang.org/x/term, and for the tests `x/exp/golden`, `x/exp/teatest/v2` and go-udiff. A session
+  may not change them (spl/go.mod, CLAUDE.md, Where something goes)
+- They are all still marked `// indirect`, also those that code imports (spl/go.mod,
+  spl/internal/tui/tui_test.go)
 - The gates need Git, Bash, shellcheck, Go, Python 3 and Node.js (CLAUDE.md, Commands)
 
 ## Commands
@@ -74,8 +75,9 @@ What has no source goes only under Assumptions.
 - It fails if shellcheck is not installed (.production-line/check.sh)
 - Once `spl/` has a Go file: `gofmt -l`, `go vet ./...` and `go test ./...` there, and it fails if
   Go is not installed (.production-line/check.sh)
-- Last run on main: success in 7 minutes on 3515e63, every gate (the workflow `check`, `gh api
-  repos/<repository>/actions/runs`)
+- Last run: exit code 1, 122 s. Two tests of `spl/cmd/spl` fail: `TestLoopIsTheSameAsWithoutSpl/no_repository`
+  and `TestImportOfAHistoryThatIsPartlyRecorded`, the second not in every run. `tests/run.sh` alone:
+  exit code 0, 40 s (`.production-line/check.sh`, `go test`, `tests/run.sh`)
 
 ## Tests
 
@@ -99,9 +101,9 @@ What has no source goes only under Assumptions.
 
 - `.github/workflows/check.yml` runs `.production-line/check.sh` on a push to main and on pull
   requests, one test file at a time, with gawk, shellcheck 0.12 and Node 24, the stub agents only
-  and no secrets (.github/workflows/check.yml)
-- SonarCloud also checks each pull request. No file here configures it, and `check.sh` does not run
-  it (`gh api repos/<repository>/commits/<SHA>/check-runs`)
+  and no secrets
+  (.github/workflows/check.yml)
+- The four latest runs, on pull requests, passed in 7 to 10 minutes (`gh run list --limit 4`)
 
 ## External services
 
@@ -131,6 +133,8 @@ What has no source goes only under Assumptions.
   `spl/internal/gitx/path_test.go`, `spl/internal/artifacts/framework_test.go` and
   `spl/cmd/spl/print_test.go` (docs/LEARNINGS.md, L-008 to L-010)
 - Instructions: `CLAUDE.md` (CLAUDE.md)
+- Variables of the loop declared too high: `.production-line/check-loop-variables.sh`, run by
+  `tests/loop_files_test.sh` (tests/loop_files_test.sh)
 
 ## Assumptions
 

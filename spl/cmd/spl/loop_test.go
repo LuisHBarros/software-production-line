@@ -394,6 +394,8 @@ func TestLoopIsTheSameAsWithoutSpl(t *testing.T) {
 	project := quick(t)
 	t.Setenv("GIT_AUTHOR_DATE", "2026-12-26T00:00:00Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2026-12-26T00:00:00Z")
+	// Without it, Git says something else outside a repository if the temporary directory is on a mount of its own.
+	t.Setenv("GIT_DISCOVERY_ACROSS_FILESYSTEM", "1")
 	for name, test := range map[string]struct {
 		agent   string
 		args    []string

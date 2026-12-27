@@ -102,7 +102,9 @@ func TestImportOfAHistoryThatIsPartlyRecorded(t *testing.T) {
 				ralph(t, project, agent, "1")
 			}},
 		// Two sessions of a stage without a commit of a person in between. Only the database can tell them apart.
-		"a session on top of another one": {script: `[[ $PL_STAGE != 3-build || -e .git/fixed ]] || { touch .git/fixed; echo a >a; commit build; exit; }; work`,
+		// Commits of the same second with the same message would look like copies of one, so the second session waits.
+		"a session on top of another one": {script: `[[ $PL_STAGE != 3-build || -e .git/fixed ]] || { touch .git/fixed; echo a >a; commit build; exit; }
+			[[ $PL_STAGE != 3-build ]] || sleep 1; work`,
 			want: []string{redValid + "\nT01 3-build 1 failed: not marked as completed", "T01 3-build 2 accepted"},
 			loops: func(t *testing.T, project, agent string) {
 				starts(t, project, program, "loop", "--agent", agent, tips)
