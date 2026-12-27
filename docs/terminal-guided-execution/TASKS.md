@@ -26,7 +26,7 @@ and the quality gates pass.
   - A shell test that compares it with the text a stub adapter receives from `ralph.sh` for
     stages 2, 3 and 6, and checks the placeholders of the other stages are filled.
 
-- [ ] T02 — Give the adapters model, effort, capabilities, conversations and a dry run
+- [x] T02 — Give the adapters model, effort, capabilities, conversations and a dry run
 
   Requirements: AC-04, AC-05, AC-09, AC-11
   Depends on: none
@@ -69,7 +69,7 @@ and the quality gates pass.
   - A test with a cut line, one with an agent that prints lines like the events, and one that looks for the
     variable.
 
-- [ ] T03 — Read RUN.md, the Route field of a task and the user default
+- [x] T03 — Read RUN.md, the Route field of a task and the user default
 
   Requirements: AC-04
   Depends on: none

@@ -5,7 +5,9 @@ and the quality gates pass.
 
 <!-- Keep "- [ ] ID — title" on one line: ralph.sh reads it.
      "May change" is for Gate paths of PROJECT.md. Any other gate path stays as it is.
-     "Red exceptions" lists test IDs of the test report, each on its own line with "- ". -->
+     "Red exceptions" lists test IDs of the test report, each on its own line with "- ".
+     "Route: <tool>, <model>, <effort>" below Risk is optional. Write it only if the person names a
+     tool for this task: it comes before every rule of RUN.md. -->
 
 ## Implementation
 

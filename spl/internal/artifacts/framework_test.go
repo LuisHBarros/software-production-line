@@ -14,14 +14,14 @@ import (
 
 // known has the statuses and fields that each function of scripts/artifacts.sh looks for, as spl knows them. Change it
 // only together with the code of spl that has the same rules: internal/project for the settings, internal/artifacts
-// for the files of a feature, internal/workflow for what a status means for the next action, and internal/loop for
+// for the files of a feature, internal/route for the Route of a task, internal/workflow for what a status means for the next action, and internal/loop for
 // the decisions of a person.
 var known = map[string][]string{
 	"check_status": {"PROPOSED", "APPROVED"},
 	"check_project": {"Status", "Discovered at", "Check", "Test report", "Base branch", "Test paths", "Gate paths",
 		"Allowed commands", "Sources", "Features", "Learnings"},
 	"check_plan":         {"Status"},
-	"check_tasks":        {"Regression test", "Red exceptions", "Requirements", "Finding", "Depends on"},
+	"check_tasks":        {"Regression test", "Red exceptions", "Requirements", "Route", "Finding", "Depends on"},
 	"learnings_of":       {"Leads to"},
 	"check_review":       {decision, "PENDING", "APPROVED", "REJECTED", "DEFERRED", "Leads to"},
 	"check_verification": {"Status", "RESOLVED", "PARTIALLY_RESOLVED", "UNRESOLVED", "INVALID", "BLOCKED"},
