@@ -23,10 +23,16 @@ import (
 type watcher struct {
 	*testing.T
 	root   string
+	usage  string // a file for the adapter
 	refuse error
 
 	mutex sync.Mutex
 	told  []string
+}
+
+func newWatcher(t *testing.T, root string) *watcher {
+	t.Helper()
+	return &watcher{T: t, root: root, usage: filepath.Join(t.TempDir(), "usage")}
 }
 
 func (w *watcher) tell(format string, args ...any) {
@@ -47,7 +53,7 @@ func (w *watcher) held() bool {
 
 func (w *watcher) Begin() ([]string, error) {
 	w.tell("begin, held %t", w.held())
-	return []string{"PL_USAGE_FILE=/watched"}, w.refuse
+	return []string{"PL_USAGE_FILE=" + w.usage}, w.refuse
 }
 
 func (w *watcher) Started(at time.Time, err error) []loop.Line {
@@ -87,7 +93,7 @@ func (w *watcher) expect(lines ...string) {
 // It has the worktree for itself, from before the session until every process is gone.
 func TestAWatcherSeesTheWholeSession(t *testing.T) {
 	root, agent := simulated(t, testagent.Step{Leaves: true})
-	w := &watcher{T: t, root: root}
+	w := newWatcher(t, root)
 	var service session.Service
 	one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Message: text, Adapter: agent.Adapter(t, "first"), Watcher: w})
 	events := all(t, one)
@@ -103,16 +109,17 @@ func TestAWatcherSeesTheWholeSession(t *testing.T) {
 
 func TestTheVariablesOfAWatcher(t *testing.T) {
 	root, _ := simulated(t)
-	w := &watcher{T: t, root: root}
+	w := newWatcher(t, root)
 	var service session.Service
 	one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, `echo "$PL_USAGE_FILE"`), Watcher: w})
-	expect(t, "what the adapter gets", printed(all(t, one)), "/watched")
+	expect(t, "what the adapter gets", printed(all(t, one)), w.usage)
 }
 
 func TestAWatcherOfASessionThatDoesNotStart(t *testing.T) {
 	root, _ := simulated(t)
 	var service session.Service
-	w := &watcher{T: t, root: root, refuse: errors.New("not now")}
+	w := newWatcher(t, root)
+	w.refuse = errors.New("not now")
 	file := filepath.Join(t.TempDir(), "started")
 	if _, err := service.Start(session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, "touch '"+file+"'"), Watcher: w}); !errors.Is(err, w.refuse) {
 		t.Errorf("the error is %v", err)
@@ -129,7 +136,7 @@ func TestAWatcherOfASessionThatDoesNotStart(t *testing.T) {
 // The time is over for all of its processes. Who stops a session later does not change why it ended.
 func TestASessionThatTakesTooLong(t *testing.T) {
 	root, _ := simulated(t)
-	w := &watcher{T: t, root: root}
+	w := newWatcher(t, root)
 	file := filepath.Join(t.TempDir(), "id")
 	var service session.Service
 	one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, "sleep 60 & echo $! >'"+file+"'; wait"),
@@ -149,7 +156,7 @@ func TestASessionThatTakesTooLong(t *testing.T) {
 // The watcher of a turn is for that one alone.
 func TestTheNextTurnHasNoWatcher(t *testing.T) {
 	root, agent := simulated(t, testagent.Step{Asks: "Which?"})
-	w := &watcher{T: t, root: root}
+	w := newWatcher(t, root)
 	var service session.Service
 	first := stage(t, &service, session.Stage{Root: root, Stage: workflow.Plan, Message: text, Adapter: agent.Adapter(t, "first"), Conversation: true, Watcher: w})
 	first.Wait()
