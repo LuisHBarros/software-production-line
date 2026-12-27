@@ -6,11 +6,12 @@
 
 ## Problem
 
-After phase 2 a developer can finish a feature from the terminal, but cannot tell whether a new
+After phases 2 and 2.5 a developer can finish a feature from the terminal, but cannot tell whether a new
 prompt, skill, model or route makes the agent better or worse, cannot rerun a past attempt to
 compare, and can run only one feature at a time. This phase closes v1.
 
-Starts after `docs/terminal-guided-execution` is merged.
+Starts after `docs/terminal-workspace` is merged. That phase already counts what a task used and stops at a
+limit (its T17), and makes a separate checkout for one recovery (its T14). T05 and T08 here build on them.
 
 ## Requirements
 
