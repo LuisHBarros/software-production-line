@@ -168,10 +168,11 @@ func TestStatusListsOnlyFeatures(t *testing.T) {
 	r.write("docs/README.md", "")
 	r.write("docs/images/logo.svg", "")
 	r.write("docs/planned/PLAN.md", "")
+	r.write("docs/asked/REQUIREMENTS.md", "")
 	r.write("docs/component/REVIEW.md", "")
 	r.write("docs/broken/TASKS.md", "")
 	r.write("docs/deep/er/PLAN.md", "")
-	same(t, read(t, r.root, "").Features, []string{"docs/broken", "docs/component", "docs/planned"})
+	same(t, read(t, r.root, "").Features, []string{"docs/asked", "docs/broken", "docs/component", "docs/planned"})
 }
 
 func TestStatusWithoutAnyFeature(t *testing.T) {

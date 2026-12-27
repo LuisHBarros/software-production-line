@@ -101,6 +101,12 @@ func (d *dump) tasks(tasks []artifacts.Task) {
 
 func dumped(feature *artifacts.Feature) string {
 	d := &dump{}
+	if requirements := feature.Requirements; requirements != nil {
+		d.value("Status", requirements.Status)
+		for _, criterion := range requirements.Criteria {
+			d.add(criterion.Source, criterion.ID, criterion.Text)
+		}
+	}
 	if plan := feature.Plan; plan != nil {
 		d.value("Status", plan.Status)
 		for _, criterion := range plan.Criteria {
@@ -336,6 +342,26 @@ func TestTheStatusOfAPlanIsWhatTheScriptsRead(t *testing.T) {
 	}
 }
 
+// The person can write anything in the request, also what looks like a part of the file.
+func TestTheRequirementsHaveNothingFromTheRequest(t *testing.T) {
+	same(t, dumped(readText(t, "REQUIREMENTS.md", `# Requirements — x
+
+- Status: PROPOSED
+
+## Request
+
+> ## Acceptance Criteria
+> - AC-01: in the request
+> - Status: APPROVED
+
+## Acceptance Criteria
+
+- AC-02: from stage 0
+`)), `docs/x/REQUIREMENTS.md:3 Status: PROPOSED
+docs/x/REQUIREMENTS.md:13 AC-02: from stage 0
+`)
+}
+
 func TestCriteriaAreTheItemsOfTheirSection(t *testing.T) {
 	plan := readText(t, "PLAN.md", `# Plan
 - AC-01: before the section
@@ -528,8 +554,9 @@ func problems(found *artifacts.Feature) string {
 	for _, learning := range found.Learnings {
 		all = append(all, problem(learning.Status, "unknown Status %s", learning.ID+" has no Status"))
 	}
-	all = append(all, problem(found.Plan.Status,
-		"unknown Status %s: use PROPOSED or APPROVED", "Status is missing"))
+	for _, status := range []artifacts.Value{found.Requirements.Status, found.Plan.Status} {
+		all = append(all, problem(status, "unknown Status %s: use PROPOSED, APPROVED or REJECTED", "Status is missing"))
+	}
 	for _, finding := range found.Review.Findings {
 		all = append(all, problem(finding.Decision, "unknown Decision %s", finding.ID+" has no Decision"))
 		if finding.LeadsTo.Text != "" {
@@ -557,7 +584,8 @@ func TestAWrongValueIsWhereTheScriptsFindIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			write(t, root, map[string]string{
-				feature + "/PLAN.md": plan,
+				feature + "/REQUIREMENTS.md": plan,
+				feature + "/PLAN.md":         plan,
 				feature + "/REVIEW.md": "# Review\n\n### R-001 — One\n- File: a\n- Decision: MAYBE\n- Leads to: fix\n" +
 					"### R-002 — Two\n\n- File: b\n",
 				feature + "/VERIFICATION.md": "# Verification\n## R-001 — One\n\nStatus: FIXED\n## R-002 — Two\n",
@@ -565,8 +593,8 @@ func TestAWrongValueIsWhereTheScriptsFindIt(t *testing.T) {
 					"## L-002 — Two\n- Occurrences: 0\n",
 			})
 			out := check(t, root, feature)
-			if lines := strings.Count(out, "\n"); lines != 8 {
-				t.Errorf("artifacts.sh has %d problems, want 8:\n%s", lines, out)
+			if lines := strings.Count(out, "\n"); lines != 9 {
+				t.Fatalf("artifacts.sh has %d problems, want 9:\n%s", lines, out)
 			}
 			same(t, problems(read(t, root, feature)), out)
 		})
@@ -577,16 +605,16 @@ func TestAFileThatDoesNotExistIsNoError(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, map[string]string{"docs/x/notes.md": ""})
 	found := read(t, root, "docs/x")
-	if found.Plan != nil || found.Review != nil || found.Verification != nil {
+	if found.Requirements != nil || found.Plan != nil || found.Review != nil || found.Verification != nil {
 		t.Errorf("read files that do not exist: %+v", found)
 	}
 	if len(found.Tasks) != 0 || len(found.Learnings) != 0 {
 		t.Errorf("read tasks or learnings from nowhere: %+v", found)
 	}
 
-	write(t, root, map[string]string{"docs/x/PLAN.md": "", "docs/x/REVIEW.md": "", "docs/x/VERIFICATION.md": ""})
+	write(t, root, map[string]string{"docs/x/REQUIREMENTS.md": "", "docs/x/PLAN.md": "", "docs/x/REVIEW.md": "", "docs/x/VERIFICATION.md": ""})
 	found = read(t, root, "docs/x")
-	if found.Plan == nil || found.Review == nil || found.Verification == nil {
+	if found.Requirements == nil || found.Plan == nil || found.Review == nil || found.Verification == nil {
 		t.Errorf("a file without text counts as missing: %+v", found)
 	}
 }
