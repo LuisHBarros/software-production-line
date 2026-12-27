@@ -215,3 +215,6 @@ func (r *recorder) close() {
 		r.file = nil
 	}
 }
+
+// ReadEvent reads a line with an event. It is empty so far.
+func ReadEvent([]byte) (Event, bool) { return Event{}, false }

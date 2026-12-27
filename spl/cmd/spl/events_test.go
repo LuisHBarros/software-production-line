@@ -2,9 +2,11 @@ package main_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 )
@@ -250,4 +252,51 @@ func TestLoopWritesNoEventsForSomebodyElse(t *testing.T) {
 			t.Errorf("if it is recorded is %t, it prints\n%s", recorded, got.stdout)
 		}
 	}
+}
+
+// The next loop removes the files with raw texts that a killed spl could not remove.
+func TestTheNextLoopRemovesWhatAKilledSplLeft(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	directory := t.TempDir()
+	agent := player(t, `if [[ ! -e "`+directory+`/ready" ]]; then touch "`+directory+`/ready"
+until [[ -e "`+directory+`/killed" ]]; do sleep 0.1; done; exit 1; fi; work`)
+	cmd := exec.Command(program, "loop", "--agent", agent, tips, "1")
+	cmd.Dir = project
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waits := func(what string, over func() bool) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !over(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+		}
+	}
+	left := func() []string {
+		found, err := filepath.Glob(filepath.Join(project, ".git", "spl", "*-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	waits("no session starts", func() bool { _, err := os.Stat(filepath.Join(directory, "ready")); return err == nil })
+	cmd.Process.Kill()
+	cmd.Wait()
+	if len(left()) == 0 {
+		t.Error("spl leaves nothing, so this test shows nothing")
+	}
+	write(t, directory, "killed", "") // the loop goes on without spl until then
+	waits("the loop does not end", func() bool {
+		got := starts(t, project, program, "status", tips)
+		return !strings.Contains(got.stdout, "a loop is running")
+	})
+
+	got := starts(t, project, program, "loop", "--agent", agent, tips, "1")
+
+	if got.code != 0 {
+		t.Errorf("exit code %d, it prints\n%s%s", got.code, got.stdout, got.stderr)
+	}
+	expectOnlyLogs(t, project)
 }

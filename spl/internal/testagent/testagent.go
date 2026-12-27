@@ -55,6 +55,8 @@ type Step struct {
 	Halfway bool `json:"halfway,omitzero"`
 	// Hangs lets the session wait where it stops, until a signal cancels it.
 	Hangs bool `json:"hangs,omitzero"`
+	// Leaves lets the session leave a process behind. Nothing does it so far.
+	Leaves bool `json:"leaves,omitzero"`
 	// Cause lets the session fail with one of Causes. Without Halfway it has not changed anything before.
 	Cause string `json:"cause,omitzero"`
 }
@@ -88,6 +90,7 @@ type Turn struct {
 	Message string `json:"message"`          // the text of the session, or what the person wrote
 	Feature string `json:"feature,omitzero"` // the directory that the text names, or an earlier one of the conversation
 	Step    int    `json:"step,omitzero"`    // the step that it took, where the first one is 1
+	Left    int    `json:"left,omitzero"`    // the ID of the process that it left behind
 	Done    bool   `json:"done"`             // it did the work of its stage
 }
 
