@@ -387,7 +387,7 @@ func (s *session) event(one agents.Event) {
 	if s.turn.Interactive == screen {
 		return
 	}
-	one.Version = 1
+	one.Version, one.Task, one.Stage = 1, s.turn.Task, s.turn.Stage
 	s.append(agents.EventsVariable, one)
 }
 

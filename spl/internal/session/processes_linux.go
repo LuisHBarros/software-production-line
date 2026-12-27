@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -19,8 +21,24 @@ func exited(child int) bool {
 	}
 }
 
-// kill sends SIGKILL to every process of the session that still runs, and returns the IDs of those.
-func (m mark) kill(group int) (left []string) {
+// found is what /proc says about a process.
+type found int
+
+const (
+	other found = iota // it is not of the session, or it does not run any more
+	its
+	unclear // it has no variables, or the last one has no end
+)
+
+// A process that starts another program in its place has no variables for a moment, or only a part of them can be read.
+// So one that is not clear gets so many more looks, with this time between them.
+const (
+	looks   = 10
+	between = time.Millisecond
+)
+
+// processes are the IDs of all processes of the session that still run. With kill each gets SIGKILL.
+func (m mark) processes(group int, kill bool) (left []string) {
 	directory, err := os.Open("/proc")
 	if err != nil {
 		return nil
@@ -30,38 +48,64 @@ func (m mark) kill(group int) (left []string) {
 	if err != nil {
 		return nil
 	}
-	for _, name := range names {
+	// Those that need another look stay in the list.
+	settled := func(name string) bool {
 		id, err := strconv.Atoi(name)
-		if err != nil || id == group || !m.has(name, group) {
-			continue
+		if err != nil || id == group {
+			return true
 		}
-		left = append(left, name)
-		// From here on the process is a handle and no number. So if it still has the mark, it is the right one, and nobody
-		// who gets the number later can get the signal.
-		if process, err := os.FindProcess(id); err == nil {
-			if m.has(name, group) {
-				process.Kill()
+		what := m.look(name, group)
+		if what == its {
+			left = append(left, name)
+			if kill {
+				m.end(id, group)
 			}
-			process.Release()
 		}
+		return what != unclear
+	}
+	names = slices.DeleteFunc(names, settled)
+	for try := 0; try < looks && len(names) > 0; try++ {
+		time.Sleep(between)
+		names = slices.DeleteFunc(names, settled)
 	}
 	return left
 }
 
-// has says if a process runs and is one of the session. The group is the one of the adapter, or 0.
-func (m mark) has(id string, group int) bool {
+// end kills a process if it is still the right one. From the start on it is a handle here and no number. So if it has the
+// mark then, nobody who gets the number later can get the signal.
+func (m mark) end(id, group int) {
+	process, err := os.FindProcess(id)
+	if err != nil {
+		return
+	}
+	if m.look(strconv.Itoa(id), group) == its {
+		process.Kill()
+	}
+	process.Release()
+}
+
+// look says if a process runs and is one of the session. The group is the one of the adapter, or 0.
+func (m mark) look(id string, group int) found {
 	stat, err := os.ReadFile(filepath.Join("/proc", id, "stat"))
 	if err != nil {
-		return false
+		return other
 	}
 	// After the name, which can have any characters: the state, the parent and the group.
 	fields := bytes.Fields(stat[bytes.LastIndexByte(stat, ')')+1:])
 	if len(fields) < 3 || bytes.ContainsAny(fields[0], "ZX") {
-		return false
+		return other
 	}
 	if group != 0 && string(fields[2]) == strconv.Itoa(group) {
-		return true
+		return its
 	}
 	environment, err := os.ReadFile(filepath.Join("/proc", id, "environ"))
-	return err == nil && bytes.Contains(append([]byte{0}, environment...), []byte("\x00"+m.variable()+"\x00"))
+	switch {
+	case err != nil: // it is of somebody else, or gone
+		return other
+	case bytes.Contains(append([]byte{0}, environment...), []byte("\x00"+m.variable()+"\x00")):
+		return its
+	case !bytes.HasSuffix(environment, []byte{0}):
+		return unclear
+	}
+	return other
 }

@@ -30,7 +30,8 @@ type Event struct {
 	End     *End          // always the last event
 }
 
-// End is how a session ended. By then all its processes are gone, unless Problem names some.
+// End is how a session ended. By then all its processes are gone, unless Problem names some. That is so if somebody
+// killed only the loop: its session goes on, and Stop ends it.
 type End struct {
 	Code    int   // of the adapter or the loop, as a shell shows it
 	Stopped bool  // Stop was called before it ended
@@ -42,7 +43,8 @@ type End struct {
 type Session struct {
 	stage   *Stage // nil for a loop
 	secrets *redact.Secrets
-	ask     func() // asks its processes to end
+	ask     func()       // asks its processes to end
+	clean   func() error // ends what a loop that was killed left behind. It is nil for a stage
 	asked   sync.Once
 	stopped atomic.Bool
 	gone    chan struct{} // closed after the last event
@@ -111,13 +113,18 @@ func (s *Session) Wait() End {
 }
 
 // Stop asks all processes of the session to end, kills those that take too long, and returns once they are gone. It is
-// an error if one is still there. After the end of the session it does nothing.
+// an error if one is still there. After the end of the session it does nothing, but for what a loop left that somebody
+// else killed.
 func (s *Session) Stop() error {
 	s.asked.Do(func() {
 		s.stopped.Store(true)
 		s.ask()
 	})
-	return s.Wait().Problem
+	problem := s.Wait().Problem
+	if problem != nil && s.clean != nil {
+		return s.clean()
+	}
+	return problem
 }
 
 const (
@@ -130,7 +137,7 @@ const (
 func (e Event) size() int {
 	size := aboutAnEvent
 	if e.Agent != nil {
-		size += len(e.Agent.Text)
+		size += len(e.Agent.Text) + len(e.Agent.Name) + len(e.Agent.State) + len(e.Agent.Session) + len(e.Agent.Model)
 	}
 	if e.Loop != nil {
 		size += len(e.Loop.Text) + len(e.Loop.Reason)
@@ -171,13 +178,17 @@ func (s *Session) add(event Event) {
 func (s *Session) withoutSecrets(event Event) Event {
 	if event.Agent != nil {
 		agent := *event.Agent
-		agent.Session, agent.Model = s.secrets.Text(agent.Session), s.secrets.Text(agent.Model)
-		agent.Name, agent.Text = s.secrets.Text(agent.Name), s.secrets.Text(agent.Text)
+		cause := string(agent.Cause)
+		for _, text := range []*string{&agent.Task, &agent.Stage, &agent.Session, &agent.Model, &agent.Name, &agent.State, &cause, &agent.Text} {
+			*text = s.secrets.Text(*text)
+		}
+		agent.Cause = agents.Cause(cause)
 		event.Agent = &agent
+		event.Task, event.Stage = s.secrets.Text(event.Task), s.secrets.Text(event.Stage) // in a loop they can be the agent's
 	}
 	if event.Loop != nil {
 		line := *event.Loop
-		line.Text, line.Reason = s.secrets.Text(line.Text), s.secrets.Text(line.Reason)
+		line.Text, line.Reason, line.Evidence = s.secrets.Text(line.Text), s.secrets.Text(line.Reason), s.secrets.Text(line.Evidence)
 		event.Loop = &line
 	}
 	return event

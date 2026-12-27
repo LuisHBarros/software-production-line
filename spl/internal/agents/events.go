@@ -145,9 +145,10 @@ const longestText = 1 << 20
 // recorder writes the events of a session. A nil recorder is for nobody.
 type recorder struct {
 	listener
-	file    *os.File
-	cut     bool        // the last line in the file has no end
-	problem func(error) // is told once, and then nothing is written any more
+	task, stage string // of the session, for every line
+	file        *os.File
+	cut         bool        // the last line in the file has no end
+	problem     func(error) // is told once, and then nothing is written any more
 }
 
 // record opens the file for the events, if somebody wants them. It is nil if there is no place for them.
@@ -166,7 +167,7 @@ func (s Session) record() *recorder {
 		problem(err)
 		return nil
 	}
-	return &recorder{listener: listeners[s.Tool](), file: file, cut: isCut(file), problem: problem}
+	return &recorder{listener: listeners[s.Tool](), task: s.Task, stage: s.Stage, file: file, cut: isCut(file), problem: problem}
 }
 
 // isCut says if the last line of a file has no end, for example because the disk was full. What is no file, such as
@@ -192,7 +193,7 @@ func (r *recorder) add(events ...Event) {
 		if r == nil || r.file == nil {
 			return
 		}
-		event.Version = 1
+		event.Version, event.Task, event.Stage = 1, r.task, r.stage
 		if len(event.Text) > longestText {
 			event.Text = strings.ToValidUTF8(event.Text[:longestText], "") // without a part of a character
 		}

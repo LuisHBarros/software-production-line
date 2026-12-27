@@ -21,5 +21,5 @@ func exited(child int) bool {
 	}
 }
 
-// kill finds nothing, because only Linux says which processes have a variable. The loop has the same limit.
-func (mark) kill(int) []string { return nil }
+// processes finds nothing, because only Linux says which processes have a variable. The loop has the same limit.
+func (mark) processes(int, bool) []string { return nil }

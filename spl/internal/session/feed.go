@@ -12,24 +12,39 @@ import (
 // often is how long an event of an agent waits at most until spl looks for it.
 const often = 100 * time.Millisecond
 
+// patience is how long an event of an agent waits for the loop to say that its session has started. It is much longer
+// than spl needs to hear that.
+const patience = 5 * time.Second
+
 // feed turns what the agents of a session write into its file, and what the loop does, into the events of the session.
 type feed struct {
-	patience    time.Duration
-	session     *Session
-	file        *store.PrivateFile // or nil
-	loop        bool
-	task, stage string // of the session that runs, or that ran last
+	session  *Session
+	file     *store.PrivateFile // or nil
+	loop     bool
+	recorded bool // spl hears what the loop does
+	patience time.Duration
+	name     // of the session that runs, or that ran last
 
 	mutex sync.Mutex
 	lines []heard
 
-	// Those of an agent that nobody has got yet. In a loop all its sessions write to the same file, and a line does not say
-	// which one did. The loop says so when it starts one, but spl can read that later than the first lines of its agent.
-	held  []agents.Event
-	ended bool // the agent of the last session has said its last word
+	// Those of an agent that nobody has got yet. In a loop all its sessions write to the same file. The loop says when it
+	// starts one, but spl can read that later than the first lines of its agent.
+	held  []said
+	known map[name]bool // the sessions that the loop has started
+	ended bool          // the agent of the last one has said its last word
 
 	last    chan struct{} // closed when nothing more comes
 	written chan struct{} // closed when everything is an event
+}
+
+// name is what tells the sessions of a loop apart. It is empty if an adapter does not say it.
+type name struct{ task, stage string }
+
+// said is an event of an agent, and when spl has read it.
+type said struct {
+	at    time.Time
+	event agents.Event
 }
 
 // heard is an event of the loop.
@@ -38,13 +53,14 @@ type heard struct {
 	line loop.Line
 }
 
-// recorded says if spl hears what the loop does.
+// newFeed makes the feed of a session. Recorded says if spl hears what a loop does.
 func newFeed(session *Session, file *store.PrivateFile, recorded bool) *feed {
-	f := &feed{session: session, file: file, loop: session.stage == nil, last: make(chan struct{}), written: make(chan struct{})}
+	f := &feed{session: session, file: file, loop: session.stage == nil, recorded: recorded, patience: patience,
+		known: map[name]bool{}, last: make(chan struct{}), written: make(chan struct{})}
 	if f.loop {
 		f.ended = true // whatever comes is for the first session
 	} else {
-		f.task, f.stage = session.stage.Task, session.stage.Stage
+		f.name = name{session.stage.Task, session.stage.Stage}
 	}
 	return f
 }
@@ -86,28 +102,55 @@ func (f *feed) passes() {
 	f.lines = nil
 	f.mutex.Unlock()
 	if f.file != nil {
+		now := time.Now()
 		for _, text := range f.file.Next() {
 			if event, ok := agents.ReadEvent([]byte(text)); ok {
-				f.held = append(f.held, event)
+				f.held = append(f.held, said{now, event})
 			}
 		}
 	}
 	for _, one := range lines {
 		f.agents(false)
 		if one.line.Kind == loop.Session {
-			f.task, f.stage, f.ended = one.line.Task, one.line.Stage, false
+			f.name, f.ended = name{one.line.Task, one.line.Stage}, false
+			f.known[f.name] = true
 		}
 		f.session.add(Event{At: one.at, Task: f.task, Stage: f.stage, Loop: &one.line})
 	}
 	f.agents(false)
 }
 
-// agents adds the events of the agent that runs, or all that are there.
+// agents adds the events of agents whose session has started, or all that are there.
 func (f *feed) agents(all bool) {
-	for len(f.held) > 0 && (all || !f.ended) {
-		event := f.held[0]
+	for len(f.held) > 0 && (all || f.canGo(f.held[0])) {
+		event := f.held[0].event
 		f.held = f.held[1:]
-		f.ended = f.loop && event.Event == agents.Ended
-		f.session.add(Event{At: time.Now(), Task: f.task, Stage: f.stage, Agent: &event})
+		of := f.of(event)
+		if of == f.name {
+			f.ended = f.loop && event.Event == agents.Ended
+		} else if !f.recorded {
+			f.name = of // nobody else says that it has started
+		}
+		f.session.add(Event{At: time.Now(), Task: of.task, Stage: of.stage, Agent: &event})
 	}
+}
+
+// of is the session of an event. One that does not say it is about the last one.
+func (f *feed) of(event agents.Event) name {
+	if f.loop && event.Stage != "" {
+		return name{event.Task, event.Stage}
+	}
+	return f.name
+}
+
+// canGo says if the loop has started the session of an event, as far as spl can know that.
+func (f *feed) canGo(one said) bool {
+	of := f.of(one.event)
+	switch {
+	case !f.loop || !f.recorded || time.Since(one.at) >= f.patience:
+		return true
+	case of == f.name:
+		return !f.ended
+	}
+	return f.known[of]
 }

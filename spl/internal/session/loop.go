@@ -60,6 +60,7 @@ func (s *Service) runLoop(l Loop, release func()) (*Session, error) {
 	l.Heard = feed.hears
 	stop := make(chan os.Signal, 2)
 	l.Stop = stop
+	session.clean = func() error { return mark.clean(0) }
 	session.ask = func() {
 		stop <- syscall.SIGTERM
 		time.AfterFunc(s.loopPatience(), func() { stop <- syscall.SIGKILL })
@@ -78,9 +79,11 @@ func (s *Service) runLoop(l Loop, release func()) (*Session, error) {
 		if l.Missed != nil {
 			end.Missed = l.Missed
 		}
+		// A loop that ends by itself leaves nothing. One that was killed could not see to that.
 		if end.Stopped {
-			// A loop that ends by itself has done this, and one that was killed could not.
 			end.Problem = mark.clean(0)
+		} else if code > 128 {
+			end.Problem = mark.left() // its session goes on, as without spl, and Stop can still end it
 		}
 		feed.finish()
 		file.Remove()

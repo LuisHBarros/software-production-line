@@ -23,7 +23,7 @@ const enough = 10 * time.Second
 func (m mark) clean(group int) error {
 	// A process can start another one while spl looks at the list, so once is not enough.
 	for calm, end := 0, time.Now().Add(enough); calm < 2; {
-		left := m.kill(group)
+		left := m.processes(group, true)
 		switch {
 		case len(left) == 0:
 			calm++
@@ -33,6 +33,14 @@ func (m mark) clean(group int) error {
 		}
 		calm = 0
 		time.Sleep(10 * time.Millisecond)
+	}
+	return nil
+}
+
+// left is an error that names the processes with the mark, or nil.
+func (m mark) left() error {
+	if left := m.processes(0, false); len(left) > 0 {
+		return fmt.Errorf("these processes of the session still run: %s", strings.Join(left, ", "))
 	}
 	return nil
 }
