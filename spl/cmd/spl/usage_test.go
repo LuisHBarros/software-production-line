@@ -219,10 +219,11 @@ func TestTheModelHasNoSecret(t *testing.T) {
 func TestLoopPassesOnNoFileOfSomebodyElse(t *testing.T) {
 	program := build(t)
 	project := quick(t)
-	agent := player(t, `echo "file=${PL_USAGE_FILE-none}"; work`)
+	agent := player(t, `echo "file=${PL_USAGE_FILE-none}${PL_SESSION_FILE-}"; work`)
 	write(t, project, ".git/spl", "") // a file where the directory should be
 	file := filepath.Join(t.TempDir(), "file")
 	t.Setenv("PL_USAGE_FILE", file)
+	t.Setenv("PL_SESSION_FILE", file)
 
 	got := starts(t, project, program, "loop", "--agent", agent, tips, "1")
 

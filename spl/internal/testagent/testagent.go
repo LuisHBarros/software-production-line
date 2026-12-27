@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 )
 
 // prepared has the files of each fixture and stage.
@@ -59,19 +61,14 @@ type Step struct {
 
 // Causes are those that a session can fail with, and what the agent says then.
 var Causes = map[string]string{
-	"quota":      "The quota is used up.",
-	"rate_limit": "Too many requests. Try again later.",
-	"outage":     "The service is not available.",
-	"context":    "The conversation is too long for the model.",
-	"auth":       "Nobody is signed in.",
-	cancelled:    "The session was cancelled.",
-	unknown:      "Something went wrong.",
+	string(agents.Quota):     "The quota is used up.",
+	string(agents.RateLimit): "Too many requests. Try again later.",
+	string(agents.Outage):    "The service is not available.",
+	string(agents.Context):   "The conversation is too long for the model.",
+	string(agents.Auth):      "Nobody is signed in.",
+	string(agents.Cancelled): "The session was cancelled.",
+	string(agents.Unknown):   "Something went wrong.",
 }
-
-const (
-	cancelled = "cancelled"
-	unknown   = "unknown"
-)
 
 // Turn is a session that an agent had, or a turn of a conversation.
 type Turn struct {

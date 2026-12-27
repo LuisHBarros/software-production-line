@@ -1,0 +1,3 @@
+{"v":1,"event":"started","session":"5b7f2c1e-0000-4000-8000-0000000000aa","model":"claude-opus-5"}
+{"v":1,"event":"output","text":"It works now."}
+{"v":1,"event":"ended","cause":"none"}
