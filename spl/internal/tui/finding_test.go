@@ -324,3 +324,34 @@ func TestTheFindingInEachTerminal(t *testing.T) {
 	contains(t, p.row(12), question1+"PENDING")
 	contains(t, p.row(13), "### R-001")
 }
+
+// It is the same for the screen with the whole review.
+func TestOldPointsDoNotHideTheReview(t *testing.T) {
+	p := beside(t, undecided(t), sizes[0])
+	points := p.start(letter('p'))
+	p.press(enter)
+	p.run(points)
+	contains(t, p.screen(), "R-001 of tips · now PENDING", "### R-002")
+	p.press(escape)
+	p.expectRow(viewRow, "── R-001 stale")
+}
+
+// Somebody opens the finding again while spl commits, so the same value is a decision again.
+func TestAFindingThatIsOpenAgainAfterItsDecision(t *testing.T) {
+	project := undecided(t)
+	p := beside(t, project, sizes[1])
+	hook(t, project, "reference-transaction", `[ "$1" != committed ] || sed -i.old "s/^- Decision: APPROVED/- Decision: PENDING/" `+reviewFile)
+	p.press(letter('a'))
+	contains(t, p.screen(), "✓ docs: approve R-001 of tips", "- Decision: PENDING", "a approve • r reject • d defer")
+}
+
+// The next decision has the whole screen, also after the small one beside a diff.
+func TestTheNextDecisionAfterAFinding(t *testing.T) {
+	project := undecided(t)
+	replace(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED")
+	p := beside(t, project, sizes[1])
+	p.press(escape, escape)
+	contains(t, p.screen(), "enter opens the decision")
+	p.press(enter)
+	contains(t, p.screen(), "the plan of tips · now PROPOSED")
+}
