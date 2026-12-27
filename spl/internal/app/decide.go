@@ -26,6 +26,9 @@ type Question struct {
 	Note    string // what the person has to know before, or empty
 	Choices []Choice
 	Files   []ShownFile // the first one has the decision
+	// Besides is what else the commit changes in a file with many findings or learnings, or empty.
+	Besides string
+	Title   string // of the finding or the learning
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
@@ -46,6 +49,9 @@ type ShownFile struct {
 	// Start is the line where the part begins that the decision is about. It is 1 if that is the whole file.
 	Start int
 }
+
+// SameAs says if a person sees the same in both, so that a key can still be about what they saw.
+func (q *Question) SameAs(other *Question) bool { return slices.Equal(q.Files, other.Files) }
 
 // Lines has the lines of the text as they can be on a screen.
 func (f ShownFile) Lines() []string {

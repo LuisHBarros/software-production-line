@@ -121,3 +121,8 @@ func RequestedIn(message string) []string {
 	}
 	return files
 }
+
+// Besides names what differs between two texts of a file apart from the value of one decision in it: the IDs of the
+// findings or learnings, also of those that only one of them has, and at last an empty name for the lines outside of them.
+// Empty lines and the ends of lines do not count.
+func Besides(file, before, now, of string) []string { return nil }

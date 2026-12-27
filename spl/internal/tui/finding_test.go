@@ -366,3 +366,117 @@ func TestEnterInADiffWithoutAFinding(t *testing.T) {
 	p.press(escape, escape, letter('d'), enter)
 	p.expectRow(viewRow, "── unified")
 }
+
+// The commit has the whole file, so a line above the finding says what else is in it. The finding stays in view.
+func TestTheDiffSaysWhatElseTheDecisionCommits(t *testing.T) {
+	for _, size := range sizes {
+		t.Run(size.String(), func(t *testing.T) {
+			project := undecided(t)
+			replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
+			p := beside(t, project, size)
+			contains(t, p.screen(), question1+"PENDING", "Also commits: R-003", "### R-001", "- Decision: PENDING", "a approve")
+			p.press(enter)
+			contains(t, p.screen(), "Also commits: R-003", "### R-001")
+			p.press(escape, letter('a'))
+			contains(t, p.screen(), "✓ docs: approve R-001 of tips", "### R-001")
+			lacks(t, p.screen(), "Also commits")
+		})
+	}
+}
+
+// Somebody else commits the review, and the file on the disk does not have that. A second key would take it back.
+func TestADecisionThatTakesACommitBack(t *testing.T) {
+	project := undecided(t)
+	p := beside(t, project, sizes[1])
+	ours := text(t, project, reviewFile)
+	replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
+	commit(t, project, "docs: theirs")
+	write(t, project, reviewFile, ours)
+	p.press(letter('a'), letter('a'), letter('r'))
+	contains(t, message(t, project), "docs: theirs")
+	contains(t, p.screen(), "Nothing was decided", "there is another commit of it", "Also commits: R-003", "enter decide on the new version")
+	p.press(enter)
+	contains(t, p.screen(), "### R-001", "Also commits: R-003", "a approve")
+	p.press(letter('a'))
+	contains(t, message(t, project), "docs: approve R-001 of tips")
+}
+
+// swapped gives the first two findings the ID of each other.
+func swapped(t *testing.T, project string) {
+	t.Helper()
+	changed := strings.NewReplacer("### R-001", "### R-002", "### R-002", "### R-001").Replace(text(t, project, reviewFile))
+	write(t, project, reviewFile, changed)
+}
+
+const another = "has another finding R-001 now"
+
+// The diff on the screen is the one of the finding that the person chose, and never stands above another one.
+func TestAFindingWithTheIDOfAnother(t *testing.T) {
+	project := undecided(t)
+	p := review(t, project, sizes[1])
+	swapped(t, project)
+	before := head(t, project)
+	p.press(enter)
+	p.expectRow(viewRow, "── R-001 stale")
+	contains(t, p.screen(), another, "Split loses cents", "esc back")
+	lacks(t, p.screen(), "a approve", "### R-001")
+	p.press(letter('a'), letter('r'), letter('d'))
+	if head(t, project) != before {
+		t.Fatalf("it commits %q", message(t, project))
+	}
+	p.press(enter)
+	contains(t, p.screen(), another)
+	p.press(escape, escape)
+	contains(t, p.screen(), "> R-002 — Names has", "  R-001 — Split loses cents")
+	p.press(enter)
+	contains(t, p.screen(), "── R-002 of tips · now PENDING", "### R-002 — Names has", "a approve")
+}
+
+func TestAFindingThatGetsAnotherIDBesideItsDiff(t *testing.T) {
+	project := undecided(t)
+	p := beside(t, project, sizes[1])
+	swapped(t, project)
+	before := head(t, project)
+	p.press(letter('a'), enter, letter('a'), escape, letter('a'))
+	contains(t, p.screen(), another)
+	if head(t, project) != before {
+		t.Fatalf("it commits %q", message(t, project))
+	}
+	p.press(escape)
+	contains(t, p.screen(), "> R-002 — Names has")
+}
+
+func TestARefusalAfterADecisionInTheDiff(t *testing.T) {
+	project := undecided(t)
+	p := beside(t, project, sizes[0])
+	p.press(letter('a'))
+	t.Setenv("PL_TASK", "T01")
+	p.press(letter('d'))
+	contains(t, p.screen(), "Nothing was decided", question1+"APPROVED", "a approve • r reject • d defer")
+	lacks(t, p.screen(), "✓")
+}
+
+func TestScrollAnErrorOfTheWholeReview(t *testing.T) {
+	project := reviewed(t, finding(6, "Comments", "- File: bill.go:8"))
+	p := review(t, project, sizes[0])
+	p.press(down, down, down, down, down, enter)
+	p.resize(size{60, 4})
+	p.press(enter)
+	contains(t, p.screen(), "╭─ Error", "↑/↓ scroll")
+	p.press(down, down)
+	contains(t, p.screen(), "╰")
+	lacks(t, p.screen(), "╭─ Error")
+}
+
+// The value is the text of somebody, and can have what a terminal would obey.
+func TestTheTitleOfAFindingDoesNoHarm(t *testing.T) {
+	project := undecided(t)
+	replace(t, project, reviewFile, "- Decision: PENDING", "- Decision: \x1b[2JPENDING")
+	p := beside(t, project, sizes[1])
+	contains(t, p.screen(), question1+"?[2JPENDING")
+	if strings.Contains(p.colored(), "\x1b[2J") {
+		t.Error("the terminal gets it as it is")
+	}
+	p.press(enter)
+	contains(t, p.screen(), "R-001 of tips · now ?[2JPENDING")
+}

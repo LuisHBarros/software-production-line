@@ -76,3 +76,41 @@ func TestRequestedIn(t *testing.T) {
 		}
 	}
 }
+
+func TestBesidesADecision(t *testing.T) {
+	const review = "# Review\n\n- Base: main\n\n### R-001 — a\n\n- Decision: PENDING\n\nText.\n\n### R-002 — b\n- Decision: PENDING\n\n## Risks\n\nNone.\n"
+	const learned = "# L\n\n## L-001 — a\n\n- Status: PROPOSED\n\n### Action\n\nNone.\n\n## L-002 — b\n- Status: PROPOSED\n"
+	for name, test := range map[string]struct {
+		file, before string
+		change       []string // old and new texts
+		want         []string
+	}{
+		"nothing":                 {aReview, review, nil, nil},
+		"only the decision":       {aReview, review, []string{"a\n\n- Decision: PENDING", "a\n\n- Decision: APPROVED"}, nil},
+		"another decision":        {aReview, review, []string{"b\n- Decision: PENDING", "b\n- Decision: APPROVED"}, []string{"R-002"}},
+		"its own text":            {aReview, review, []string{"Text.", "More."}, []string{"R-001"}},
+		"other lines":             {aReview, review, []string{"Base: main", "Base: dev", "None.", "Some."}, []string{""}},
+		"all of them":             {aReview, review, []string{"main", "dev", "Text.", "More.", "b\n", "c\n"}, []string{"R-001", "R-002", ""}},
+		"a new finding":           {aReview, review, []string{"## Risks", "### R-003 — c\n\n- Decision: PENDING\n\n## Risks"}, []string{"R-003"}},
+		"a finding that is gone":  {aReview, review, []string{"### R-002 — b\n- Decision: PENDING\n", ""}, []string{"R-002"}},
+		"a file without the text": {aReview, "", []string{"", review}, []string{"R-001", "R-002", ""}},
+		"empty lines":             {aReview, review, []string{"Text.\n", "\nText.\n\n"}, nil},
+		"lines of Windows":        {aReview, review, []string{"\n", "\r\n"}, nil},
+		"another learning":        {aLearning, learned, []string{"b\n- Status: PROPOSED", "b\n- Status: APPROVED"}, []string{"L-002"}},
+		"its own action":          {aLearning, learned, []string{"None.", "Some."}, []string{"L-001"}},
+	} {
+		of := "R-001"
+		if test.file == aLearning {
+			of = "L-001"
+		}
+		now := test.before
+		if len(test.change) > 0 && test.change[0] == "" {
+			now = test.change[1]
+		} else if len(test.change) > 0 {
+			now = strings.NewReplacer(test.change...).Replace(now)
+		}
+		if got := artifacts.Besides(test.file, test.before, now, of); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: %q, want %q", name, got, test.want)
+		}
+	}
+}
