@@ -234,11 +234,11 @@ func (s *session) play(resume, message string) (code int, asked bool) {
 		signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 		defer signal.Stop(signals)
 	}
-	s.event(event{Event: "started", Session: s.turn.Session, Model: s.model()})
+	s.event(agents.Event{Event: agents.Started, Session: s.turn.Session, Model: s.model()})
 	if s.step.Asks != "" {
 		s.answers(s.step.Asks)
-		s.event(event{Event: "waiting", Text: s.step.Asks})
-		s.ends(fine, "none", "")
+		s.event(agents.Event{Event: agents.Waiting, Text: s.step.Asks})
+		s.ends(fine, agents.None, "")
 		return fine, true
 	}
 	if s.step.Halfway || s.step.Hangs || s.step.Cause != "" {
@@ -252,7 +252,7 @@ func (s *session) play(resume, message string) (code int, asked bool) {
 		return s.breaks(err), false
 	}
 	s.answers(work.answer)
-	s.ends(fine, "none", "")
+	s.ends(fine, agents.None, "")
 	return fine, false
 }
 
@@ -261,19 +261,19 @@ func (s *session) stops(signals <-chan os.Signal) int {
 	if s.step.Halfway {
 		work, err := s.prepare()
 		if err == nil {
-			s.edits("started")
+			s.edits(agents.Started)
 			err = work.half()
 		}
 		if err != nil {
 			return s.breaks(err)
 		}
 	}
-	cause, code := s.step.Cause, failed
+	cause, code := agents.Cause(s.step.Cause), failed
 	if s.step.Hangs {
 		longest := cmp.Or(time.Duration(s.script.Limit)*time.Second, limit)
 		select {
 		case received := <-signals:
-			cause, code = cancelled, bySignal+int(received.(syscall.Signal))
+			cause, code = agents.Cancelled, bySignal+int(received.(syscall.Signal))
 		case <-time.After(longest):
 			return s.breaks(fmt.Errorf("nobody cancelled the session within %v", longest))
 		}
@@ -283,47 +283,49 @@ func (s *session) stops(signals <-chan os.Signal) int {
 		_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		select {}
 	}
-	s.fails(code, cause, Causes[cause])
+	s.fails(code, cause, Causes[string(cause)])
 	return code
 }
 
 // does does all the work of a stage.
 func (s *session) does(work work) error {
 	for _, edit := range work.edits {
-		s.edits("started")
+		s.edits(agents.Started)
 		if err := edit.all(); err != nil {
 			return err
 		}
-		s.edits("ended")
+		s.edits(agents.Ended)
 	}
 	s.turn.Done = true
 	return s.agent.save(s.turn)
 }
 
 // edits reports that an edit started or ended.
-func (s *session) edits(state string) { s.event(event{Event: "tool", Name: "edit", State: state}) }
+func (s *session) edits(state string) {
+	s.event(agents.Event{Event: agents.Tooling, Name: "edit", State: state})
+}
 
 // answers prints the answer of the agent.
 func (s *session) answers(text string) {
 	text = strings.TrimSuffix(text, "\n")
 	say(s.stdout, text+"\n")
-	s.event(event{Event: "output", Text: text})
+	s.event(agents.Event{Event: agents.Output, Text: text})
 }
 
 // breaks ends a session that cannot be played, because the test or the project is not as the agent needs it.
 func (s *session) breaks(err error) int {
-	s.fails(failed, unknown, err.Error())
+	s.fails(failed, agents.Unknown, err.Error())
 	return failed
 }
 
-func (s *session) fails(code int, cause, text string) {
+func (s *session) fails(code int, cause agents.Cause, text string) {
 	say(s.stderr, s.turn.Tool+": "+text+"\n")
 	s.ends(code, cause, text)
 }
 
 // ends reports the tokens, and how the session ended. The figures of a session that goes on would have those of its
 // earlier turns, so nobody knows its own.
-func (s *session) ends(code int, cause, text string) {
+func (s *session) ends(code int, cause agents.Cause, text string) {
 	if s.turn.Interactive == screen {
 		return // talks reports it
 	}
@@ -331,10 +333,10 @@ func (s *session) ends(code int, cause, text string) {
 	usage.Model = known(s.model())
 	if code == fine && !s.resumed && s.supports("tokens") == yes {
 		usage.TokensIn, usage.TokensOut = new(int64(tokensIn)), new(int64(tokensOut))
-		s.event(event{Event: "usage", TokensIn: usage.TokensIn, TokensOut: usage.TokensOut})
+		s.event(agents.Event{Event: agents.Used, TokensIn: usage.TokensIn, TokensOut: usage.TokensOut})
 	}
 	s.append(agents.FileVariable, usage)
-	s.event(event{Event: "ended", Cause: cause, Text: text})
+	s.event(agents.Event{Event: agents.Ended, Cause: cause, Text: text})
 }
 
 // usage is the line of a session about which nothing more is known.
@@ -357,27 +359,13 @@ func known(text string) *string {
 	return &text
 }
 
-// event is a line of PL_SESSION_FILE.
-type event struct {
-	Version   int    `json:"v"`
-	Event     string `json:"event"`
-	Session   string `json:"session,omitzero"`
-	Model     string `json:"model,omitzero"`
-	Name      string `json:"name,omitzero"`
-	State     string `json:"state,omitzero"`
-	TokensIn  *int64 `json:"tokens_in,omitzero"`
-	TokensOut *int64 `json:"tokens_out,omitzero"`
-	Cause     string `json:"cause,omitzero"`
-	Text      string `json:"text,omitzero"`
-}
-
 // event reports what the session does. On a screen nothing can read that.
-func (s *session) event(one event) {
+func (s *session) event(one agents.Event) {
 	if s.turn.Interactive == screen {
 		return
 	}
 	one.Version = 1
-	s.append("PL_SESSION_FILE", one)
+	s.append(agents.EventsVariable, one)
 }
 
 // append adds a line of JSON to the file that a variable names. Without the variable nobody wants it.
