@@ -20,11 +20,6 @@ if [[ -n ${PL_CAPABILITIES:-} ]]; then
   exit 0
 fi
 
-unsupported() { echo "unsupported: $1" >&2; exit 64; }
-
-# taken <what the variable says> <option>: an argument may not set the same again.
-taken() { [[ -z $1 ]] || unsupported "$2"; }
-
 # A line that a shell reads as this command.
 show() { # <word>…
   local word line=
@@ -35,17 +30,22 @@ show() { # <word>…
   printf '%s\n' "${line# }"
 }
 
+unsupported() { echo "unsupported: $(show "$@")" >&2; exit 64; } # <word>…
+
+# taken <what the variable says> <option>…: an argument may not set the same again.
+taken() { [[ -z $1 ]] || unsupported "${@:2}"; }
+
 model=${PL_MODEL:-} effort=${PL_EFFORT:-} mode=${PL_INTERACTIVE:-} resume=${PL_RESUME:-}
 dry_run=${PL_DRY_RUN:-}
 # These are for the adapter. What the session starts can be an adapter too, for example in a test.
 unset PL_MODEL PL_EFFORT PL_INTERACTIVE PL_RESUME PL_DRY_RUN PL_CAPABILITIES
 
-[[ $model != -* ]] || unsupported "model $model"
-[[ $resume != -* ]] || unsupported "resume $resume"
-[[ $mode == @(|turn|screen) ]] || unsupported "interactive $mode"
+[[ $model != -* ]] || unsupported model "$model"
+[[ $resume != -* ]] || unsupported resume "$resume"
+[[ $mode == @(|turn|screen) ]] || unsupported interactive "$mode"
 known=
 for level in "${efforts[@]}"; do [[ $level != "$effort" ]] || known=yes; done
-[[ -z $effort || -n $known ]] || unsupported "effort $effort"
+[[ -z $effort || -n $known ]] || unsupported effort "$effort"
 for argument; do
   case $argument in
     --model | --model=*) taken "$model" --model ;;

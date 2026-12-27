@@ -20,21 +20,6 @@ if [[ -n ${PL_CAPABILITIES:-} ]]; then
   exit 0
 fi
 
-unsupported() { echo "unsupported: $1" >&2; exit 64; }
-
-# taken <what the variable says> <option>: an argument may not set the same again.
-taken() { [[ -z $1 ]] || unsupported "$2"; }
-
-# taken_setting <option> <key>=<value>: the same for a setting of the configuration.
-taken_setting() {
-  local key=${2%%=*}
-  key=${key//[[:space:]]/}
-  case $key in
-    model) taken "$model" "$1 $key" ;;
-    model_reasoning_effort) taken "$effort" "$1 $key" ;;
-  esac
-}
-
 # A line that a shell reads as this command.
 show() { # <word>…
   local word line=
@@ -45,17 +30,32 @@ show() { # <word>…
   printf '%s\n' "${line# }"
 }
 
+unsupported() { echo "unsupported: $(show "$@")" >&2; exit 64; } # <word>…
+
+# taken <what the variable says> <option>…: an argument may not set the same again.
+taken() { [[ -z $1 ]] || unsupported "${@:2}"; }
+
+# taken_setting <option> <key>=<value>: the same for a setting of the configuration.
+taken_setting() {
+  local key=${2%%=*}
+  key=${key//[[:space:]]/}
+  case $key in
+    model) taken "$model" "$1" "$key" ;;
+    model_reasoning_effort) taken "$effort" "$1" "$key" ;;
+  esac
+}
+
 model=${PL_MODEL:-} effort=${PL_EFFORT:-} mode=${PL_INTERACTIVE:-} resume=${PL_RESUME:-}
 dry_run=${PL_DRY_RUN:-}
 # These are for the adapter. What the session starts can be an adapter too, for example in a test.
 unset PL_MODEL PL_EFFORT PL_INTERACTIVE PL_RESUME PL_DRY_RUN PL_CAPABILITIES
 
-[[ $model != -* ]] || unsupported "model $model"
-[[ $resume != -* ]] || unsupported "resume $resume"
-[[ $mode == @(|turn|screen) ]] || unsupported "interactive $mode"
+[[ $model != -* ]] || unsupported model "$model"
+[[ $resume != -* ]] || unsupported resume "$resume"
+[[ $mode == @(|turn|screen) ]] || unsupported interactive "$mode"
 known=
 for level in "${efforts[@]}"; do [[ $level != "$effort" ]] || known=yes; done
-[[ -z $effort || -n $known ]] || unsupported "effort $effort"
+[[ -z $effort || -n $known ]] || unsupported effort "$effort"
 before=
 for argument; do
   case $before in
@@ -84,13 +84,16 @@ writable=$(IFS=,; echo "${roots[*]}")
 session=(codex)
 # A turn is a session that ends with its answer, and the next turn goes on with it.
 [[ $mode == screen ]] || session+=(exec)
-session+=(--sandbox workspace-write -c "sandbox_workspace_write.writable_roots=[$writable]")
+sandbox=(--sandbox workspace-write)
+[[ -n $resume ]] || session+=("${sandbox[@]}")
+session+=(-c "sandbox_workspace_write.writable_roots=[$writable]")
 [[ -z $model ]] || session+=(--model "$model")
 # Older versions of Codex have only the setting, and not the option --effort.
 [[ -z $effort ]] || session+=(-c "model_reasoning_effort=\"$effort\"")
 session+=("$@")
-# The options stand before it, because resume itself does not take the sandbox.
-[[ -z $resume ]] || session+=(resume "$resume")
+# The options stand before resume, because it does not take the sandbox itself. The sandbox is the last one:
+# after -i of a person every word is an image until the next option, and resume would be one too.
+[[ -z $resume ]] || session+=("${sandbox[@]}" resume "$resume")
 if [[ $mode == screen ]]; then
   # The agent reads the terminal, so the prompt is an argument.
   prompt='<prompt>'
