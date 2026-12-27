@@ -17,7 +17,13 @@ const spaces = " \t\n\v\f\r"
 
 // Route is a tool with the model and the effort that it gets. An empty one is a "-" in the file: another rule or the
 // tool itself decides it.
-type Route struct{ Tool, Model, Effort string }
+type Route struct {
+	Tool, Model, Effort string
+
+	// Only after Resolve or Choose: who chose the tool, such as "task T03", "risk High", "stage 4-review", "planning"
+	// or "user default", and the model and the effort. The last two are empty if the tool itself decides.
+	Rule, ModelRule, EffortRule string
+}
 
 // Rule says for some sessions which routes they can take.
 type Rule struct {
