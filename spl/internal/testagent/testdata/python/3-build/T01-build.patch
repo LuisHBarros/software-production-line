@@ -1,0 +1,14 @@
+diff --git a/slugs/__init__.py b/slugs/__init__.py
+index fd0075f..cae6f35 100644
+--- a/slugs/__init__.py
++++ b/slugs/__init__.py
+@@ -10,4 +10,8 @@ def slugify(title):
+ 
+ def unique(slug, taken):
+     """The slug, or the slug with the first free number if it is taken."""
+-    return ""
++    result, number = slug, 1
++    while result in taken:
++        number += 1
++        result = f"{slug}-{number}"
++    return result
