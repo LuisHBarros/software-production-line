@@ -19,7 +19,7 @@ func preview(args []string, stdout, stderr io.Writer) int {
 	}
 	found, err := app.PreviewRoute(context.Background(), ".", question)
 	if err == nil {
-		err = show(stdout, "%s", previewText(question, found))
+		err = show(stdout, "%s", previewText(found))
 	}
 	if err != nil {
 		return failed(stderr, err)
@@ -68,11 +68,11 @@ func routeQuestion(args []string) (question app.RouteQuestion, ok bool) {
 	return question, true
 }
 
-func previewText(question app.RouteQuestion, found *app.RoutePreview) string {
+func previewText(found *app.RoutePreview) string {
 	var out strings.Builder
 	row := func(name, text string) { fmt.Fprintf(&out, "%-*s%s\n", names, name, text) }
 	one := found.Candidates[0]
-	row("Session", strings.TrimSpace(question.Stage+" "+question.Task))
+	row("Session", found.Session)
 	row("Tool", app.RoutePart(one.Tool, one.Rule))
 	row("Model", app.RoutePart(one.Model, one.ModelRule))
 	row("Effort", app.RoutePart(one.Effort, one.EffortRule))

@@ -33,14 +33,30 @@ type RouteQuestion struct {
 
 // RoutePreview is how a session would start.
 type RoutePreview struct {
+	Session    string   // the stage, and its task if it has one
 	Candidates []Route  // the first one runs, and the others are the fallbacks in their order
-	Command    string   // what the adapter of the first one would run, without secrets, and empty if it cannot say it
+	Command    string   // what the adapter of the first one would run, and empty if it cannot say it
 	Warnings   []string // about the files with the rules
 }
 
 // PreviewRoute says how a session of the project that has this directory would start, and starts nothing. It is an
-// error if an adapter is not there or does not support what its route asks for, also the one of a fallback.
+// error if an adapter is not there or does not support what its route asks for, also the one of a fallback. Neither the
+// preview nor the error has a secret, whatever the person typed.
 func PreviewRoute(ctx context.Context, directory string, question RouteQuestion) (*RoutePreview, error) {
+	secrets := redact.New(os.Environ())
+	preview, err := previewRoute(ctx, directory, question, secrets)
+	if err != nil {
+		return nil, errors.New(secrets.Text(err.Error()))
+	}
+	preview.Session = secrets.Text(strings.TrimSpace(question.Stage + " " + question.Task))
+	for i := range preview.Candidates {
+		one := &preview.Candidates[i]
+		one.Tool, one.Model, one.Effort = secrets.Text(one.Tool), secrets.Text(one.Model), secrets.Text(one.Effort)
+	}
+	return preview, nil
+}
+
+func previewRoute(ctx context.Context, directory string, question RouteQuestion, secrets *redact.Secrets) (*RoutePreview, error) {
 	root, err := rootOf(ctx, directory)
 	if err != nil {
 		return nil, err
@@ -49,7 +65,6 @@ func PreviewRoute(ctx context.Context, directory string, question RouteQuestion)
 	if err != nil {
 		return nil, err
 	}
-	secrets := redact.New(os.Environ())
 	// Hidden before the adapter quotes them, because a secret can have characters that look different then.
 	args := secrets.Args(question.Args)
 	question.Args = args
@@ -58,7 +73,7 @@ func PreviewRoute(ctx context.Context, directory string, question RouteQuestion)
 		return nil, err
 	}
 	about := dryRun{framework: framework, directory: directory, root: root, question: question, secrets: secrets}
-	if about.commands, err = allowedCommands(framework, root); err != nil {
+	if about.commands, err = allowedCommands(framework, root, question.Stage); err != nil {
 		return nil, err
 	}
 	for i, candidate := range preview.Candidates {
@@ -85,14 +100,19 @@ func PreviewRoute(ctx context.Context, directory string, question RouteQuestion)
 	return preview, nil
 }
 
-// resolve has the candidates for a session, and the warnings about the files that they come from.
+// resolve has the candidates for a session, and the warnings about the files that they come from. With --agent no rule
+// counts, so the settings of the person and the risk of a task can have mistakes then. A mistake in RUN.md stops the
+// loop also then.
 func resolve(root string, question RouteQuestion) (*RoutePreview, error) {
 	run, err := route.ReadRun(root)
 	if err != nil {
 		return nil, err
 	}
-	user, err := route.ReadUser()
-	if err != nil {
+	preview := &RoutePreview{}
+	var user route.UserConfig
+	if question.Agent != "" {
+		run = route.RunFile{}
+	} else if user, preview.Warnings, err = readSettings(root); err != nil {
 		return nil, err
 	}
 	tasks, err := tasksFor(root, question)
@@ -108,18 +128,24 @@ func resolve(root string, question RouteQuestion) (*RoutePreview, error) {
 	if err != nil {
 		return nil, err
 	}
-	preview := &RoutePreview{Candidates: chosen[0]}
-	for _, warning := range user.Warnings {
-		preview.Warnings = append(preview.Warnings, route.Problems{warning}.Error())
-	}
-	changed, err := git(root, "status", "--porcelain", "--ignored", "--", route.File)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(filepath.Join(root, route.File)); err == nil && changed != "" {
-		preview.Warnings = append(preview.Warnings, route.File+" is not committed. Commit it before you start a session")
-	}
+	preview.Candidates = chosen[0]
 	return preview, nil
+}
+
+// readSettings has the settings of the person, and the warnings about them and about RUN.md.
+func readSettings(root string) (user route.UserConfig, warnings []string, err error) {
+	if user, err = route.ReadUser(); err != nil {
+		return user, nil, err
+	}
+	for _, warning := range user.Warnings {
+		warnings = append(warnings, route.Problems{warning}.Error())
+	}
+	// Without the first option Git locks the index, and a commit of a session that runs would fail.
+	changed, err := git(root, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", route.File)
+	if changed != "" {
+		warnings = append(warnings, route.File+" is not as in the last commit. Commit it before you start a session")
+	}
+	return user, warnings, err
 }
 
 // tasksFor has the tasks of the feature. Before there is a PROJECT.md there is none.
@@ -160,14 +186,16 @@ func tasksFor(root string, question RouteQuestion) ([]artifacts.Task, error) {
 	return artifacts.TasksIn(file, string(text)), err
 }
 
-// allowedCommands is what allowed_commands in scripts/loop/prompt.sh gives a session. Without a PROJECT.md it has only
-// the commands of the framework.
-func allowedCommands(framework, root string) (string, error) {
+// allowedCommands is what allowed_commands in scripts/loop/prompt.sh gives a session. Only project-discovery can do
+// without the ones of the project, because it writes the PROJECT.md.
+func allowedCommands(framework, root, stage string) (string, error) {
 	var commands []string
-	if found, err := project.Find(root); err == nil {
-		if commands, err = found.List("Allowed commands"); err != nil {
-			return "", err
-		}
+	found, err := project.Find(root)
+	if err == nil {
+		commands, err = found.List("Allowed commands")
+	}
+	if err != nil && stage != route.Discovery {
+		return "", err
 	}
 	for _, script := range []string{"check.sh", "test-report.sh"} {
 		commands = append(commands, filepath.Join(framework, "scripts", script))

@@ -11,8 +11,11 @@ import (
 // Discovery is the one session without a number. No rule can name it, so it has only the user default.
 const Discovery = "project-discovery"
 
-// takes has the start of the IDs for each stage that has a task.
-var takes = map[string]string{"2-test": "T", "3-build": "T", "6-fix-execution": "FIX-"}
+// takes has the start of the IDs for each stage that has a task, and examples the first ID of each kind.
+var (
+	takes    = map[string]string{"2-test": "T", "3-build": "T", "6-fix-execution": "FIX-"}
+	examples = map[string]string{"T": "T01", "FIX-": "FIX-001"}
+)
 
 // Session is what a route is for.
 type Session struct {
@@ -118,7 +121,7 @@ func (s Session) task() (*artifacts.Task, error) {
 	case prefix == "":
 		return nil, nil
 	case s.Task == "":
-		return nil, fmt.Errorf("%s needs a task, such as %s", s.Stage, prefix+"01")
+		return nil, fmt.Errorf("%s needs a task, such as %s", s.Stage, examples[prefix])
 	}
 	i := slices.IndexFunc(s.Tasks, func(task artifacts.Task) bool { return task.ID == s.Task })
 	switch {
