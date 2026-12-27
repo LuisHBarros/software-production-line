@@ -37,7 +37,7 @@ func (f *facts) component() bool { return !f.planned() && f.Requirements == nil 
 
 func (f *facts) planned() bool { return f.Plan != nil || len(f.Tasks) > 0 }
 
-const noPlan = ": there is no plan"
+func (f *facts) noPlan() string { return f.name("PLAN.md") + ": there is no plan" }
 
 // requirements has the rules for stage 0. Without a REQUIREMENTS.md they are only in the chat until there
 // is a plan, so nothing tells if they are approved. With one it comes before the plan, also if that is
@@ -47,7 +47,7 @@ func (f *facts) requirements() (NextAction, bool) {
 		if f.planned() || f.component() {
 			return goOn()
 		}
-		return is(Requirements, "", f.name("PLAN.md")+noPlan)
+		return is(Requirements, "", f.noPlan())
 	}
 	status := f.Requirements.Status
 	switch {
@@ -68,7 +68,7 @@ func (f *facts) planning() (NextAction, bool) {
 	case f.component():
 		return goOn()
 	case !f.planned():
-		return is(Plan, "", f.name("PLAN.md")+noPlan)
+		return is(Plan, "", f.noPlan())
 	case f.Plan == nil:
 		return is(Plan, "", f.name("PLAN.md")+": there are tasks, but no plan")
 	case len(f.Tasks) == 0:
