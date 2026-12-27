@@ -49,7 +49,7 @@ func (r *Recorder) reads() {
 	if r.events == nil || r.source == fromOutput {
 		return
 	}
-	for _, text := range r.events.next() {
+	for _, text := range r.events.Next() {
 		event, ok := readEvent(text)
 		if r.source == unsure {
 			if !ok {

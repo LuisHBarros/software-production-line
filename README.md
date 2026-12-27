@@ -605,10 +605,11 @@ and Codex gives none. Without `PL_USAGE_FILE` nothing changes.
 
 With `PL_SESSION_FILE` the adapter appends one line of JSON for each thing that the session does. The lines are
 the same for every agent, and your own adapter can write them too. What a person sees and the exit code stay
-the same. The agent, its commands and the checks of the loop do not get the variable:
+the same. The agent, its commands and the checks of the loop do not get the variable. Every line also has
+`task` and `stage`, as here the first one:
 
 ```json
-{"v":1,"event":"started","session":"<ID of the agent, for PL_RESUME>","model":"claude-opus-5"}
+{"v":1,"event":"started","task":"T01","stage":"2-test","session":"<ID of the agent, for PL_RESUME>","model":"claude-opus-5"}
 {"v":1,"event":"output","text":"I write the test first."}
 {"v":1,"event":"tool","name":"Bash","state":"started"}
 {"v":1,"event":"tool","name":"Bash","state":"ended"}
@@ -619,6 +620,8 @@ the same. The agent, its commands and the checks of the loop do not get the vari
 
 - `v` is the version. A new field or event does not change it, so leave out what you do not know. A field that
   has nothing to say is missing.
+- `task` and `stage` are `PL_TASK` and `PL_STAGE`. All sessions of a loop write to the same file, and without
+  them `spl` can only guess which one a line is about. Outside the loop a stage can have no task.
 - `name` is what the agent calls its tool, such as `Bash` or `command_execution`. `ended` does not say that the
   tool worked, and a tool that the end of the session stopped has no `ended`.
 - `waiting` is a question that the agent asked with a tool for that and that nobody answered. Claude Code has

@@ -273,6 +273,8 @@ type dryRun struct {
 	question                   RouteQuestion
 	secrets                    *redact.Secrets
 	commands                   string // that the session may run. all sets it
+	conversation               bool   // it is one turn, and goes on with this one if that is not empty
+	resume                     string
 }
 
 // all checks the adapter of each candidate, and has the command of the first one.
@@ -306,6 +308,9 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 		return "", err
 	}
 	if !slices.Contains(strings.Split(string(text), "\n"), contract) {
+		if d.conversation {
+			return "", fmt.Errorf("the adapter %s has no conversations, because it does not have the line %q", one.Tool, contract)
+		}
 		if one.Model != "" || one.Effort != "" {
 			return "", fmt.Errorf("the adapter %s takes no model or effort, because it does not have the line %q. The route is %s",
 				one.Tool, contract, RouteText(one))
@@ -318,6 +323,9 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "PL_") })
 	cmd.Env = append(cmd.Env, "PL_DRY_RUN=1", "PL_MODEL="+one.Model, "PL_EFFORT="+one.Effort,
 		"PL_TASK="+d.question.Task, "PL_STAGE="+d.question.Stage, "PL_ALLOWED_COMMANDS="+d.commands)
+	if d.conversation {
+		cmd.Env = append(cmd.Env, "PL_INTERACTIVE=turn", "PL_RESUME="+d.resume)
+	}
 	var out, problems bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &problems
 	err = cmd.Run()

@@ -25,6 +25,11 @@ type Loop struct {
 	Variables []string // for the environment of the loop, like NAME=value
 
 	Stdin, Stdout, Stderr *os.File
+
+	// For whoever watches the loop. Each can be nil.
+	Started func()                        // is told once the loop runs
+	Heard   func(at time.Time, line Line) // gets what the recorder hears. It must not take long
+	Stop    <-chan os.Signal              // has a signal for the loop. SIGKILL goes to it at once
 }
 
 // Run runs the loop, and returns its exit code as a shell shows it. The recorder is nil if the run is not
@@ -62,13 +67,13 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	}
 	if recorder != nil {
 		recorder.terminal = term.IsTerminal(int(l.Stdin.Fd()))
+		recorder.heard = l.Heard
 		recorder.started(begin)
 	}
-	go func() {
-		for received := range signals {
-			l.passOn(received, cmd.Process, outputs, recorder)
-		}
-	}()
+	if l.Started != nil {
+		l.Started()
+	}
+	go l.passesOn(signals, &passed{process: cmd.Process, outputs: outputs, recorder: recorder})
 
 	var copies sync.WaitGroup
 	for _, out := range outputs {
@@ -120,26 +125,57 @@ func catch() chan os.Signal {
 // afterItsOwn is much longer than the loop takes to hear a signal and to ignore the next ones.
 const afterItsOwn = 250 * time.Millisecond
 
+// passed is where the signals go.
+type passed struct {
+	process  *os.Process
+	outputs  [2]*output
+	recorder *Recorder
+	last     time.Time // when the last one reaches the loop
+}
+
+// passesOn passes on the signals that spl gets, and those of whoever watches the loop.
+func (l Loop) passesOn(signals <-chan os.Signal, to *passed) {
+	for {
+		select {
+		case received, ok := <-signals:
+			if !ok {
+				return
+			}
+			to.passOn(received)
+		case wanted := <-l.Stop:
+			to.passOn(wanted)
+		}
+	}
+}
+
 // passOn sends a signal to the loop, but not at once. After Ctrl+C it has one of its own, because the terminal
 // sends it to both. A second one right after that would end the next wait of its Bash, in which the session
 // cleans up. Later the loop ignores it. Without a loop the signal is for spl, which has only the record to finish.
-func (l Loop) passOn(received os.Signal, process *os.Process, outputs [2]*output, recorder *Recorder) {
+func (p *passed) passOn(received os.Signal) {
 	switch received {
 	case syscall.SIGPIPE:
 	case syscall.SIGWINCH:
-		for _, out := range outputs {
+		for _, out := range p.outputs {
 			if out.resized != nil {
 				out.resized()
 			}
 		}
+	case syscall.SIGKILL:
+		p.process.Kill()
 	default:
-		if errors.Is(process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
-			if recorder != nil {
-				recorder.hurry()
+		if errors.Is(p.process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+			if p.recorder != nil {
+				p.recorder.hurry()
 			}
 			return
 		}
+		// Two that come together, one from spl and one from whoever watches, are not close to each other either.
+		next := time.Now().Add(afterItsOwn)
+		if after := p.last.Add(afterItsOwn); after.After(next) {
+			next = after
+		}
+		p.last = next
 		// If the loop has ended by then, it was because of its own one.
-		time.AfterFunc(afterItsOwn, func() { process.Signal(received) })
+		time.AfterFunc(time.Until(next), func() { p.process.Signal(received) })
 	}
 }
