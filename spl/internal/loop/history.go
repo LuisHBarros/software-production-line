@@ -158,10 +158,9 @@ func decisionsIn(file, text string) []artifacts.Decision {
 }
 
 // setBy has the decisions in a file that it had in no parent of the commit. Of fix tasks, only the message says that a
-// person approved them in spl, and the one of a merge can be a copy.
+// person approved them in spl.
 func setBy(one *commit, version gitx.Version) []artifacts.Decision {
-	if filepath.Base(version.Path) == tasksFile &&
-		(len(one.Parents) > 1 || !slices.Contains(artifacts.FixesApprovedIn(one.Message), version.Path)) {
+	if filepath.Base(version.Path) == tasksFile && !slices.Contains(artifacts.FixesApprovedIn(one.Message), version.Path) {
 		return nil
 	}
 	found := decisionsIn(version.Path, version.Text)
