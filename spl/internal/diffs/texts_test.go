@@ -23,6 +23,19 @@ func TestCompareTexts(t *testing.T) {
 1 0 -"one"
 0 1 +"two"
 `},
+		"two places": {"", "one\n2\n3\n4\n5\n6\n7\n8\n9\n", "1\n2\n3\n4\n5\n6\n7\n8\n9\nten\n", `
+@@ 1,4 1,4 ""
+1 0 -"one"
+0 1 +"1"
+2 2  "2"
+3 3  "3"
+4 4  "4"
+@@ 7,3 7,4 "one"
+7 7  "7"
+8 8  "8"
+9 9  "9"
+0 10 +"ten"
+`},
 		"a new file":   {"", "", "one\n", "\n@@ 0,0 1,1 \"\"\n0 1 +\"one\"\n"},
 		"the same":     {"", "one\n", "one\n", "\n"},
 		"no last line": {"", "one\n", "one\ntwo", "\n@@ 1,1 1,2 \"\"\n1 1  \"one\"\n0 2 +\"two\" end\n"},

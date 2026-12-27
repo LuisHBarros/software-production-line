@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -170,7 +171,16 @@ func TestSomethingElseChangesWithTheFixTasks(t *testing.T) {
 		"another task": {func(text string) string {
 			return text + "\n- [ ] T02 — More\n\n  Requirements: AC-01\n"
 		}, "- [ ] T02 — More"},
-		"a text after them": {func(text string) string { return text + "\n## Notes\n\nNone.\n" }, "None."},
+		"another heading": {func(text string) string {
+			return strings.Replace(text, "## Implementation\n", "## Work\n", 1)
+		}, "## Work"},
+		"a heading less": {func(text string) string {
+			return strings.Replace(text, "## Implementation\n", "", 1)
+		}, "- [x] T01 — Add a tip to a total"},
+		"a new heading": {func(text string) string {
+			return strings.Replace(text, "## Review fixes\n", "## Fixes\n\n### Of the first review\n", 1)
+		}, ""},
+		"a text after them": {func(text string) string { return text + "\n## Notes\n\nNone.\n" }, "## Notes"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := planned(t)
@@ -187,6 +197,80 @@ func TestSomethingElseChangesWithTheFixTasks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The loop does not do a task whose box is ticked.
+func TestANewFixTaskThatIsTicked(t *testing.T) {
+	r, _ := planned(t)
+	r.replace(tasksFile, "- [ ] FIX-002", "- [x] FIX-002")
+	same(t, r.asks(tasksFile, "FIX-001").Note, "FIX-002 is ticked already, so the loop will not do it.")
+	r.replace(tasksFile, "- [x] T01", "- [ ] T01")
+	if note := r.asks(tasksFile, "FIX-001").Note; !strings.Contains(note, "changes too.") || !strings.HasSuffix(note, " FIX-002 is ticked already, so the loop will not do it.") {
+		t.Errorf("the note is %q", note)
+	}
+}
+
+func TestTheLineEndsOfWindowsAreNoChange(t *testing.T) {
+	r, _ := planned(t)
+	r.write(".git/info/attributes", "*.md text\n")
+	r.write(tasksFile, strings.ReplaceAll(r.read(tasksFile), "\n", "\r\n"))
+	r.replace(tasksFile, "- [ ] FIX-002", "- [ ] FIX-003 — One more\r\n\r\n- [ ] FIX-002")
+	question := r.asks(tasksFile, "FIX-001")
+	same(t, question.What, "FIX-001, FIX-003 and FIX-002 of tips")
+	same(t, question.Note, "")
+	if shown := shownIn(question); strings.Contains(shown, "\n-") {
+		t.Errorf("it shows other changes:\n%s", shown)
+	}
+}
+
+// meanwhile runs a script the second time that spl asks Git if it ignores the files. That is after the last look at them,
+// and right before the commit.
+func (r repo) meanwhile(script string) {
+	r.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		r.Fatal(err)
+	}
+	directory := r.TempDir()
+	text := "#!/bin/sh\ncase \"$*\" in *check-ignore*)\n  if [ -e " + directory + "/once ] && [ ! -e " + directory + "/twice ]; then\n" +
+		"    touch " + directory + "/twice\n    (" + script + ") >&2 </dev/null || exit 9\n  fi\n  touch " + directory + "/once\nesac\n" +
+		"exec " + git + ` "$@"` + "\n"
+	if err := errors.Join(os.Chmod(directory, 0o755), os.WriteFile(directory+"/git", []byte(strings.ReplaceAll(text, "GIT", git)), 0o755)); err != nil {
+		r.Fatal(err)
+	}
+	r.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// Nobody has seen this commit, so no decision may take it back.
+func TestACommitInTheLastMoment(t *testing.T) {
+	const theirs = "GIT add " + tasksFile + " && GIT commit -qm theirs -- " + tasksFile
+	t.Run("before fix tasks", func(t *testing.T) {
+		r, before := planned(t)
+		r.write(".git/theirs", before+"\nTheirs.\n")
+		ours := r.read(tasksFile)
+		question := r.asks(tasksFile, "FIX-001")
+		r.meanwhile("cp " + tasksFile + " .git/ours && cp .git/theirs " + tasksFile + " && " + theirs + " && cp .git/ours " + tasksFile)
+		decided, err := question.Decide(context.Background(), "APPROVED", "")
+		if err == nil || !strings.Contains(err.Error(), "somebody else committed in the meantime") {
+			t.Errorf("the decision is %v and the error %v", decided, err)
+		}
+		same(t, r.says("log", "-1", "--format=%s"), "theirs")
+		same(t, r.read(tasksFile), ours)
+		if question.SameAs(r.asks(tasksFile, "FIX-001")) {
+			t.Error("the person does not see that the changes are other ones now")
+		}
+	})
+	t.Run("before a plan", func(t *testing.T) {
+		r := newProposal(t)
+		question := r.asks(planFile, "Status")
+		r.meanwhile("echo Theirs. >>" + tasksFile + " && " + theirs)
+		decided, err := question.Decide(context.Background(), "APPROVED", "")
+		if err == nil || !strings.Contains(err.Error(), "somebody else committed in the meantime") {
+			t.Errorf("the decision is %v and the error %v", decided, err)
+		}
+		same(t, r.says("log", "-1", "--format=%s", "--name-only"), "theirs\n\n"+tasksFile)
+		same(t, r.asks(planFile, "Status").Value, "PROPOSED")
+	})
 }
 
 // Before the first commit of TASKS.md all of it is new.

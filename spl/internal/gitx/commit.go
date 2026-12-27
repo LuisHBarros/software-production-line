@@ -28,7 +28,7 @@ type Content struct{ Name, Text string }
 // disk: another text can be there by now, and stays as a change. The hooks of the project run as for git commit, but if
 // they change what the commit would have, there is none, and the same is true if somebody else commits in the meantime.
 // If there is a SHA and an error too, the commit is there, and the error says what is left to do.
-func (r Repository) Commit(ctx context.Context, message string, contents []Content) (sha string, err error) {
+func (r Repository) Commit(ctx context.Context, parent, message string, contents []Content) (sha string, err error) {
 	git, err := r.reader()
 	if err != nil {
 		return "", err

@@ -95,6 +95,16 @@ func TestAnotherCommitShowsTheFixTasksAgain(t *testing.T) {
 	contains(t, message(t, project), "docs: approve FIX-001 of tips")
 }
 
+// The title names only the new tasks, so the person sees first that the commit would change more.
+func TestEverythingThatChangesIsOnTheScreen(t *testing.T) {
+	project := afterStage5(t)
+	replace(t, project, tasksFile, "# Tasks — tips", "# Tasks")
+	p := use(t, project, sizes[1])
+	p.press(enter)
+	contains(t, p.screen(), "Before you approve", "TASKS.md:1 is no part of these tasks and changes too.",
+		"- # Tasks — tips", "+ # Tasks ", "+ - [ ] FIX-001 — Split the remainder too")
+}
+
 // What goes on in the next line has no sign, so it does not look like another line.
 func TestALongLineOfAFixTask(t *testing.T) {
 	project := afterStage5(t)

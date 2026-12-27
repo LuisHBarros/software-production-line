@@ -452,7 +452,7 @@ func (q *Question) commit(ctx context.Context, text, message string) (string, er
 		contents := q.contents()
 		contents[0].Text = text
 		var sha string
-		if sha, err = (gitx.Repository{Root: q.root}).Commit(ctx, message, contents); sha != "" {
+		if sha, err = (gitx.Repository{Root: q.root}).Commit(ctx, "", message, contents); sha != "" {
 			return sha, err
 		}
 	}

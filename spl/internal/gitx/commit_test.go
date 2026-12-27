@@ -25,6 +25,28 @@ func hook(t *testing.T, root, name, script string) {
 	}
 }
 
+// headOf is the last commit, and empty if there is none.
+func headOf(t *testing.T, root string) string {
+	t.Helper()
+	return git(t, root, "for-each-ref", "--format=%(objectname)", git(t, root, "symbolic-ref", "HEAD"))
+}
+
+// Somebody else can commit after spl has looked at the files, and that commit can have another text of them.
+func TestCommitOnlyOnTheCommitThatWasSeen(t *testing.T) {
+	root := testrepo.New(t, "go")
+	seen := headOf(t, root)
+	write(t, root, "README.md", "theirs\n")
+	git(t, root, "commit", "-qam", "theirs")
+	theirs := headOf(t, root)
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), seen, "docs: x", []gitx.Content{{Name: "README.md", Text: "ours\n"}})
+	if sha != "" || err == nil || !strings.Contains(err.Error(), "somebody else committed in the meantime: "+theirs[:10]) {
+		t.Errorf("the commit is %q and the error %v", sha, err)
+	}
+	if now := headOf(t, root); now != theirs {
+		t.Errorf("HEAD is %s, want %s", now, theirs)
+	}
+}
+
 func TestCommitHasOnlyItsFiles(t *testing.T) {
 	root := testrepo.New(t, "go")
 	const odd = "docs/ünusual (1)*.md"
@@ -45,7 +67,7 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	message := "docs: a subject\n\n# a line that Git takes for a comment\n> \"more\"  \n"
 	before := git(t, root, "rev-parse", "HEAD")
 
-	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), message, files)
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), message, files)
 
 	if err != nil || sha != git(t, root, "rev-parse", "HEAD") || git(t, root, "rev-parse", "HEAD^") != before {
 		t.Fatalf("the commit is %q, and %v", sha, err)
@@ -74,7 +96,7 @@ func TestCommitTakesNothingFromTheDisk(t *testing.T) {
 		write(t, root, file, "nobody saw it\n")
 	}
 	write(t, root, ".git/info/attributes", "new.md text\n")
-	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x",
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x",
 		[]gitx.Content{{Name: "README.md", Text: "seen\n"}, {Name: "new.md", Text: "new\r\nfile\r\n"}, {Name: "run.sh", Text: "run\n"}})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +123,7 @@ func TestTheHooksOfACommit(t *testing.T) {
 	root := testrepo.New(t, "go")
 	head := git(t, root, "rev-parse", "HEAD")
 	commit := func() (string, error) {
-		return gitx.Repository{Root: root}.Commit(context.Background(), "docs: x\n", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+		return gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x\n", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
 	}
 	refuses := func(want string) {
 		t.Helper()
@@ -139,7 +161,7 @@ func TestNoCommitInTheMiddleOfAnotherOne(t *testing.T) {
 	head := git(t, root, "rev-parse", "HEAD")
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
 		write(t, root, ".git/"+name, head+"\n")
-		_, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+		_, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
 		if err == nil || !strings.Contains(err.Error(), "End it first") || git(t, root, "rev-parse", "HEAD") != head {
 			t.Errorf("%s: the error is %v", name, err)
 		}
@@ -159,7 +181,7 @@ func TestASignedCommit(t *testing.T) {
 	git(t, root, "config", "gpg.program", program)
 	for _, signs := range []string{"false", "true"} {
 		git(t, root, "config", "commit.gpgSign", signs)
-		sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x\n", []gitx.Content{{Name: "README.md", Text: signs + "\n"}})
+		sha, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x\n", []gitx.Content{{Name: "README.md", Text: signs + "\n"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +196,7 @@ func TestTheFirstCommit(t *testing.T) {
 	git(t, root, "init", "--quiet")
 	git(t, root, "config", "user.name", "Test")
 	git(t, root, "config", "user.email", "test@example.com")
-	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "a.md", Text: "a\n"}})
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x", []gitx.Content{{Name: "a.md", Text: "a\n"}})
 	if err != nil || sha != git(t, root, "rev-parse", "HEAD") || git(t, root, "ls-files") != "a.md" {
 		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
@@ -185,7 +207,7 @@ func TestTheIndexIsLockedAfterTheCommit(t *testing.T) {
 	root := testrepo.New(t, "go")
 	contents := []gitx.Content{{Name: "README.md", Text: "changed\n"}}
 	hook(t, root, "reference-transaction", "[ \"$1\" != committed ] || touch .git/index.lock")
-	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", contents)
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x", contents)
 	if err == nil || sha != git(t, root, "rev-parse", "HEAD") || !strings.Contains(err.Error(), "git reset -- README.md") {
 		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
@@ -196,7 +218,7 @@ func TestTheIndexIsLockedAfterTheCommit(t *testing.T) {
 	}
 	hook(t, root, "pre-commit", "touch .git/index.lock; (sleep 0.3; rm .git/index.lock) >&- 2>&- &")
 	contents[0].Text = "changed again\n"
-	if sha, err := (gitx.Repository{Root: root}).Commit(context.Background(), "docs: x", contents); err != nil {
+	if sha, err := (gitx.Repository{Root: root}).Commit(context.Background(), headOf(t, root), "docs: x", contents); err != nil {
 		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
 }
@@ -207,7 +229,7 @@ func TestNoCommitWhileTheIndexIsLocked(t *testing.T) {
 	head := git(t, root, "rev-parse", "HEAD")
 	refuses := func() {
 		t.Helper()
-		sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+		sha, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
 		if err == nil || !strings.Contains(err.Error(), "has locked the index") || !strings.Contains(err.Error(), "index.lock") || git(t, root, "rev-parse", "HEAD") != head {
 			t.Errorf("the commit is %q and the error %v", sha, err)
 		}
@@ -232,7 +254,7 @@ func TestCommitOfAnIgnoredFile(t *testing.T) {
 		for _, name := range names {
 			contents = append(contents, gitx.Content{Name: name, Text: "changed\n"})
 		}
-		_, err := repository.Commit(context.Background(), "docs: x", contents)
+		_, err := repository.Commit(context.Background(), headOf(t, root), "docs: x", contents)
 		return err
 	}
 	const odd = "new [1]*.md"
@@ -270,7 +292,7 @@ func TestCommitWithAnOlderGit(t *testing.T) {
 	root := testrepo.New(t, "go")
 	oldGit(t, "2.35.9 (Apple Git-1)")
 	commit := func(text string) error {
-		_, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: text}})
+		_, err := gitx.Repository{Root: root}.Commit(context.Background(), headOf(t, root), "docs: x", []gitx.Content{{Name: "README.md", Text: text}})
 		return err
 	}
 	hook(t, root, "pre-push", "exit 1")
@@ -320,7 +342,7 @@ func TestACommitThatFailsLeavesTheIndex(t *testing.T) {
 	repository := gitx.Repository{Root: root}
 
 	hook(t, root, "pre-commit", "echo no tabs please; exit 1")
-	if _, err := repository.Commit(context.Background(), "docs: x", files); err == nil || !strings.Contains(err.Error(), "no tabs please") {
+	if _, err := repository.Commit(context.Background(), headOf(t, root), "docs: x", files); err == nil || !strings.Contains(err.Error(), "no tabs please") {
 		t.Errorf("the error is %v, want what the hook says", err)
 	}
 	if got := git(t, root, "status", "--porcelain"); got != before || git(t, root, "rev-parse", "HEAD") != head {
@@ -331,7 +353,7 @@ func TestACommitThatFailsLeavesTheIndex(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	begin := time.Now()
-	if _, err := repository.Commit(ctx, "docs: x", files); err == nil || time.Since(begin) > 20*time.Second {
+	if _, err := repository.Commit(ctx, headOf(t, root), "docs: x", files); err == nil || time.Since(begin) > 20*time.Second {
 		t.Errorf("the error is %v after %s, want one as soon as nobody waits", err, time.Since(begin))
 	}
 	if got := git(t, root, "status", "--porcelain"); got != before || git(t, root, "rev-parse", "HEAD") != head {
