@@ -520,27 +520,17 @@ func TestLoopRecordsTheLinesOfTheLoop(t *testing.T) {
 	starts(t, project, program, "loop", "--agent", agent, tips, "1")
 
 	run := onlyRecord(t, project)
-	ids := map[int64]string{}
-	for _, attempt := range run.attempts {
-		ids[attempt.ID] = attempt.Stage
-	}
-	var lines []string
 	for _, event := range run.events {
-		stage := "none"
-		if event.AttemptID != nil {
-			stage = ids[*event.AttemptID]
-		}
-		lines = append(lines, stage+" "+event.Kind+" "+event.Text)
 		if event.At.Before(run.StartedAt) || event.At.After(*run.EndedAt) {
 			t.Errorf("the event %s is not from the time of the run", event.Text)
 		}
 	}
-	commits := strings.Fields(git(t, "-C", project, "log", "--reverse", "--format=%h", run.StartSHA+".."))
-	expect(t, "the events", strings.Join(lines, "\n"), strings.Join([]string{
-		"2-test session == T01 2-test", "2-test log ralph: something new",
+	expect(t, "the events", run.staged(), strings.Join([]string{
+		"2-test session == T01 2-test",
 		"2-test red ralph: T01: red is valid: .git/production-line-red/tips-T01",
-		"3-build session == T01 3-build", "3-build log ralph: something new",
-		"3-build finished ralph: finished T01: " + strings.Join(commits, " "),
+		"2-test accepted T01 2-test at " + git(t, "-C", project, "rev-parse", "HEAD~1"),
+		"3-build session == T01 3-build",
+		"3-build accepted T01 3-build at " + git(t, "-C", project, "rev-parse", "HEAD"),
 		"none result ralph: LIMIT: 1 tasks finished, next is FIX-001",
 	}, "\n"))
 }

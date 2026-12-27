@@ -54,9 +54,9 @@ func newLog(file *os.File, secrets *redact.Secrets) *sessionLog {
 	return l
 }
 
-// name is the path of the file from the directory of the database.
-func (l *sessionLog) name() string {
-	return filepath.Join(filepath.Base(filepath.Dir(l.file.Name())), filepath.Base(l.file.Name()))
+// logPath is the path of a log from the directory of the database.
+func logPath(file *os.File) string {
+	return filepath.Join(filepath.Base(filepath.Dir(file.Name())), filepath.Base(file.Name()))
 }
 
 // add takes a line, and never waits.
