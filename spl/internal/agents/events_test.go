@@ -2,6 +2,7 @@ package agents_test
 
 import (
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -161,6 +162,7 @@ func TestTheCauseOfAFailure(t *testing.T) {
 		{"claude", "Login expired · Please run /login", "auth"},
 		{"claude", "API Error: 400 You've hit your head", "unknown"},
 		{"claude", "The docs say: Prompt is too long", "unknown"},
+		{"claude", "500 tests failed", "unknown"},
 		{"codex", "You've hit your usage limit.", "quota"},
 		{"codex", "Quota exceeded. Check your plan and billing details.", "quota"},
 		{"codex", "Your workspace is out of credits. Add credits to continue.", "quota"},
@@ -201,6 +203,8 @@ func TestTheFieldsOfAFailure(t *testing.T) {
 	said := func(category string) string {
 		return `{"type":"assistant","error":"` + category + `","message":{"content":[{"type":"text","text":"no"}]}}` + "\n"
 	}
+	limits := func(fields string) string { return `{"type":"rate_limit_event","rate_limit_info":{` + fields + "}}\n" }
+	refused := limits(`"status":"rejected"`)
 	inside := `{"type":"assistant","parent_tool_use_id":"x","error":"authentication_failed","message":{"content":[]}}` + "\n"
 	for name, test := range map[string]struct{ prints, cause string }{
 		"a sign-in":               {said("authentication_failed") + failed(`"n":1`), "auth"},
@@ -223,11 +227,17 @@ func TestTheFieldsOfAFailure(t *testing.T) {
 		"no result":               {said("server_error"), "outage"},
 		"a subagent":              {inside + failed(`"n":1`), "unknown"},
 		"an earlier failure":      {said("server_error") + step + failed(`"n":1`), "unknown"},
+		"a plan that is used up":  {refused + failed(`"api_error_status":429`), "quota"},
+		"extra usage":             {limits(`"status":"rejected","isUsingOverage":true`) + failed(`"api_error_status":429`), "rate_limit"},
+		"a limit that is over":    {refused + limits(`"status":"allowed"`) + failed(`"api_error_status":429`), "rate_limit"},
+		"only the subtype":        {`{"type":"result","subtype":"error_during_execution","is_error":false,"errors":["no"]}` + "\n", "unknown"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, _ := eventsOf(t, "claude", prints(t, test.prints)+"exit 1", "-p")
-			same(t, "the events", got, `{"v":1,"event":"ended","cause":"`+test.cause+`","text":"no"}`+"\n")
+			for _, code := range []string{"exit 1", "exit 0"} { // the agent says that it failed, whatever the code is
+				got, _ := eventsOf(t, "claude", prints(t, test.prints)+code, "-p")
+				same(t, "the events with "+code, got, `{"v":1,"event":"ended","cause":"`+test.cause+`","text":"no"}`+"\n")
+			}
 		})
 	}
 }
@@ -289,11 +299,45 @@ func TestAnAgentThatEndsItselfAfterASignal(t *testing.T) {
 	}
 }
 
+// Ctrl+C goes to spl and to the agent. The agent can have ended of it before spl hears of it.
+func TestAnAgentThatEndsBeforeTheSignalComes(t *testing.T) {
+	// A signal that comes after the session must not end the tests.
+	late := make(chan os.Signal, 1)
+	signal.Notify(late, syscall.SIGHUP)
+	defer signal.Stop(late)
+	const signals = `{ sleep 0.02; kill -HUP $PPID; } >"$T/none" 2>&1 &` + "\n"
+	outage := prints(t, `{"type":"turn.failed","error":{"message":"unexpected status 503"}}`+"\n")
+	for name, test := range map[string]struct{ script, want string }{
+		"with a failure":         {outage + signals + "exit 1", strings.Replace(cancelled, `"}`, `","text":"unexpected status 503"}`, 1)},
+		"as if nothing happened": {signals + "exit 0", cancelled},
+		"with its work done":     {prints(t, turn) + signals + "exit 0", fine},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, _ := eventsOf(t, "codex", test.script, "exec", "-")
+			<-late
+			if !strings.HasSuffix(got, test.want) {
+				t.Errorf("the events are\n%s\nwant at the end\n%s", got, test.want)
+			}
+		})
+	}
+}
+
+const (
+	question = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"AskUserQuestion","input":{"questions":[{"question":"Which?"}]}}]}}` + "\n"
+	asking   = `{"v":1,"event":"tool","name":"AskUserQuestion","state":"started"}` + "\n"
+)
+
 // Nobody can answer a question of a session that failed, because the agent did not wait for that.
 func TestAQuestionOfASessionThatFailed(t *testing.T) {
-	question := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"AskUserQuestion","input":{"questions":[{"question":"Which?"}]}}]}}` + "\n"
 	got, _ := eventsOf(t, "claude", prints(t, question)+"exit 143", "-p")
-	same(t, "the events", got, `{"v":1,"event":"tool","name":"AskUserQuestion","state":"started"}`+"\n"+cancelled)
+	same(t, "the events", got, asking+cancelled)
+}
+
+// A hook can answer a question, and then nobody waits.
+func TestAQuestionWithAnAnswer(t *testing.T) {
+	answer := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"1","content":"This one"}]}}` + "\n"
+	got, _ := eventsOf(t, "claude", prints(t, question+answer+result(`"n":1`)), "-p")
+	same(t, "the events", got, asking+strings.Replace(asking, `"state":"started"`, `"state":"ended"`, 1)+output("ok")+fine)
 }
 
 func TestTheEventsOfAnAgentThatCannotStart(t *testing.T) {
@@ -314,15 +358,20 @@ for i in {1..200}; do grep -qs first "$T/events" && exit 0; sleep 0.05; done; ex
 	}
 }
 
-// Another session can have written there before.
+// Another session can have written there before. If the disk was full, its last line has no end.
 func TestTheEventsAreAppended(t *testing.T) {
-	program, directory := agent(t, "echo words")
-	file := filepath.Join(directory, "events")
-	if err := os.WriteFile(file, []byte("before\n"), 0o600); err != nil {
-		t.Fatal(err)
+	for before, want := range map[string]string{
+		"":                  "",
+		"before\n":          "before\n",
+		`{"v":1,"event":"o`: `{"v":1,"event":"o` + "\n",
+	} {
+		program, directory := agent(t, "echo words")
+		if err := os.WriteFile(filepath.Join(directory, "events"), []byte(before), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := eventsIn(t, directory, agents.Session{Tool: "claude", Command: []string{program, "-p"}})
+		same(t, "the events", got, want+output("words")+fine)
 	}
-	got, _ := eventsIn(t, directory, agents.Session{Tool: "claude", Command: []string{program, "-p"}})
-	same(t, "the events", got, "before\n"+output("words")+fine)
 }
 
 func TestOnlyTheOwnerReadsTheEvents(t *testing.T) {
