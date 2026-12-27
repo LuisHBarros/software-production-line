@@ -146,7 +146,7 @@ func TestTheRouteOfASession(t *testing.T) {
 
 // Nobody gets a file or a program of somebody else, and without routes nobody gets any.
 func TestTheVariablesOfTheRoutes(t *testing.T) {
-	inherited := []string{"A=1", "PL_SPL=/theirs", "PL_ROUTE_FILE=/theirs"}
+	inherited := []string{"A=1", "PL_SPL=/theirs", "PL_ROUTE_FILE=/theirs", "PL_ROUTE_FEATURE=docs/theirs"}
 	file := usages(t)
 	routes := filepath.Join(filepath.Dir(file.path), "routes.jsonl")
 	for name, test := range map[string]struct {
@@ -156,6 +156,7 @@ func TestTheVariablesOfTheRoutes(t *testing.T) {
 	}{
 		"without routes":    {file, Loop{Spl: "/spl"}, []string{"A=1"}},
 		"with routes":       {file, Loop{Spl: "/spl", Routed: true}, []string{"A=1", "PL_SPL=/spl", "PL_ROUTE_FILE=" + routes}},
+		"with its feature":  {nil, Loop{Spl: "/spl", Routed: true, Feature: "docs/tips"}, []string{"A=1", "PL_SPL=/spl", "PL_ROUTE_FEATURE=docs/tips"}},
 		"without a file":    {nil, Loop{Spl: "/spl", Routed: true}, []string{"A=1", "PL_SPL=/spl"}},
 		"without its path":  {nil, Loop{Routed: true}, []string{"A=1"}},
 		"without any of it": {nil, Loop{}, []string{"A=1"}},

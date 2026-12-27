@@ -21,6 +21,7 @@ type Loop struct {
 	Args      []string
 	Spl       string   // the path of spl, which an adapter starts to read what its agent prints
 	Routed    bool     // the adapter asks spl for the route of each session
+	Feature   string   // its directory, for the adapter that asks for the routes
 	Variables []string // for the environment of the loop, like NAME=value
 
 	Stdin, Stdout, Stderr *os.File

@@ -536,11 +536,11 @@ func TestTheFilter(t *testing.T) {
 func TestAModelHasTheNameThatTheToolReported(t *testing.T) {
 	db := open(t)
 	run := addRun(t, db, "docs/tips", "")
-	for _, one := range []struct{ asked, reported string }{{"opus", "opus-5"}, {"-", "opus-5"}, {"opus", "-"}, {"-", "-"}, {"opus-5", "opus-5"}} {
+	for _, one := range []struct{ asked, reported string }{{"opus", "opus-5"}, {"-", "opus-5"}, {"opus", "-"}, {"-", "-"}, {"opus-5", "opus-5"}, {"fast", "opus-5"}} {
 		check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Task: new("T01"), Stage: "2-test", BeforeSHA: "a1", StartedAt: begin,
 			Model: maybe(one.asked), ReportedModel: maybe(one.reported)}))
 	}
-	for model, want := range map[string][]int{"opus-5": {1, 2, 5}, "opus": {3}, "": {4}} {
+	for model, want := range map[string][]int{"opus-5": {1, 2, 5, 6}, "opus": {3}, "": {4}} {
 		found := read(t, db, metrics.Filter{Model: &model})
 		expect(t, "the choices", found.Choices.Models, []string{"", "opus", "opus-5"})
 		var numbers []int

@@ -687,7 +687,7 @@ start_route() { # <arguments>…
 test_route_starts_the_adapter_that_spl_names() {
   local words="two  words"
   route
-  export PL_ROUTE_FILE=$T/routes PL_MODEL=old PL_EFFORT=old
+  export PL_ROUTE_FILE=$T/routes PL_ROUTE_FEATURE=docs/tips PL_MODEL=old PL_EFFORT=old
   start_route --model big "$words" ''
   expect_code 0
   expect_prompt
@@ -698,7 +698,7 @@ test_route_starts_the_adapter_that_spl_names() {
   for variable in PL_MODEL=a=b PL_EFFORT= PL_TASK=T01 PL_STAGE=2-test; do
     grep -qx "$variable" "$T/variables" || fail "$variable"
   done
-  ! grep -E '^(PL_SPL|PL_ROUTE_FILE|SPL_FRAMEWORK_DIR)=' "$T/variables" || fail "the session learns of the route"
+  ! grep -E '^(PL_SPL|PL_ROUTE_FILE|PL_ROUTE_FEATURE|SPL_FRAMEWORK_DIR)=' "$T/variables" || fail "the session learns of the route"
 
   MODEL='' start_route
   grep -qx PL_MODEL= "$T/variables" || fail "an empty model"
@@ -719,6 +719,35 @@ test_route_takes_the_spl_that_started_the_loop() {
   expect_code 1
   [[ $(<"$T/out") == "route.sh: there is no program spl, which knows the route" ]] || fail "the reason: $(<"$T/out")"
   [[ ! -e $T/stdin ]] || fail "no session"
+}
+
+# A copy, or a script that starts it, can be the tool that spl names. That would never end.
+test_route_does_not_start_itself() {
+  local tool line="$T/a line/adapters"
+  route
+  cp "$line/route.sh" "$line/copy.sh"
+  printf '#!/usr/bin/env bash\n"%s" "$@"\n' "$line/route.sh" >"$line/starts it.sh"
+  chmod +x "$line/starts it.sh"
+  for tool in copy "starts it"; do
+    code=0
+    ADAPTER="$line/$tool.sh" timeout 5 "$line/route.sh" </dev/null >"$T/out" 2>&1 || code=$?
+    expect_code 1
+    [[ $(<"$T/out") == "route.sh: the tool of the route starts route.sh again, so no session would start" ]] ||
+      fail "the reason: $(<"$T/out")"
+  done
+}
+
+# A session can test a loop: another project, or another session of this one.
+test_a_session_can_start_another_with_a_route() {
+  route
+  mkdir "$T/other project"
+  printf '#!/usr/bin/env bash\n%s\n' '
+if [[ $PWD != *"other project" ]]; then cd "$T/other project"; elif [[ $PL_STAGE == 2-test ]]; then export PL_STAGE=3-build
+else echo "$PL_STAGE in $PWD" >"$T/last"; exit; fi
+exec "$T/a line/adapters/route.sh"' >"$T/other=1.sh"
+  start_route
+  expect_code 0
+  [[ $(<"$T/last") == "3-build in $T/other project" ]] || fail "the last session"
 }
 
 test_route_starts_nothing_without_a_route() {

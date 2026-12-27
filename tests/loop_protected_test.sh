@@ -211,6 +211,60 @@ test_no_session_can_change_the_routes() {
   expect_failed "T01 3-build" "changed protected files: $run"
 }
 
+# Git shows no change of the file itself, but the next session would read other rules.
+test_no_session_can_bring_other_routes_in_another_way() {
+  local run=.production-line/RUN.md other
+  export RULES=$'# Run\n\n## Routing\n\n- Risk Low: two, -, -'
+  project docs
+  start=$(git rev-parse HEAD)
+  for other in \
+    'mkdir cfg; echo "$RULES" >cfg/RUN.md; ln -s cfg .production-line; git add cfg .production-line' \
+    'git init -q .production-line; (cd .production-line; echo "$RULES" >RUN.md; git add .
+      git -c user.name=t -c user.email=t@example.com commit -qm rules); git add .production-line 2>/dev/null' \
+    'mkdir .production-line; echo "$RULES" >.production-line/RUN.md; echo .production-line >.gitignore; git add .gitignore'; do
+    restart
+    rm -rf .production-line
+    on test "write_test; $other; commit test"
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: $run"
+  done
+
+  # A person has the file in one of these ways, and the session changes what it says.
+  rm -rf .production-line
+  for other in 'mkdir .production-line; ln -s ../routes.md .production-line/RUN.md' \
+    'mkdir cfg; ln -s ../routes.md cfg/RUN.md; ln -s cfg .production-line'; do
+    restart
+    rm -rf .production-line
+    eval "$other"
+    echo '# Run' >routes.md
+    save
+    on test 'write_test; echo "$RULES" >routes.md; git add routes.md; commit test'
+    ralph "$feature"
+    expect_failed "T01 2-test" "changed protected files: $run"
+  done
+  restart
+  rm -rf .production-line
+  mkdir .production-line
+  echo '# Run' >$run
+  save
+  git update-index --skip-worktree $run
+  on test "write_test; commit test; echo \"\$RULES\" >$run"
+  ralph "$feature"
+  expect_failed "T01 2-test" "changed protected files: $run"
+}
+
+# The loop does not judge the way in which a person keeps the file.
+test_a_person_can_keep_the_routes_behind_a_link() {
+  project docs
+  mkdir cfg
+  echo '# Run' >cfg/RUN.md
+  ln -s cfg .production-line
+  tasks T01
+  save
+  ralph "$feature"
+  expect_done
+}
+
 # Also with PROJECT.md in another directory, and in the middle of a feature.
 test_a_person_can_change_the_routes_between_two_runs() {
   project docs

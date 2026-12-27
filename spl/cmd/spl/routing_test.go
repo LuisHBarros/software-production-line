@@ -291,8 +291,12 @@ func TestLoopFollowsTheOrderOfTheRules(t *testing.T) {
 func TestLoopRefusesARouteBeforeTheFirstSession(t *testing.T) {
 	program := build(t)
 	log := filepath.Join(t.TempDir(), "log")
-	lineWith(t, map[string]string{"one": playing(t, log), "two": playing(t, log), "claude": playing(t, log),
-		"old": strings.Replace(playing(t, log), "# production-line-adapter: 2\n", "", 1)})
+	framework := lineWith(t, map[string]string{"one": playing(t, log), "two": playing(t, log), "claude": playing(t, log),
+		"copy": read(t, clone(t, "adapters", "route.sh")),
+		"old":  strings.Replace(playing(t, log), "# production-line-adapter: 2\n", "", 1)})
+	if err := os.Symlink("route.sh", filepath.Join(framework, "adapters", "link.sh")); err != nil {
+		t.Fatal(err)
+	}
 	const secret = "correct-horse-battery"
 	t.Setenv("SERVICE_TOKEN", secret)
 	for name, test := range map[string]struct {
@@ -316,6 +320,10 @@ func TestLoopRefusesARouteBeforeTheFirstSession(t *testing.T) {
 			change: func(project string) { write(t, project, runFile, "## Routing\n\n- Risk Low: two, -, -\n") }},
 		"a new RUN.md": {want: runFile + " is not as in the last commit.",
 			change: func(project string) { write(t, project, runFile, "## Routing\n\n- Risk Low: two, -, -\n") }},
+		"one tool with two efforts": {rules: "- Stage 2-test: one, -, low\n- Stage 3-build: one, -, huge\n",
+			want: "T01 3-build: the adapter one does not support effort huge."},
+		"a link to the same adapter":       {rules: "- Risk Low: link, -, -\n", want: "T01 2-test: the tool link (risk Low) would start itself"},
+		"a copy of the same adapter":       {rules: "- Risk Low: copy, -, -\n", want: "T01 2-test: the tool copy (risk Low) would start itself"},
 		"a mistake in RUN.md":              {rules: "- Risk Low: one\n", want: runFile + ":5: Risk Low has a malformed route: "},
 		"the variable for the same loop":   {rules: "- Stage 2-test: one, -, -\n", variable: "route", want: "T01 3-build: the tool route ($PRODUCTION_LINE_AGENT) would start itself"},
 		"the variable without any rule":    {variable: "route", want: "T01 2-test: the tool route ($PRODUCTION_LINE_AGENT) would start itself"},
@@ -365,6 +373,11 @@ func TestLoopLooksOnlyAtItsSessions(t *testing.T) {
 	}
 	if got = starts(t, project, program, "loop", tips); got.code != 1 || !strings.HasPrefix(got.stderr, "spl: FIX-001 ") {
 		t.Errorf("exit code %d, stderr %q", got.code, got.stderr)
+	}
+	// T01 is done, so its route does not count any more.
+	commitRoutes(t, project, "- Stage 2-test: nobody, -, -\n- Stage 3-build: nobody, -, -\n- Stage 6-fix-execution: one, -, -\n")
+	if got = starts(t, project, program, "loop", tips); got.code != 0 {
+		t.Errorf("exit code %d\n%s%s", got.code, got.stdout, got.stderr)
 	}
 	for _, args := range [][]string{{"docs/typo"}, {}, {tips, "many"}, {tips, "1", "--fast"}} {
 		ralph := starts(t, project, clone(t, "scripts", "ralph.sh"), args...)
@@ -432,6 +445,152 @@ func TestRalphAloneFollowsTheRoutes(t *testing.T) {
 	gitIn(t, project, "reset", "-q", "--hard", "HEAD~2")
 	starts(t, project, ralph, "--agent", "route", other, "1") // its work is for the first feature, so it ends after one session
 	expect(t, "the session of the other feature", read(t, log), "two T01 2-test model=x effort=low with []\n")
+}
+
+// twoFeatures is the quick project with a second feature, whose T01 has another route. For that one an old session is
+// left with a date in the future, as after a killed loop on a computer whose clock went back.
+func twoFeatures(t *testing.T, before string) (project, other string) {
+	t.Helper()
+	project = quickRoutes(t, "- Risk Low: one, -, -\n")
+	other = filepath.Join(filepath.Dir(tips), "other")
+	if err := os.CopyFS(filepath.Join(project, other), os.DirFS(filepath.Join(project, tips))); err != nil {
+		t.Fatal(err)
+	}
+	text := read(t, filepath.Join(project, other, "TASKS.md"))
+	write(t, project, other+"/TASKS.md", strings.Replace(text, "  Risk: Low\n", "  Risk: Low\n  Route: two, -, -\n", 1))
+	gitIn(t, project, "add", "-A")
+	gitIn(t, project, "commit", "-qm", "another feature")
+	leaveSession(t, project, other, "2-test", git(t, "-C", project, "rev-parse", before))
+	return project, other
+}
+
+func leaveSession(t *testing.T, project, feature, stage, before string) {
+	t.Helper()
+	file := ".git/production-line." + stage
+	write(t, project, file, strings.Join([]string{"feature=" + feature, "branch=" + git(t, "-C", project, "branch", "--show-current"),
+		"task=T01", "stage=" + stage, "before=" + before, ""}, "\x00"))
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(project, file), later, later); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAKilledLoopChoosesNoRouteForAnotherFeature(t *testing.T) {
+	program := build(t)
+	log := filepath.Join(t.TempDir(), "log")
+	framework := lineWith(t, map[string]string{"one": playing(t, log), "two": playing(t, log)})
+	t.Setenv("PATH", filepath.Dir(program)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const want = "one T01 2-test model= effort= with []\none T01 3-build model= effort= with []\n"
+	for name, test := range map[string]struct {
+		before  string // of the sessions that are left
+		command []string
+	}{
+		"spl loop":       {"HEAD", []string{program, "loop"}},
+		"ralph.sh alone": {"HEAD^", []string{filepath.Join(framework, "scripts", "ralph.sh"), "--agent", "route"}},
+	} {
+		os.Remove(log)
+		project, _ := twoFeatures(t, test.before)
+		got := starts(t, project, test.command[0], append(test.command[1:], tips, "1")...)
+		if got.code != 0 {
+			t.Errorf("%s: exit code %d\n%s%s", name, got.code, got.stdout, got.stderr)
+		}
+		expect(t, name, read(t, log), want)
+	}
+}
+
+// Without a loop the branch names the feature. What an old loop left for another stage of the task says nothing.
+func TestTheRouteIsForItsStage(t *testing.T) {
+	program := build(t)
+	framework := lineWith(t, map[string]string{"one": "#!/usr/bin/env bash\n" + shows, "two": "#!/usr/bin/env bash\n" + shows})
+	project, other := twoFeatures(t, "HEAD")
+	if err := os.Remove(filepath.Join(project, ".git", "production-line.2-test")); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, project, "switch", "-qc", "feature/tips")
+	leaveSession(t, project, other, "3-build", git(t, "-C", project, "rev-parse", "HEAD"))
+	t.Setenv("PL_TASK", "T01")
+	for stage, tool := range map[string]string{"2-test": "one", "3-build": "two"} {
+		t.Setenv("PL_STAGE", stage)
+		stdout, stderr, code := runIn(t, project, program, framework, "route", "resolve", "--format", "env")
+		if code != 0 || !strings.Contains(stdout, "/"+tool+".sh\n") {
+			t.Errorf("%s: exit code %d, %s%s, want %s", stage, code, stdout, stderr, tool)
+		}
+	}
+}
+
+// Only a path to the adapter of the framework is that adapter, and not every file with its name.
+func TestAnAdapterOfThePersonCanHaveTheSameName(t *testing.T) {
+	program := build(t)
+	log := filepath.Join(t.TempDir(), "log")
+	framework := lineWith(t, map[string]string{"one": playing(t, log)})
+	own := filepath.Join(t.TempDir(), "route.sh")
+	if err := os.WriteFile(own, []byte(playing(t, log)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct{ adapter, rules, tool, rule string }{
+		"their own":                {own, "- Risk Low: nobody, -, -\n", "route", "unknown"},
+		"the one of the framework": {filepath.Join(framework, "adapters", "route.sh"), "- Risk Low: one, -, -\n", "one", "risk Low"},
+	} {
+		os.Remove(log)
+		project := quickRoutes(t, test.rules)
+		got := starts(t, project, program, "loop", "--agent", test.adapter, tips, "1")
+		if got.code != 0 {
+			t.Fatalf("%s: exit code %d\n%s%s", name, got.code, got.stdout, got.stderr)
+		}
+		line := " " + test.tool + " unknown unknown by " + test.rule + " said unknown unknown unknown"
+		expect(t, name, onlyRecord(t, project).asked(), "2-test"+line+"\n3-build"+line)
+		expect(t, name+": the first session", strings.Fields(read(t, log))[0], test.tool)
+	}
+}
+
+// A rule counts only as the last commit has it, in a regular file at that place.
+func TestOnlyTheCommittedRulesCount(t *testing.T) {
+	program := build(t)
+	framework := lineWith(t, map[string]string{"one": "#!/usr/bin/env bash\n" + shows, "two": "#!/usr/bin/env bash\n" + shows,
+		"third": "#!/usr/bin/env bash\n" + shows})
+	const other = "## Routing\n\n- Stage 4-review: two, -, -\n"
+	for name, test := range map[string]struct {
+		change string // $OTHER has the rules for two
+		tool   string // empty if it has to be refused
+	}{
+		"as committed":           {"", "one"},
+		"with a date of today":   {"touch $RUN", "one"},
+		"with other line ends":   {"echo 'RUN.md text eol=crlf' >.production-line/.gitattributes; git add .; git commit -qm x; rm $RUN; git checkout -q $RUN; grep -q $'\\r' $RUN", "one"},
+		"committed again":        {`echo "$OTHER" >$RUN; git commit -qam x`, "two"},
+		"without the file":       {"git rm -q $RUN; git commit -qm x", "third"},
+		"changed":                {`echo "$OTHER" >$RUN`, ""},
+		"changed and staged":     {`echo "$OTHER" >$RUN; git add .`, ""},
+		"deleted":                {"rm $RUN", ""},
+		"skip-worktree":          {`git update-index --skip-worktree $RUN; echo "$OTHER" >$RUN`, ""},
+		"assume-unchanged":       {`git update-index --assume-unchanged $RUN; echo "$OTHER" >$RUN`, ""},
+		"ignored":                {`git rm -q $RUN; echo RUN.md >.gitignore; git add .; git commit -qm x; mkdir -p .production-line; echo "$OTHER" >$RUN`, ""},
+		"a link":                 {`echo "$OTHER" >routes.md; ln -sf ../routes.md $RUN; git add .; git commit -qm x`, ""},
+		"a link to the same":     {`cp $RUN routes.md; ln -sf ../routes.md $RUN; git add .; git commit -qm x`, ""},
+		"a link to nothing":      {`ln -sf ../routes.md $RUN; git add .; git commit -qm x`, ""},
+		"the directory a link":   {`git mv .production-line cfg; echo "$OTHER" >cfg/RUN.md; ln -s cfg .production-line; git add .; git commit -qm x`, ""},
+		"the directory a module": {`git mv .production-line docs; rm -rf .production-line; git init -q .production-line; (cd .production-line; echo "$OTHER" >RUN.md; git add .; git commit -qm x); git add . 2>/dev/null; git commit -qm x`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := routed(t, "- Stage 4-review: one, -, -\n", "[route]\ndefault = \"third, -, -\"\n")
+			gitIn(t, project, "switch", "-qc", "feature/tips")
+			setup := exec.Command("bash", "-c", "set -e\n"+test.change)
+			setup.Dir = project
+			setup.Env = append(os.Environ(), "OTHER="+other, "RUN="+runFile, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+				"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+			if out, err := setup.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+
+			t.Setenv("PL_STAGE", "4-review")
+			stdout, stderr, code := runIn(t, project, program, framework, "route", "resolve", "--format", "env")
+
+			refused := code == 1 && stdout == "" && strings.HasPrefix(stderr, "spl: "+runFile+" is not as in the last commit.")
+			started := code == 0 && strings.Contains(stdout, "/"+test.tool+".sh\n")
+			if test.tool == "" && !refused || test.tool != "" && !started {
+				t.Errorf("exit code %d, stdout %q, stderr %q, want %q", code, stdout, stderr, test.tool)
+			}
+		})
+	}
 }
 
 // It refuses by itself too, because ralph.sh checks no route before it starts.
