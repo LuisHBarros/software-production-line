@@ -7,14 +7,32 @@
 artifacts() { run "$root/scripts/artifacts.sh" "$@"; }
 
 # A complete set in the project directory $1, with its features in $2. Afterwards $project,
-# $learnings, $plan, $tasks, $review and $verification are the files, $f the feature.
+# $learnings, $requirements, $plan, $tasks, $review and $verification are the files, $f the feature.
 artifact_set() {
   repository
   project_md "$1" "Features: $2"
   f=$2/f
-  project=$1/PROJECT.md learnings=$1/LEARNINGS.md
+  project=$1/PROJECT.md learnings=$1/LEARNINGS.md requirements=$f/REQUIREMENTS.md
   plan=$f/PLAN.md tasks=$f/TASKS.md review=$f/REVIEW.md verification=$f/VERIFICATION.md
   mkdir -p "$f" "$2/g"
+
+  cat >"$requirements" <<'MD'
+# Requirements — transfers
+
+- Status: APPROVED
+
+## Request
+
+> Move money between two accounts.
+>
+> - Status: whatever the person writes here
+> - AC-01: no criterion
+
+## Acceptance Criteria
+
+- AC-01: A transfer debits one account and credits the other.
+- AC-02: A repeated request changes nothing.
+MD
 
   cat >"$plan" <<'MD'
 # Transfers
@@ -258,6 +276,18 @@ test_accepts_a_proposed_project_and_plan() {
   expect_valid
 }
 
+# A person rejects these two. PROJECT.md is only corrected until it is right.
+test_accepts_rejected_requirements_and_a_rejected_plan() {
+  valid_set
+  change "$requirements" 's/^- Status: .*/- Status: REJECTED/'
+  change "$plan" 's/^- Status: .*/- Status: REJECTED/'
+  artifacts "$f"
+  expect_valid
+  change "$project" 's/^- Status: .*/- Status: REJECTED/'
+  artifacts "$f"
+  expect_problem "$project" "$(line "$project" "- Status:")" "use PROPOSED or APPROVED"
+}
+
 test_accepts_every_status_of_a_learning() {
   local status
   valid_set
@@ -455,13 +485,36 @@ test_rejects_enforced_without_a_verification() {
   expect_problem_in_enforced verification
 }
 
+# --- REQUIREMENTS.md
+
+test_rejects_an_unknown_status_of_the_requirements() {
+  valid_set
+  change "$requirements" 's/^- Status: .*/- Status: DEFERRED/'
+  artifacts "$f"
+  expect_problem "$requirements" 3 "unknown Status DEFERRED: use PROPOSED, APPROVED or REJECTED"
+}
+
+test_rejects_requirements_without_a_status() {
+  valid_set
+  change "$requirements" '/^- Status:/d'
+  artifacts "$f"
+  expect_problem "$requirements" 1 "Status is missing"
+}
+
+test_rejects_a_duplicate_criterion_of_the_requirements() {
+  valid_set
+  change "$requirements" 's/^- AC-02:/- AC-01:/'
+  artifacts "$f"
+  expect_problem "$requirements" "$(line "$requirements" "- AC-01:")" "AC-01 is already on line 14"
+}
+
 # --- PLAN.md
 
 test_rejects_an_unknown_status_of_the_plan() {
   valid_set
   change "$plan" 's/^- Status: .*/- Status: DRAFT/'
   artifacts "$f"
-  expect_problem "$plan" "$(line "$plan" "- Status:")" DRAFT
+  expect_problem "$plan" "$(line "$plan" "- Status:")" "DRAFT: use PROPOSED, APPROVED or REJECTED"
 }
 
 test_rejects_a_plan_without_a_status() {

@@ -6,7 +6,8 @@ Write a technical plan for the approved requirements, and split it into tasks.
 
 ## Inputs
 
-- The requirements that the person approved, from this session or as a text.
+- The requirements that the person approved: `REQUIREMENTS.md` in the feature directory if it is
+  there, and otherwise from this session or as a text.
 - The code, its architecture and conventions, and the tests around the change.
 - Change together, a section of `PROJECT.md`.
 
@@ -23,7 +24,7 @@ Write a technical plan for the approved requirements, and split it into tasks.
 2. Plan every item under Change together that applies.
 3. Prefer the simplest design that fits the existing architecture and the approved
    requirements. Consider alternatives only when they involve a meaningful trade-off.
-4. Give each acceptance criterion a stable ID.
+4. Give each acceptance criterion a stable ID. Keep those of `REQUIREMENTS.md`.
 5. Name every new dependency, and under API and Data Contracts every new function or type that
    the tests will call.
 6. Break the implementation into small tasks that can be verified independently. Each one names
@@ -36,12 +37,17 @@ Write a technical plan for the approved requirements, and split it into tasks.
 9. Run [the artifact check](../scripts/artifacts.sh) with the feature directory, and correct
    what it reports about your files.
 
+A `PLAN.md` that was sent back or is `REJECTED` has the reason in the message of its last commit.
+Plan again in the same files, and keep the IDs that still mean the same.
+
 ## Limits
 
 - Do not write production code.
 - Do not write tests yet.
+- Do not change `REQUIREMENTS.md`.
 
 ## Stop if
 
-- The requirements are not approved.
+- The requirements are not approved: there is a `REQUIREMENTS.md` that is not `APPROVED`, or there
+  is none and the person has not approved them.
 - `PLAN.md` and `TASKS.md` are written: wait for the approval of the plan.

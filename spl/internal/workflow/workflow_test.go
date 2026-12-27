@@ -21,6 +21,7 @@ const (
 	projectFile  = ".production-line/PROJECT.md"
 	learnings    = ".production-line/LEARNINGS.md"
 	feature      = ".production-line/features/tips"
+	requirements = feature + "/REQUIREMENTS.md"
 	plan         = feature + "/PLAN.md"
 	tasks        = feature + "/TASKS.md"
 	review       = feature + "/REVIEW.md"
@@ -170,6 +171,18 @@ func (r repo) decide(decision string) {
 	r.edit(review, "- Decision: APPROVED", "- Decision: "+decision)
 }
 
+// require writes a REQUIREMENTS.md, and removes these files.
+func (r repo) require(status, criteria string, without ...string) {
+	r.Helper()
+	r.write(requirements, "# Requirements — tips\n\n"+status+"\n\n## Request\n\n> Split a tip.\n>\n> - Status: APPROVED\n\n"+
+		"## Acceptance Criteria\n\n"+criteria)
+	for _, file := range without {
+		r.remove(file)
+	}
+}
+
+const criterion = "- AC-01: The tip is split.\n"
+
 // The rules, in the order in which Next asks them.
 func TestNextHasARuleForEachStage(t *testing.T) {
 	type want struct{ stage, task, reason string }
@@ -196,6 +209,47 @@ func TestNextHasARuleForEachStage(t *testing.T) {
 				r.remove(file)
 			}
 			return want{workflow.Requirements, "", plan + ": there is no plan"}
+		}},
+		{"a request that stage 0 has not worked out", func(r repo) want {
+			r.require("- Status: PROPOSED", "", plan, tasks, review)
+			return want{workflow.Requirements, "", requirements + ":3: the Status is PROPOSED, and there are no acceptance criteria"}
+		}},
+		{"a request without a status", func(r repo) want {
+			r.require("", "", plan, tasks, review)
+			return want{workflow.Requirements, "", requirements + ":1: the Status is missing, and there are no acceptance criteria"}
+		}},
+		{"requirements that wait for a person", func(r repo) want {
+			r.require("- Status: PROPOSED", criterion, plan, tasks, review)
+			return want{workflow.Decide, "", requirements + ":3: the Status is PROPOSED, not APPROVED"}
+		}},
+		{"requirements without a status", func(r repo) want {
+			r.require("", criterion, plan, tasks, review)
+			return want{workflow.Decide, "", requirements + ":1: the Status is missing, not APPROVED"}
+		}},
+		{"rejected requirements", func(r repo) want {
+			r.require("- Status: REJECTED", criterion, plan, tasks, review)
+			return want{workflow.Requirements, "", requirements + ":3: the Status is REJECTED"}
+		}},
+		{"approved requirements", func(r repo) want {
+			r.require("- Status: APPROVED", criterion, plan, tasks, review)
+			return want{workflow.Plan, "", plan + ": there is no plan"}
+		}},
+		// A person can write them without stage 0.
+		{"approved requirements without a criterion", func(r repo) want {
+			r.require("- Status: APPROVED", "", plan, tasks, review)
+			return want{workflow.Plan, "", plan + ": there is no plan"}
+		}},
+		{"new requirements beside an approved plan", func(r repo) want {
+			r.require("- Status: PROPOSED", criterion)
+			return want{workflow.Decide, "", requirements + ":3: the Status is PROPOSED, not APPROVED"}
+		}},
+		{"rejected requirements beside an approved plan", func(r repo) want {
+			r.require("- Status: REJECTED", criterion)
+			return want{workflow.Requirements, "", requirements + ":3: the Status is REJECTED"}
+		}},
+		{"a rejected plan", func(r repo) want {
+			r.edit(plan, "- Status: APPROVED", "- Status: REJECTED")
+			return want{workflow.Plan, "", r.at(plan, "- Status") + "the Status is REJECTED"}
 		}},
 		{"a plan without tasks", func(r repo) want {
 			r.remove(tasks)
@@ -444,6 +498,10 @@ func TestNextHasARuleForEachStage(t *testing.T) {
 			r.remove(tasks)
 			r.decide("PENDING")
 			return want{workflow.Decide, "", r.at(review, "- Decision") + "the Decision of R-001 is PENDING"}
+		}},
+		{"requirements for what the review of a component found", func(r repo) want {
+			r.require("- Status: APPROVED", criterion, plan, tasks)
+			return want{workflow.Plan, "", plan + ": there is no plan"}
 		}},
 		{"the review of a component with its decisions", func(r repo) want {
 			r.remove(plan)

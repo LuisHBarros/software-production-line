@@ -20,7 +20,7 @@ var known = map[string][]string{
 	"check_status": {"PROPOSED", "APPROVED"},
 	"check_project": {"Status", "Discovered at", "Check", "Test report", "Base branch", "Test paths", "Gate paths",
 		"Allowed commands", "Sources", "Features", "Learnings"},
-	"check_plan":         {"Status"},
+	"check_plan":         {"Status", "PROPOSED", "APPROVED", "REJECTED"},
 	"check_tasks":        {"Regression test", "Red exceptions", "Requirements", "Route", "Finding", "Depends on"},
 	"learnings_of":       {"Leads to"},
 	"check_review":       {decision, "PENDING", "APPROVED", "REJECTED", "DEFERRED", "Leads to"},
@@ -50,6 +50,7 @@ func TestSplReadsTheTemplatesOfTheFramework(t *testing.T) {
 func TestTheComparisonFindsAChangeOfTheFramework(t *testing.T) {
 	script := fromFramework(t, "scripts/artifacts.sh")
 	for _, test := range []struct{ old, new, want string }{
+		{"PROPOSED | APPROVED | REJECTED | ''", "PROPOSED | APPROVED | ''", `check_plan has no "REJECTED"`},
 		{"PENDING APPROVED REJECTED DEFERRED", "PENDING APPROVED REJECTED DEFERRED DUPLICATE",
 			`check_review has "DUPLICATE", which spl does not know`},
 		{"PROPOSED | APPROVED | ''", "PROPOSED | APPROVED | OUTDATED | ''", `check_status has "OUTDATED", which spl does not know`},
@@ -67,6 +68,7 @@ func TestTheComparisonFindsAChangeOfTheFramework(t *testing.T) {
 		}
 	}
 	for old, want := range map[string]string{
+		"REQUIREMENTS.md: - Status:":       "REQUIREMENTS.md has no Status that spl can read",
 		"REVIEW.md: - Decision:":           "REVIEW.md has no Decision that spl can read",
 		"VERIFICATION.md: Status:":         "VERIFICATION.md has no Status that spl can read",
 		"LEARNINGS.md: - Status:":          "LEARNINGS.md has no Status that spl can read",
@@ -159,7 +161,7 @@ func differences(script string) []string {
 func templates(t *testing.T) map[string]string {
 	t.Helper()
 	files := map[string]string{}
-	for _, name := range []string{"PLAN.md", "TASKS.md", "REVIEW.md", "VERIFICATION.md", "LEARNINGS.md"} {
+	for _, name := range []string{"REQUIREMENTS.md", "PLAN.md", "TASKS.md", "REVIEW.md", "VERIFICATION.md", "LEARNINGS.md"} {
 		files[name] = fromFramework(t, "templates/"+name)
 	}
 	return files
@@ -181,7 +183,7 @@ func unread(t *testing.T, files map[string]string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if feature.Plan == nil || len(feature.Review.Findings) != 1 || len(feature.Verification.Findings) != 1 || len(feature.Learnings) != 1 {
+	if feature.Requirements == nil || feature.Plan == nil || len(feature.Review.Findings) != 1 || len(feature.Verification.Findings) != 1 || len(feature.Learnings) != 1 {
 		t.Fatalf("spl does not find the parts of the templates: %+v", feature)
 	}
 	var problems []string
@@ -197,6 +199,7 @@ func unread(t *testing.T, files map[string]string) []string {
 		"File": finding.File, "Leads to": finding.LeadsTo} {
 		expect("REVIEW.md", value.Text != "", field)
 	}
+	expect("REQUIREMENTS.md", feature.Requirements.Status.Text != "", status)
 	expect("PLAN.md", feature.Plan.Status.Text != "", status)
 	expect("VERIFICATION.md", feature.Verification.VerifiedCommit.Text != "", "Verified commit")
 	expect("VERIFICATION.md", feature.Verification.Findings[0].Status.Text != "", status)

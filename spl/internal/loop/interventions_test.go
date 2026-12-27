@@ -58,6 +58,13 @@ func (s *story) replace(file, before, after string) {
 	}
 }
 
+func (s *story) write(file, text string) {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.root, file), []byte(text), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 // commit adds a file with the name of the subject.
 func (s *story) commit(subject string, trailers ...string) {
 	s.t.Helper()
@@ -171,6 +178,9 @@ func (s *story) expect(what string, got []string, want ...string) {
 	}
 }
 
+// asked is the file with the requirements in the directory of a feature.
+const asked = "/REQUIREMENTS.md"
+
 const trailer = "Production-Line: tips/T01 build"
 
 func TestInterventionsInTheCommits(t *testing.T) {
@@ -209,6 +219,17 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.commit("one")
 			s.decide(plan, "PROPOSED", "REJECTED")
 			s.expect("the second run", s.run(store.RunDone, nil), decision+"both", manual+"one", decision+"REJECTED")
+		},
+		"decisions about requirements, also of another feature": func(s *story) {
+			other := s.other(".production-line/features/other")
+			for _, directory := range []string{feature, other} {
+				s.write(directory+asked, "# Requirements\n\n- Status: PROPOSED\n\n## Request\n\n> - Status: APPROVED\n")
+			}
+			s.commit("ask")
+			s.expect("the first run", s.run(store.RunFailed, nil))
+			s.decide(feature+asked, "PROPOSED", "REJECTED")
+			s.decide(other+asked, "PROPOSED", "REJECTED")
+			s.expect("the second run", s.run(store.RunDone, nil), decision+"REJECTED", decision+"REJECTED of other")
 		},
 		"decisions of a session are none": func(s *story) {
 			s.decide(plan, "APPROVED", "PROPOSED", trailer)
@@ -559,7 +580,7 @@ func TestARestartComesAfterAFailure(t *testing.T) {
 func TestAProjectWithoutSettingsHasNoPlaces(t *testing.T) {
 	s := newStory(t)
 	if got, want := placesOf(s.root, feature).files, []string{".production-line/LEARNINGS.md", ".production-line/PROJECT.md",
-		plan, review, "docs/PROJECT.md"}; !reflect.DeepEqual(got, want) {
+		plan, feature + asked, review, "docs/PROJECT.md"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the files are %q, want %q", got, want)
 	}
 	s.replace(".production-line/PROJECT.md", "- Base branch: main\n", "")

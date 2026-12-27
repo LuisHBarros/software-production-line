@@ -20,8 +20,8 @@ adds only what is specific to it.
 ## Paths
 
 A Markdown link points to a file of this framework, relative to the file that has the link. A
-path in `code` is relative to the root of the project you work on. `PLAN.md`, `TASKS.md`,
-`REVIEW.md` and `VERIFICATION.md` are in the feature directory.
+path in `code` is relative to the root of the project you work on. `REQUIREMENTS.md`, `PLAN.md`,
+`TASKS.md`, `REVIEW.md` and `VERIFICATION.md` are in the feature directory.
 
 ## The project
 
@@ -40,17 +40,20 @@ else.
 
 | File | You write | Only a person writes |
 | --- | --- | --- |
-| `PROJECT.md`, `PLAN.md` | `PROPOSED` | `APPROVED` |
+| `PROJECT.md` | `PROPOSED` | `APPROVED` |
+| `REQUIREMENTS.md`, `PLAN.md` | `PROPOSED` | `APPROVED`, `REJECTED` |
 | `REVIEW.md`, each finding | `PENDING` | `APPROVED`, `REJECTED`, `DEFERRED` |
 | `LEARNINGS.md`, each learning | `PROPOSED`, and `ENFORCED` in stage 9 | `APPROVED`, `REJECTED`, `DEFERRED` |
 
 - Before you work from them, `PROJECT.md` must be `APPROVED`, and from stage 2 on `PLAN.md` too.
   Only a component that was reviewed by itself has no plan. Stage 8 needs none for it.
+- A feature can have a `REQUIREMENTS.md`. Then it must be `APPROVED` before stage 1.
+- After `REJECTED`, the requirements go back to stage 0 and a plan to stage 1.
 - `TASKS.md` has no status. The person approves its tasks with the plan, and fix tasks by
   committing them. What is not committed is not approved.
-- Never overwrite the decision of a person. Only stage 1 and project-discovery change an approved
-  `PLAN.md` or `PROJECT.md`, and set its status back to `PROPOSED`. Any other stage stops and
-  reports what has to change.
+- Never overwrite the decision of a person. Only stage 0 changes a `REQUIREMENTS.md`, only stage 1
+  a `PLAN.md` and only project-discovery a `PROJECT.md` that a person decided on, and sets its
+  status back to `PROPOSED`. Any other stage stops and reports what has to change.
 
 ## Changing code and tests
 

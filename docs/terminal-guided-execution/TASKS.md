@@ -217,7 +217,7 @@ and the quality gates pass.
   Verification:
   - Tests with the fake agent for each stage, and with a fake that commits in stage 4.
 
-- [ ] T18 — Keep the requirements in a file, and know a rejected plan
+- [x] T18 — Keep the requirements in a file, and know a rejected plan
 
   Requirements: AC-09, AC-14
   Depends on: none

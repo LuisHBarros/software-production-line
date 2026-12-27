@@ -17,6 +17,8 @@ func TestDecisionsHasWhatOnlyAPersonMaySet(t *testing.T) {
 	}{
 		"an approved plan": {"docs/x/PLAN.md", "# X\n\n- Status: `APPROVED`\r\n- Status: PROPOSED\n",
 			[]artifacts.Decision{at("docs/x/PLAN.md", 3, "Status", "APPROVED")}},
+		"rejected requirements": {"docs/x/REQUIREMENTS.md", "# X\n\n- Status: REJECTED\n\n## Request\n\n> - Status: APPROVED\n",
+			[]artifacts.Decision{at("docs/x/REQUIREMENTS.md", 3, "Status", "REJECTED")}},
 		"a rejected project": {"docs/PROJECT.md", "- Status: REJECTED\n",
 			[]artifacts.Decision{at("docs/PROJECT.md", 1, "Status", "REJECTED")}},
 		"a plan that waits":        {"docs/x/PLAN.md", "- Status: PROPOSED\n", nil},

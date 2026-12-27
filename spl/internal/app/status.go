@@ -166,7 +166,7 @@ func choose(root string, found *project.Project, branch string) (feature string,
 // hasArtifact tells a feature from the other directories beside it. A component that was reviewed by
 // itself has only a review.
 func hasArtifact(directory string) bool {
-	for _, name := range []string{"PLAN.md", "TASKS.md", "REVIEW.md"} {
+	for _, name := range []string{"REQUIREMENTS.md", "PLAN.md", "TASKS.md", "REVIEW.md"} {
 		if _, err := os.Stat(filepath.Join(directory, name)); err == nil {
 			return true
 		}
