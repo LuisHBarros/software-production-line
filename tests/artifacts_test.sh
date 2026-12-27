@@ -594,6 +594,91 @@ test_rejects_a_placeholder_in_the_list_of_red_exceptions() {
   done
 }
 
+test_rejects_a_malformed_route_of_a_task() {
+  local value
+  valid_set
+  change "$tasks" 's/^  Risk: Low/&\n  Route: one, -, high; two, big[1m], -/'
+  artifacts "$f"
+  expect_valid
+  for value in '' one 'one, big' '-, big, high' 'one, big, high;' 'one, very big, high' \
+    '<tool>, <model>, <effort>' '..\/one, big, high'; do
+    change "$tasks" "s/^  Route: .*/  Route: $value/"
+    artifacts "$f"
+    expect_problem "$tasks" "$(line "$tasks" "  Route:")" "T02 has a malformed route"
+  done
+}
+
+test_rejects_a_second_route_of_a_task() {
+  valid_set
+  change "$tasks" 's/^  Severity: P1/&\n  Route: one, big, high\n  Risk: Low\n  Route: one, big, high/'
+  artifacts "$f"
+  expect_problem "$tasks" "$(line "$tasks" "  Route:")" "FIX-001 is already on line"
+}
+
+# --- RUN.md, always checked. The Go tests of spl/internal/route compare every message with spl.
+
+# run_file <rule>…: a RUN.md with these rules, from line 3 on. It has to be valid.
+run_file() {
+  valid_set
+  printf '%s\n' "## Routing" "" "$@" >"$run"
+  artifacts
+  expect_valid
+}
+
+run=.production-line/RUN.md
+
+test_rejects_an_unknown_stage_of_a_rule() {
+  run_file "- Stage 4-review: one, big, high"
+  change "$run" 's/4-review/4-revue/'
+  artifacts
+  expect_problem "$run" 3 "unknown stage 4-revue"
+}
+
+test_rejects_an_unknown_risk_of_a_rule() {
+  run_file "- Risk High: one, big, high"
+  change "$run" 's/High/Critical/'
+  artifacts
+  expect_problem "$run" 3 "unknown risk Critical"
+}
+
+test_rejects_an_unknown_rule() {
+  run_file "- Planning: one, big, high"
+  change "$run" 's/Planning/Default/'
+  artifacts
+  expect_problem "$run" 3 "unknown rule Default"
+}
+
+test_rejects_a_rule_twice() {
+  run_file "- Risk High: one, big, high" "- Risk Low: one, big, high"
+  change "$run" 's/Low/High/'
+  artifacts "$f"
+  expect_problem "$run" 4 "Risk High is already on line 3"
+}
+
+test_rejects_a_malformed_route_of_a_rule() {
+  run_file "- Risk High: one, big, high; two, -, -"
+  change "$run" 's/two, -, -/two/'
+  artifacts
+  expect_problem "$run" 3 "Risk High has a malformed route"
+}
+
+test_rejects_a_line_that_is_no_rule() {
+  run_file "- Risk High: one, big, high" "<!-- - Risk Low: one -->"
+  change "$run" 's/^<!-- - Risk Low: one -->/  ; two, big, high/'
+  artifacts
+  expect_problem "$run" 4 "not a rule"
+}
+
+test_rejects_two_routes_for_one_conversation() {
+  run_file "- Stage 0-requirements: one, big, high" "- Stage 1-plan: one,big,high"
+  change "$run" 's/one,big,high/one, big, low/'
+  artifacts
+  expect_problem "$run" 4 "Stage 0-requirements on line 3"
+  change "$run" 4d
+  artifacts
+  expect_problem "$run" 3 "no Stage 1-plan"
+}
+
 # --- REVIEW.md and VERIFICATION.md
 
 # The two levels of headings count as the same.

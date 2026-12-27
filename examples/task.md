@@ -3,6 +3,7 @@
   Requirements: AC-03, AC-05
   Depends on: T01, T02
   Risk: High
+  Route: claude, opus, high
   May change: none
   Red exceptions:
   - TestTransfer/different_keys_are_different_transfers
