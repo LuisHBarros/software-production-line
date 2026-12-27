@@ -36,6 +36,7 @@ main() {
   require_feature_branch
   require_no_changes
   require_current_sources
+  take_session_file
 
   state=$(state_file)
   check_last_session

@@ -47,7 +47,7 @@ and the quality gates pass.
     started for the capabilities or a dry run.
   - README's adapter table lists the new variables.
 
-- [ ] T16 — Read what a session does as the same events for every tool
+- [x] T16 — Read what a session does as the same events for every tool
 
   Requirements: AC-09, AC-12
   Depends on: T02

@@ -427,7 +427,8 @@ with a slash is the path of your own.
 | `PL_ALLOWED_COMMANDS` | The commands the session may run, one per line |
 | `PL_TASK`, `PL_STAGE` | For example `T01` and `2-test` |
 | `PL_USAGE_FILE` | Only from `spl loop`: a file for the tokens and the cost of the session |
-| `PL_USAGE_READER` | With it: the path of `spl`, which reads them from what the agent prints |
+| `PL_SESSION_FILE` | A file for the events of the session |
+| `PL_USAGE_READER` | With one of these files: the path of `spl`, which reads what the agent prints |
 | `PL_MODEL`, `PL_EFFORT` | The model and the effort of the session |
 | `PL_INTERACTIVE=turn` | One turn of a conversation: stdin has the message, and the turn ends with the agent |
 | `PL_INTERACTIVE=screen` | The agent uses the terminal itself, and starts with the prompt from stdin |
@@ -472,6 +473,34 @@ same, and `null` is for what it does not know:
 `tokens_in` has the tokens from a cache too. `cost_source` is `reported` if the provider says that it charged
 the cost, and `estimated` if it was worked out from tokens and prices. Claude Code estimates the cost itself,
 and Codex gives none. Without `PL_USAGE_FILE` nothing changes.
+
+With `PL_SESSION_FILE` the adapter appends one line of JSON for each thing that the session does. The lines are
+the same for every agent, and your own adapter can write them too. What a person sees and the exit code stay
+the same. The agent, its commands and the checks of the loop do not get the variable:
+
+```json
+{"v":1,"event":"started","session":"<ID of the agent, for PL_RESUME>","model":"claude-opus-5"}
+{"v":1,"event":"output","text":"I write the test first."}
+{"v":1,"event":"tool","name":"Bash","state":"started"}
+{"v":1,"event":"tool","name":"Bash","state":"ended"}
+{"v":1,"event":"waiting","text":"Which database?"}
+{"v":1,"event":"usage","tokens_in":35009,"tokens_out":850}
+{"v":1,"event":"ended","cause":"quota","text":"You've hit your session limit · resets 3:45pm"}
+```
+
+- `v` is the version. A new field or event does not change it, so leave out what you do not know. A field that
+  has nothing to say is missing.
+- `name` is what the agent calls its tool, such as `Bash` or `command_execution`. `ended` does not say that the
+  tool worked, and a tool that the end of the session stopped has no `ended`.
+- `waiting` is a question that the agent asked with a tool for that and that nobody answered. Claude Code has
+  such a tool. Codex has none here, so a question of it is only in its `output`.
+- `cause` is `none` if the session ended normally. Otherwise it is `quota` (what the account may use is used up),
+  `rate_limit` (too many requests for now), `outage`, `context` (the conversation is too long for the model),
+  `auth`, `cancelled` (by a signal) or `unknown`. It is `unknown` unless the agent names the cause in a field or
+  in a text that `spl` knows. Failing tests are no cause.
+- If there is no last `ended`, the session was killed with `spl`. A session with the terminal of the agent, or
+  without `PL_USAGE_READER`, has no events at all. Codex does not name its model.
+- The texts are not redacted, and one of more than 1 MB is cut.
 
 ```sh
 ralph.sh .production-line/features/bookmarks 3 -- --model opus
