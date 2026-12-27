@@ -172,6 +172,17 @@ func (p project) loop(tool string) string {
 	return lastLine(strings.TrimSpace(finish(p.T, cmd).stdout))
 }
 
+// plansFixes plays stage 5, which leaves the tasks that are there as they are.
+func (p project) plansFixes() {
+	p.Helper()
+	path := filepath.Join(p.root, p.feature, "TASKS.md")
+	before := read(p.T, path)
+	p.stage(workflow.FixPlanning)
+	if after := read(p.T, path); !strings.HasPrefix(after, before) {
+		p.Errorf("the tasks before the fixes changed:\n%s", after)
+	}
+}
+
 // next is what spl says comes next.
 func (p project) next() string {
 	p.Helper()
@@ -297,13 +308,9 @@ func TestTheAgentPlaysEveryStage(t *testing.T) {
 			p.decide(name("REVIEW.md"), "- Decision: PENDING", "- Decision: APPROVED")
 			expect(t, "the next stage", p.next(), workflow.FixPlanning)
 
-			tasks := read(t, filepath.Join(p.root, name("TASKS.md")))
 			for range 2 { // the second time there is no finding left without a task
-				p.stage(workflow.FixPlanning)
+				p.plansFixes()
 				left(" M "+name("TASKS.md"), workflow.Decide+" FIX-001")
-				if after := read(t, filepath.Join(p.root, name("TASKS.md"))); !strings.HasPrefix(after, tasks) {
-					t.Errorf("the tasks before the fixes changed:\n%s", after)
-				}
 			}
 			p.save(name("TASKS.md"))
 
@@ -683,7 +690,7 @@ func TestASessionReportsItsUsage(t *testing.T) {
 			"PL_USAGE_FILE="+file, "PL_RESUME="+test.resume)
 		want += line(test.tool, test.model, test.tokens)
 		first, _, _ := strings.Cut(p.takeEvents(), "\n")
-		if reported := strings.Contains(first, `"model":`+test.model); reported != (test.model != "null") {
+		if strings.Contains(first, `"model":`+test.model) == (test.model == "null") {
 			t.Errorf("%s starts with the event %s", test.tool, first)
 		}
 	}
