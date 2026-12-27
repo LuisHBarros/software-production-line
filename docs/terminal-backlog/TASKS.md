@@ -83,6 +83,8 @@ and the quality gates pass.
   - With a route to a real tool, or a remote executor, the run needs `--paid`, then a typed
     confirmation naming the number of sessions and the cost cap; it stops when the recorded cost
     passes the cap. With `CI` set it refuses.
+  - The use is counted by the limits of `docs/terminal-workspace`, with a limit for tokens where a tool reports
+    no cost.
 
   Verification:
   - Tests for each refusal, and one that stops at the cap with fake costs.
@@ -130,7 +132,7 @@ and the quality gates pass.
   Expected behavior:
   - `spl` adds, lists and removes worktrees for feature branches next to the checkout, and
     never removes one whose lock is held or that has changes. `spl gc` removes those of ended
-    runs.
+    runs. It uses the code that makes the separate checkout for a recovery in `docs/terminal-workspace`.
 
   Verification:
   - Tests with a held lock and with uncommitted changes.

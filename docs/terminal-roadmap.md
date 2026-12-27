@@ -32,15 +32,23 @@ test-report scripts.
      from failed runs. Export JSON or CSV.
 2. Guide execution and decisions
    ([terminal-guided-execution](terminal-guided-execution/PLAN.md))
-   - Add onboarding, feature creation and Continue. Keep Requirements and Plan in one interactive
-     session until approved requirements are saved. Start later stages fresh.
+   - Add onboarding, feature creation and Continue. Keep Requirements and Plan in one conversation
+     inside `spl`, and save the approved requirements before stage 1. Start later stages fresh.
    - Route through a local adapter using `PL_STAGE` and `PL_TASK`. Resolve tool, model and effort
-     by task override, risk rule, stage and user default, in that order. Preview the route and
-     stop on unsupported options.
+     by task override, risk rule, stage and user default, in that order. Preview the route with its
+     fallback candidates and stop on unsupported options.
    - Stream logs, support cancellation and show recovery instructions. Review diffs alongside
      findings. Save explicit decisions atomically, detect concurrent edits and validate artifacts
      before proceeding.
-3. Terminal backlog before v1 is complete ([terminal-backlog](terminal-backlog/PLAN.md))
+3. Phase 2.5: one workspace, and sessions that can be recovered
+   ([terminal-workspace](terminal-workspace/PLAN.md))
+   - Put all screens into one workspace with navigation, a command palette, settings and presets. Give
+     every action a key. The mouse helps to get around and never decides.
+   - Save checkpoints and changes that are not in Git. After an interruption, compare the project with the
+     checkpoint, and then go on or pause. Never write over a newer change.
+   - Let another tool take over only by the policy, permissions and limits of the person. Never switch
+     because a gate failed.
+4. Terminal backlog, phase 3, before v1 is complete ([terminal-backlog](terminal-backlog/PLAN.md))
    - Agent Evals. Run versioned tasks on the existing Go, Python and TypeScript fixtures. Grade
      behavior with independent acceptance checks. Include a false Red, a rejected finding and a
      repeated Learn run.
@@ -80,6 +88,8 @@ shell workflow still passes.
 | Stale review | Review at one SHA, a fix commit, the finding is flagged stale and the jump lands on the moved line | diffs-metrics T10 |
 | Rejected Red | The false-Red eval ends `FAILED ... red is not valid`; metrics count it as a rejected Red, not as an expected one | backlog T04, diffs-metrics T16 |
 | Replay | Three trials of one attempt in disposable worktrees, compared; the original rows are unchanged | backlog T06, T07 |
+| Three tools for one task | A quota, then an outage, and the third simulated tool finishes: one task, three linked sessions, two switches | workspace T18, T24 |
+| A crash | `spl` is killed while it writes. The last checkpoint is used, and the edits of the person are still there | workspace T11 to T13 |
 | Two concurrent features | Two worktrees run, one is cancelled, the other ends DONE | backlog T10 |
 | Shell workflow | `.production-line/check.sh` passes and `ralph.sh` ends DONE on a fixture with no `spl` on `PATH` | every task |
 
@@ -104,3 +114,28 @@ person makes them, with an interactive session, not the loop.
 4. Add CI: one workflow that runs `.production-line/check.sh` with the simulated agent only,
    no secrets. Add `.github/workflows/` to `Gate paths`.
 5. Approve the plan of phase 1 and commit it.
+
+## Before phase 2: prerequisites a person does
+
+The amended plan of phase 2 needs them, and phase 2.5 needs nothing more. An agent can write steps 2 and 4 if
+the person asks for it. Only a person does the others.
+
+1. Approve [the amended plan of phase 2](terminal-guided-execution/PLAN.md#amendments) and
+   [the plan of phase 2.5](terminal-workspace/PLAN.md), and commit both.
+2. Amend `CLAUDE.md`. Under "Only a person decides", instead of "commits only the file with the decision":
+
+   > commits only the files that it has just shown for that key press, which are the one with the decision, a
+   > plan with its `TASKS.md`, `REQUIREMENTS.md`, or a changed route in `RUN.md` or `TASKS.md`
+
+   and under "Change these together":
+
+   > - **What an adapter supports, or an event of a session:** `adapters/`, `spl/internal/agents/`, the
+   >   simulated agent in `spl/cmd/`, and the table in `README.md`.
+
+3. Add the library for `config.toml`. This changes only `go.mod` and `go.sum`:
+
+   ```sh
+   cd spl && go get github.com/pelletier/go-toml/v2@v2.4.3
+   ```
+4. Refresh `PROJECT.md` with project-discovery, because `CLAUDE.md` and `spl/go.mod` are Sources and also
+   changed in phase 1. A person approves it. Without this step `ralph.sh` does not start in this repository.
