@@ -662,7 +662,7 @@ func TestARestartComesAfterAFailure(t *testing.T) {
 func TestAProjectWithoutSettingsHasNoPlaces(t *testing.T) {
 	s := newStory(t)
 	if got, want := placesOf(s.root, feature).files, []string{".production-line/LEARNINGS.md", ".production-line/PROJECT.md",
-		plan, feature + asked, review, "docs/PROJECT.md"}; !reflect.DeepEqual(got, want) {
+		plan, feature + asked, review, feature + "/TASKS.md", "docs/PROJECT.md"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the files are %q, want %q", got, want)
 	}
 	s.replace(".production-line/PROJECT.md", "- Base branch: main\n", "")
