@@ -137,12 +137,14 @@ func TestNoCommitInTheMiddleOfAnotherOne(t *testing.T) {
 	root := testrepo.New(t, "go")
 	head := git(t, root, "rev-parse", "HEAD")
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
-		git(t, root, "update-ref", name, head)
+		write(t, root, ".git/"+name, head+"\n")
 		_, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
 		if err == nil || !strings.Contains(err.Error(), "End it first") || git(t, root, "rev-parse", "HEAD") != head {
 			t.Errorf("%s: the error is %v", name, err)
 		}
-		git(t, root, "update-ref", "-d", name)
+		if err := os.Remove(filepath.Join(root, ".git", name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

@@ -99,62 +99,37 @@ func TestDecideNeedsATerminalForTheOutput(t *testing.T) {
 // file would say APPROVED without a commit, or Git would commit after the end.
 func TestStoppingSplDuringADecision(t *testing.T) {
 	program := build(t)
-	type stops struct {
-		name string
-		stop func(person *os.File, spl *os.Process)
-	}
 	home := []string{}
 	direct := []string{"decide", planFile, "Status", "APPROVED"}
-	gets := func(signal syscall.Signal) stops {
-		return stops{signal.String(), func(_ *os.File, spl *os.Process) { spl.Signal(signal) }}
-	}
-	closes := stops{"closed terminal", func(person *os.File, _ *os.Process) { person.Close() }}
+	const closed = syscall.Signal(0)
 	for _, one := range []struct {
 		during string
-		stops  stops
+		signal syscall.Signal // or the terminal is closed
 		args   []string
 	}{
-		{"artifacts", gets(syscall.SIGTERM), direct},
-		{"artifacts", gets(syscall.SIGHUP), direct},
-		{"hook", gets(syscall.SIGTERM), direct},
-		{"hook", gets(syscall.SIGHUP), direct},
-		{"hook", gets(syscall.SIGINT), direct},
-		{"hook", closes, direct},
-		{"hook", gets(syscall.SIGTERM), home},
-		{"hook", closes, home},
+		{"artifacts", syscall.SIGTERM, direct},
+		{"artifacts", syscall.SIGHUP, direct},
+		{"hook", syscall.SIGTERM, direct},
+		{"hook", syscall.SIGHUP, direct},
+		{"hook", syscall.SIGINT, direct},
+		{"hook", closed, direct},
+		{"hook", syscall.SIGTERM, home},
+		{"hook", closed, home},
 	} {
-		t.Run(fmt.Sprint(one.stops.name, " during the ", one.during, one.args), func(t *testing.T) {
-			project := quick(t)
-			changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
-			git(t, "-C", project, "checkout", "--quiet", "-B", filepath.Base(tips))
-			begun, late := filepath.Join(t.TempDir(), "begun"), filepath.Join(t.TempDir(), "late")
-			script := "#!/bin/sh\ntouch " + begun + "\nsleep 2\ntouch " + late + "\n"
-			if one.during == "hook" {
-				executable(t, filepath.Join(project, ".git/hooks/pre-commit"), script)
-			} else {
-				framework := t.TempDir()
-				executable(t, filepath.Join(framework, "scripts/ralph.sh"), "")
-				executable(t, filepath.Join(framework, "scripts/artifacts.sh"), script)
-				t.Setenv(variable, framework)
-			}
+		t.Run(fmt.Sprint(one.signal, " during the ", one.during, one.args), func(t *testing.T) {
+			project, begun, late := slowDecision(t, one.during)
 			before := git(t, "-C", project, "rev-parse", "HEAD")
-			when := "approve"
+			when, keys := "approve", "a"
 			if len(one.args) == 0 {
-				when = "Next action"
+				when, keys = "Next action", "\ra"
 			}
 			out, code := inTerminal(t, project, program, when, func(person *os.File, spl *os.Process) {
-				if len(one.args) == 0 {
-					person.WriteString("\r")
-					time.Sleep(time.Second)
+				typesUntil(t, person, keys, begun)
+				if one.signal == closed {
+					person.Close()
+					return
 				}
-				person.WriteString("a")
-				for end := time.Now().Add(20 * time.Second); !exists(begun); time.Sleep(10 * time.Millisecond) {
-					if time.Now().After(end) {
-						t.Error("nothing is decided")
-						break
-					}
-				}
-				one.stops.stop(person, spl)
+				spl.Signal(one.signal)
 			}, one.args...)
 
 			if code != 1 {
@@ -175,22 +150,55 @@ func TestStoppingSplDuringADecision(t *testing.T) {
 	}
 }
 
+// slowDecision is a project with a proposed plan, whose decision takes two seconds in a hook or in the check of the
+// artifacts. The first file is there from the beginning of that time, and the other one from its end.
+func slowDecision(t *testing.T, during string) (project, begun, late string) {
+	t.Helper()
+	project = quick(t)
+	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
+	git(t, "-C", project, "checkout", "--quiet", "-B", filepath.Base(tips))
+	directory := t.TempDir()
+	begun, late = filepath.Join(directory, "begun"), filepath.Join(directory, "late")
+	script := "#!/bin/sh\ntouch " + begun + "\nsleep 2\ntouch " + late + "\n"
+	if during == "hook" {
+		executable(t, filepath.Join(project, preCommit), script)
+		return project, begun, late
+	}
+	executable(t, filepath.Join(directory, "scripts/ralph.sh"), "")
+	executable(t, filepath.Join(directory, "scripts/artifacts.sh"), script)
+	t.Setenv(variable, directory)
+	return project, begun, late
+}
+
+const preCommit = ".git/hooks/pre-commit"
+
+// typesUntil types one key after the other, with time for the screen in between, and waits for the file.
+func typesUntil(t *testing.T, person *os.File, keys, file string) {
+	t.Helper()
+	for i, key := range keys {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		person.WriteString(string(key))
+	}
+	for end := time.Now().Add(20 * time.Second); !exists(file); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Error("nothing is decided")
+			return
+		}
+	}
+}
+
 // The program that has the terminal, like a shell, can live on after the terminal. Then spl gets no signal, and the
 // decision can also go on to its end. Only a half of it would be wrong.
 func TestTheTerminalIsGoneDuringADecision(t *testing.T) {
 	program := build(t)
-	project := quick(t)
-	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
-	begun := filepath.Join(t.TempDir(), "begun")
-	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\ntouch "+begun+"\nsleep 2\n")
+	project, begun, _ := slowDecision(t, "hook")
 	_, code := inTerminal(t, project, "/bin/sh", "approve", func(person *os.File, _ *os.Process) {
-		person.WriteString("a")
-		for end := time.Now().Add(20 * time.Second); !exists(begun) && time.Now().Before(end); {
-			time.Sleep(10 * time.Millisecond)
-		}
+		typesUntil(t, person, "a", begun)
 		person.Close()
 	}, "-c", `trap : HUP; "$0" "$@"; exit $?`, program, "decide", planFile, "Status", "APPROVED")
-	if code != 1 || !exists(begun) {
+	if code != 1 {
 		t.Errorf("exit code %d", code)
 	}
 	head := git(t, "-C", project, "rev-parse", "HEAD")
@@ -204,7 +212,7 @@ func TestADecisionThatCannotBeTakenBack(t *testing.T) {
 	program := build(t)
 	project := quick(t)
 	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
-	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\necho 'Status: another plan' >"+planFile+"\nexit 1\n")
+	executable(t, filepath.Join(project, preCommit), "#!/bin/sh\necho 'Status: another plan' >"+planFile+"\nexit 1\n")
 	seen := false
 	out, code := inTerminal(t, project, program, "approve", func(person *os.File, _ *os.Process) {
 		person.WriteString("a")
@@ -236,7 +244,7 @@ func TestDecideSaysWhatWentWrongAfterTheCommit(t *testing.T) {
 	program := build(t)
 	project := quick(t)
 	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
-	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\ntouch .git/index.lock\n"+
+	executable(t, filepath.Join(project, preCommit), "#!/bin/sh\ntouch .git/index.lock\n"+
 		"if (read -r key </dev/tty) 2>&-; then exit 1; fi\n") // no key is for a hook
 	out, code := types(t, project, program, "a", planFile, "Status", "APPROVED")
 	sha := git(t, "-C", project, "log", "-1", "--format=%H")
