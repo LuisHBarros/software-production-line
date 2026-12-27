@@ -63,7 +63,8 @@ var listeners = map[string]func() listener{
 // closing are the last events of a session.
 func closing(how result, said outcome, usage Usage) []Event {
 	var events []Event
-	if said.question != "" {
+	cause := how.cause(said)
+	if said.question != "" && cause == None {
 		events = append(events, Event{Event: Waiting, Text: said.question})
 	}
 	if usage.TokensIn != nil || usage.TokensOut != nil {
@@ -73,7 +74,7 @@ func closing(how result, said outcome, usage Usage) []Event {
 	if how.problem != nil {
 		text = how.problem.Error()
 	}
-	return append(events, Event{Event: Ended, Cause: how.cause(said), Text: text})
+	return append(events, Event{Event: Ended, Cause: cause, Text: text})
 }
 
 // cause is why the session ended. A signal comes first, because nothing may go on by itself after it.
