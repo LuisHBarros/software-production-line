@@ -100,12 +100,14 @@ type Attempt struct {
 	Model     *string
 	Effort    *string
 	RouteRule *string
-	StartedAt time.Time
-	EndedAt   *time.Time
-	Outcome   *AttemptOutcome // nil while it runs, and if Git does not say it for an import
-	Reason    *string
-	TokensIn  *int64
-	TokensOut *int64
+	// What the tool said that it used.
+	ReportedTool, ReportedModel, ReportedEffort *string
+	StartedAt                                   time.Time
+	EndedAt                                     *time.Time
+	Outcome                                     *AttemptOutcome // nil while it runs, and if Git does not say it for an import
+	Reason                                      *string
+	TokensIn                                    *int64
+	TokensOut                                   *int64
 	// Billionths of a US dollar, so that sums are exact. It is known only together with its source.
 	CostNanoUSD *int64
 	CostSource  *CostSource

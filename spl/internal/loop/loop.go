@@ -20,6 +20,7 @@ type Loop struct {
 	Directory string // where it starts
 	Args      []string
 	Spl       string // the path of spl, which an adapter starts to read what its agent prints
+	Routed    bool   // the adapter asks spl for the route of each session
 
 	Stdin, Stdout, Stderr *os.File
 }

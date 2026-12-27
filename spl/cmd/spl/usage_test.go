@@ -26,7 +26,7 @@ func installs(t *testing.T, name, script string) {
 func (r record) figures() string {
 	var lines []string
 	for _, a := range r.attempts {
-		lines = append(lines, fmt.Sprintf("%s %d: %s, %s in, %s out, %s %s", a.Stage, a.Number, known(a.Model),
+		lines = append(lines, fmt.Sprintf("%s %d: %s, %s in, %s out, %s %s", a.Stage, a.Number, known(a.ReportedModel),
 			known(a.TokensIn), known(a.TokensOut), known(a.CostNanoUSD), known(a.CostSource)))
 	}
 	return strings.Join(lines, "\n")
@@ -208,7 +208,7 @@ func TestTheModelHasNoSecret(t *testing.T) {
 	starts(t, project, program, "loop", "--agent", agent, tips, "1")
 
 	for _, attempt := range onlyRecord(t, project).attempts {
-		expect(t, "the model", known(attempt.Model), mark)
+		expect(t, "the model", known(attempt.ReportedModel), mark)
 	}
 	if strings.Contains(stored(t, project), token) {
 		t.Error("the secret is stored")

@@ -180,6 +180,9 @@ func (r Repository) SessionFile(branch, feature string) (string, error) {
 	return file, git.err
 }
 
+// RunningSession has the values of the state file for the session that the loop started last in this worktree.
+func (r Repository) RunningSession() (map[string]string, error) { return nil, nil }
+
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there
 // is no such file. Of a key that is there more than once it has the last value.
 func Recorded(file string) (map[string]string, error) {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
@@ -309,5 +310,44 @@ func TestSessionFileIsTheOneOfTheLoop(t *testing.T) {
 		}
 		found := loop(t, test.root, `branch=$1 feature=$2; state_file`, test.branch, feature)
 		expect(t, "the file", file, strings.TrimSpace(found))
+	}
+}
+
+// The loop leaves a file for each feature whose session it did not accept. The newest one is of the session that runs.
+func TestTheRunningSessionIsTheOneThatStartedLast(t *testing.T) {
+	root := testrepo.New(t, "go")
+	repository := gitx.Repository{Root: root}
+	state := func(name, text string, age time.Duration) {
+		write(t, root, ".git/"+name, text)
+		at := time.Now().Add(-age)
+		if err := os.Chtimes(filepath.Join(root, ".git", name), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func(want string) {
+		t.Helper()
+		found, err := repository.RunningSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		expect(t, "the session", found["feature"]+" "+found["task"], want)
+	}
+	running(" ")
+	state("production-line.lock", "", 0)
+	state("production-line.1.new", "feature=docs/new\x00task=T09\x00", 0)
+	state("other", "feature=docs/none\x00task=T09\x00", 0)
+	if err := os.Mkdir(filepath.Join(root, ".git", "production-line.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	running(" ")
+	state("production-line.a", "feature=docs/one\x00task=T01\x00", time.Hour)
+	running("docs/one T01")
+	state("production-line.b", "feature=docs/two\x00task=T02\x00", time.Minute)
+	running("docs/two T02")
+	state("production-line.0", "feature=docs/three\x00task=T03\x00", 2*time.Hour)
+	running("docs/two T02")
+
+	if _, err := (gitx.Repository{Root: t.TempDir()}).RunningSession(); err == nil {
+		t.Error("a directory without a repository is no error")
 	}
 }

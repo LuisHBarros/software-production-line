@@ -51,7 +51,8 @@ func TestTheSchemaIsTheOneOfThePlan(t *testing.T) {
 		"attempts": "id INTEGER key, run_id INTEGER!, task TEXT, stage TEXT!, attempt INTEGER!, risk TEXT, " +
 			"before_sha TEXT!, after_sha TEXT, tool TEXT, model TEXT, effort TEXT, route_rule TEXT, " +
 			"started_at TEXT!, ended_at TEXT, outcome TEXT, reason TEXT, tokens_in INTEGER, tokens_out INTEGER, " +
-			"log_path TEXT, feature TEXT!, cost_nanousd INTEGER, cost_source TEXT",
+			"log_path TEXT, feature TEXT!, cost_nanousd INTEGER, cost_source TEXT, " +
+			"reported_tool TEXT, reported_model TEXT, reported_effort TEXT",
 		"events":       "id INTEGER key, run_id INTEGER!, attempt_id INTEGER, at TEXT!, kind TEXT!, text TEXT!",
 		"red_verdicts": "attempt_id INTEGER key, valid INTEGER!, reasons TEXT, evidence TEXT!",
 		"interventions": "id INTEGER key, feature TEXT!, at TEXT!, kind TEXT!, source TEXT!, evidence TEXT!, " +

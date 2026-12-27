@@ -593,4 +593,86 @@ test_the_readme_has_the_variables() {
   done
 }
 
+# A spl that names an adapter of the test, which records what it gets.
+route() {
+  agent spl
+  mkdir "$T/a line"
+  cp -R "$root/adapters" "$T/a line/adapters"
+  cat >"$T/bin/spl" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$SPL_FRAMEWORK_DIR" "$#" "$@" >"$T/question"
+[[ -z $(cat) ]] || { echo "spl took the prompt" >&2; exit 9; }
+[[ -z ${REFUSES:-} ]] || { echo "PL_ADAPTER=$T/other=1.sh"; echo "spl: no" >&2; exit 1; }
+printf '%s\n' "PL_ADAPTER=${ADAPTER-$T/other=1.sh}" "PL_MODEL=${MODEL-a=b}" "PL_EFFORT="
+SH
+  cat >"$T/other=1.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$T/arguments"
+cat >"$T/stdin"
+env >"$T/variables"
+exit "${EXIT:-0}"
+SH
+  chmod +x "$T/bin/spl" "$T/other=1.sh"
+}
+
+start_route() { # <arguments>…
+  printf '%s\n' '# Stage "2"' '' '- $HOME `date` \n *' >"$T/prompt"
+  code=0
+  "$T/a line/adapters/route.sh" "$@" <"$T/prompt" >"$T/out" 2>&1 || code=$?
+}
+
+test_route_starts_the_adapter_that_spl_names() {
+  route
+  export PL_ROUTE_FILE=$T/routes PL_MODEL=old PL_EFFORT=old
+  start_route --model big "two  words" ''
+  expect_code 0
+  expect_prompt
+  diff "$T/arguments" <(printf '%s\n' --model big "two  words" '') || fail "the arguments"
+  diff "$T/question" <(printf '%s\n' "$(cd "$T/a line" && pwd)" 9 route resolve --format env -- --model big "two  words" '') ||
+    fail "the question to spl"
+  # The effort is set and empty, so that an older one does not count.
+  for variable in PL_MODEL=a=b PL_EFFORT= PL_TASK=T01 PL_STAGE=2-test; do
+    grep -qx "$variable" "$T/variables" || fail "$variable"
+  done
+  ! grep -E '^(PL_SPL|PL_ROUTE_FILE|SPL_FRAMEWORK_DIR)=' "$T/variables" || fail "the session learns of the route"
+
+  MODEL='' start_route
+  grep -qx PL_MODEL= "$T/variables" || fail "an empty model"
+  EXIT=7 start_route
+  expect_code 7
+}
+
+test_route_takes_the_spl_that_started_the_loop() {
+  route
+  mv "$T/bin/spl" "$T/my spl"
+  PL_SPL="$T/my spl" start_route
+  expect_code 0
+  expect_prompt
+  ! grep PL_SPL "$T/variables" || fail "the session learns of spl"
+
+  rm "$T/stdin"
+  PATH=$T/bin:/usr/bin:/bin start_route
+  expect_code 1
+  [[ $(<"$T/out") == "route.sh: there is no program spl, which knows the route" ]] || fail "the reason: $(<"$T/out")"
+  [[ ! -e $T/stdin ]] || fail "no session"
+}
+
+test_route_starts_nothing_without_a_route() {
+  route
+  REFUSES=1 start_route
+  expect_code 1
+  [[ $(<"$T/out") == "spl: no" ]] || fail "only the reason of spl"
+  ADAPTER='' start_route
+  expect_code 1
+  # Nothing would answer these, and an older adapter would start a session.
+  for variable in PL_DRY_RUN PL_CAPABILITIES; do
+    local -x "$variable=1"
+    start_route
+    expect_code 64
+    unset "$variable"
+  done
+  ! grep -qx '# production-line-adapter: 2' "$root/adapters/route.sh" || fail "it has no contract"
+  [[ ! -e $T/stdin ]] || fail "no session"
+}
+
 run_tests

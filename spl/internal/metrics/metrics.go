@@ -51,6 +51,9 @@ type Attempt struct {
 	Duration *time.Duration // nil without an end, or if the clock was turned back in between
 }
 
+// UsedModel is the name of the model that the tool reported or, if there is none, the one that was asked for.
+func (a Attempt) UsedModel() *string { return nil }
+
 // Outcomes counts the attempts by how they ended.
 type Outcomes struct {
 	Accepted    int

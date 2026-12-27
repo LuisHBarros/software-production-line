@@ -1,6 +1,7 @@
 package metrics_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -529,6 +530,33 @@ func TestTheFilter(t *testing.T) {
 		found.Filter, found.Choices = metrics.Filter{}, metrics.Choices{}
 		expect(t, "the metrics", *found, metrics.Metrics{})
 	})
+}
+
+// R-007: one name for a model, whatever the arguments called it. What was asked for counts only if nobody said more.
+func TestAModelHasTheNameThatTheToolReported(t *testing.T) {
+	db := open(t)
+	run := addRun(t, db, "docs/tips", "")
+	for _, one := range []struct{ asked, reported string }{{"opus", "opus-5"}, {"-", "opus-5"}, {"opus", "-"}, {"-", "-"}, {"opus-5", "opus-5"}} {
+		check(t, db.StartAttempt(t.Context(), &store.Attempt{RunID: run.ID, Task: new("T01"), Stage: "2-test", BeforeSHA: "a1", StartedAt: begin,
+			Model: maybe(one.asked), ReportedModel: maybe(one.reported)}))
+	}
+	for model, want := range map[string][]int{"opus-5": {1, 2, 5}, "opus": {3}, "": {4}} {
+		found := read(t, db, metrics.Filter{Model: &model})
+		expect(t, "the choices", found.Choices.Models, []string{"", "opus", "opus-5"})
+		var numbers []int
+		for _, one := range found.Attempts {
+			numbers = append(numbers, one.Number)
+			expect(t, "the model that the attempt used", known(one.UsedModel()), cmp.Or(model, "unknown"))
+		}
+		expect(t, "the attempts with the model "+model, numbers, want)
+		out, err := found.Export(metrics.JSON, func(text string) string { return text })
+		check(t, err)
+		written := `"model": "` + model + `"`
+		if model == "" {
+			written = `"model": null`
+		}
+		expect(t, "how often the export has "+written, strings.Count(string(out), written), len(want)+1) // once as the filter
+	}
 }
 
 func TestDecisionsAreApartFromInferredInterventions(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,7 +42,7 @@ func attemptOf(task, stage string) store.Attempt { return store.Attempt{Task: &t
 
 // figures are those of an attempt, with ? for what is unknown.
 func figures(attempt store.Attempt) string {
-	return strings.Join([]string{shown(attempt.Model), shown(attempt.TokensIn), shown(attempt.TokensOut),
+	return strings.Join([]string{shown(attempt.ReportedModel), shown(attempt.TokensIn), shown(attempt.TokensOut),
 		shown(attempt.CostNanoUSD), shown(attempt.CostSource)}, " ")
 }
 
@@ -100,15 +101,71 @@ func TestOnlyASureLineCounts(t *testing.T) {
 	}
 }
 
-// Every attempt with the model that the arguments ask for has the same name in the metrics, also one that crashed.
+// What was asked for and what the tool said stand beside each other.
 func TestTheModelThatWasAskedForStays(t *testing.T) {
 	file := usages(t)
 	appendTo(t, file.path, line+"\n")
 	attempt := attemptOf("T01", "2-test")
-	attempt.Model = new("opus")
+	attempt.Tool, attempt.Model, attempt.Effort = new("mine"), new("opus"), new("high")
 	file.fill(&attempt)
-	if got := figures(attempt); got != "opus 10 2 123456790 estimated" {
-		t.Errorf("it has %s", got)
+	got := []string{shown(attempt.Tool), shown(attempt.Model), shown(attempt.Effort), shown(attempt.ReportedTool),
+		shown(attempt.ReportedModel), shown(attempt.ReportedEffort)}
+	if want := []string{"mine", "opus", "high", "claude", "m", "?"}; !slices.Equal(got, want) {
+		t.Errorf("it has %q, want %q", got, want)
+	}
+}
+
+// The first line is the one of the adapter. What comes later can be from the session or from a check.
+func TestTheRouteOfASession(t *testing.T) {
+	const route = `{"task":"T01","stage":"2-test","tool":"one","model":"big","effort":"","rule":"risk High"}` + "\n"
+	first := SessionRoute{Task: "T01", Stage: "2-test", Tool: "one", Model: "big", Rule: "risk High"}
+	for name, test := range map[string]struct {
+		text string
+		want SessionRoute
+	}{
+		"the line":              {route, first},
+		"with more fields":      {strings.Replace(route, `"rule"`, `"new":1,"rule"`, 1), first},
+		"another one after it":  {route + strings.Replace(route, "one", "two", 1), first},
+		"after broken ones":     {"{\n\x00\xff\n" + strings.Replace(route, "T01", "T02", 1) + strings.Replace(route, "2-test", "3-build", 1) + route, first},
+		"nothing":               {"", SessionRoute{}},
+		"without its end":       {strings.TrimSuffix(route, "\n"), SessionRoute{}},
+		"without a tool":        {strings.Replace(route, "one", "", 1), SessionRoute{}},
+		"only of another stage": {strings.Replace(route, "2-test", "3-build", 1), SessionRoute{}},
+	} {
+		file := usages(t)
+		file.routing(nil, Loop{Routed: true})
+		appendTo(t, file.routes(), test.text)
+		if got, ok := file.route("T01", "2-test"); got != test.want || ok != (test.want != SessionRoute{}) {
+			t.Errorf("%s: it is %+v, %v", name, got, ok)
+		}
+	}
+	if _, ok := (*usageFile)(nil).route("T01", "2-test"); ok {
+		t.Error("there is a route without a file")
+	}
+}
+
+// Nobody gets a file or a program of somebody else, and without routes nobody gets any.
+func TestTheVariablesOfTheRoutes(t *testing.T) {
+	inherited := []string{"A=1", "PL_SPL=/theirs", "PL_ROUTE_FILE=/theirs"}
+	file := usages(t)
+	routes := filepath.Join(filepath.Dir(file.path), "routes.jsonl")
+	for name, test := range map[string]struct {
+		file *usageFile
+		loop Loop
+		want []string
+	}{
+		"without routes":    {file, Loop{Spl: "/spl"}, []string{"A=1"}},
+		"with routes":       {file, Loop{Spl: "/spl", Routed: true}, []string{"A=1", "PL_SPL=/spl", "PL_ROUTE_FILE=" + routes}},
+		"without a file":    {nil, Loop{Spl: "/spl", Routed: true}, []string{"A=1", "PL_SPL=/spl"}},
+		"without its path":  {nil, Loop{Routed: true}, []string{"A=1"}},
+		"without any of it": {nil, Loop{}, []string{"A=1"}},
+	} {
+		if got := test.file.routing(slices.Clone(inherited), test.loop); !slices.Equal(got, test.want) {
+			t.Errorf("%s: it is %q, want %q", name, got, test.want)
+		}
+	}
+	if info, err := os.Stat(routes); err != nil || info.Mode() != 0o600 {
+		t.Errorf("the file for the routes is %v, %v", info, err)
 	}
 }
 
