@@ -55,8 +55,9 @@ func (f ShownFile) Lines() []string {
 
 // Decided is a decision that is in Git.
 type Decided struct {
-	What string // "approve the plan of tips", for example
-	SHA  string
+	What  string // "approve the plan of tips", for example
+	Value string
+	SHA   string
 	// Problem is what went wrong after the commit, and what the person has to do. It is empty if nothing did.
 	Problem string
 }
@@ -289,7 +290,7 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	if sha == "" {
 		return nil, err
 	}
-	decided := &Decided{What: what, SHA: sha}
+	decided := &Decided{What: what, Value: value, SHA: sha}
 	if err != nil {
 		decided.Problem = err.Error()
 	}

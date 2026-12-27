@@ -13,6 +13,7 @@ import (
 const (
 	widest   = 100 // from this width on, the two versions can be beside each other
 	diffHead = 3   // the lines above the diff
+	both     = 16  // from this height on, a finding can be under its diff
 )
 
 // diff is the screen that compares two points of a feature.
@@ -237,8 +238,16 @@ func (d diff) columns() int { return max(d.width, narrowest) }
 // beside says if the two versions are beside each other.
 func (d diff) beside() bool { return d.split && d.width >= widest }
 
-// rows is what the lines above the diff and the footer leave.
-func (d diff) rows() int { return max(d.height-diffHead-1, 1) }
+// rows is what the lines above the diff, the finding and the footer leave.
+func (d diff) rows() int { return max(d.height-diffHead-d.below()-1, 1) }
+
+// below is how many lines the finding has under its diff.
+func (d diff) below() int {
+	if d.finding == nil || d.height < both {
+		return 0
+	}
+	return d.height/3 + 1
+}
 
 // lastTop is the offset that shows the last page.
 func (d diff) lastTop() int { return max(len(d.layout.rows)-d.rows(), 0) }

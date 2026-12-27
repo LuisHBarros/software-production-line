@@ -54,6 +54,7 @@ type decision struct {
 	writing  *writing // the decision that spl writes now, or nil
 	quitting bool     // after that
 	half     error    // of the last decision, if it could not be taken back completely
+	last     *made    // the decision before, if the person still sees the same files after it
 
 	// The number of the last request. An answer to an earlier one comes too late.
 	asked int
@@ -84,6 +85,12 @@ func (w *writing) wait() decidedMsg {
 
 // done is the last decision, and what went wrong after its commit.
 type done struct{ text, problem string }
+
+// made is a decision about the finding that is on the screen.
+type made struct {
+	done
+	value string
+}
 
 // choice is a value with its key.
 type choice struct {
@@ -127,12 +134,27 @@ func (d decision) set(msg questionMsg) decision {
 	}
 	d.unseen = before != nil && !slices.Equal(before.Files, d.question.Files)
 	d.sheet = nil
-	d = d.arrange()
+	return d.arrange().home()
+}
+
+// home goes to what the decision is about, or to what the person has to know before that.
+func (d decision) home() decision {
+	if d.sheet == nil {
+		return d
+	}
 	d.offset = 0
-	if d.notice == "" && d.question.Note == "" {
+	if d.notice == "" && d.question.Note == "" && d.problem() == "" {
 		d.offset = min(d.start, d.sheet.lastTop(d.rows()))
 	}
 	return d
+}
+
+// problem is what went wrong after the commit of the last decision, or empty.
+func (d decision) problem() string {
+	if d.last == nil {
+		return ""
+	}
+	return d.last.problem
 }
 
 func (d decision) resize(width, height int) decision {
@@ -163,6 +185,9 @@ func (d decision) newSheet() (s *sheet, start int) {
 	width := inner(s.width)
 	if d.notice != "" {
 		s.box("Nothing was decided", func() { s.lines(entry(bad, "✗ ", d.notice, width)...) })
+	}
+	if problem := d.problem(); problem != "" {
+		s.box("Decided", func() { s.lines(entry(bad, "✗ ", problem, width)...) })
 	}
 	if d.question.Note != "" {
 		s.box("Before you approve", func() { s.lines(app.Wrap(d.question.Note, width)...) })
@@ -205,14 +230,20 @@ func (d decision) rows() int {
 	return max(rows, 1)
 }
 
-// values are the ones that a key gives now.
+// values are the ones that a key gives now. The last one is not among them, so a key that is held down decides once.
 func (d decision) values() []app.Choice {
 	if !d.ready() || d.unseen || d.writing != nil {
 		return nil
 	}
+	again := d.last != nil && d.last.value == d.question.Value
 	return slices.DeleteFunc(slices.Clone(d.question.Choices), func(one app.Choice) bool {
-		return d.only != "" && one.Value != d.only
+		return d.only != "" && one.Value != d.only || again && one.Value == d.last.value
 	})
+}
+
+// takes says if a key decides now.
+func (d decision) takes(msg tea.KeyPressMsg) bool {
+	return slices.ContainsFunc(d.values(), func(one app.Choice) bool { return key.Matches(msg, choices[one.Value].key) })
 }
 
 // press handles a key. It returns false for one that leaves the screen.
@@ -227,7 +258,7 @@ func (d decision) press(msg tea.KeyPressMsg) (next decision, cmd tea.Cmd, stays 
 		return d, nil, true
 	case d.unseen && key.Matches(msg, openKey):
 		d.unseen, d.notice = false, ""
-		return d.arrange(), nil, true
+		return d.arrange().home(), nil, true
 	}
 	for _, one := range d.values() {
 		if !key.Matches(msg, choices[one.Value].key) {
@@ -310,7 +341,7 @@ func (d decision) decide(value string) (decision, tea.Cmd) {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	now := &writing{stop: stop, done: make(chan struct{})}
-	d.writing, d.notice, d.half = now, "", nil
+	d.writing, d.notice, d.half, d.last = now, "", nil, nil
 	question := d.question
 	// The app runs a command only as long as it is there itself.
 	go func() {
@@ -330,12 +361,39 @@ func (d decision) refused(err error) (decision, tea.Cmd) {
 	return d.read()
 }
 
-func (d decision) view() string {
-	title := d.question.What + dot + "now " + known(&d.question.Value, "")
-	if d.writing != nil {
-		title = "Writing the decision…"
+// after shows the files again as they are after a decision about a part of them.
+func (d decision) after(last made) (decision, tea.Cmd) {
+	d.writing, d.question, d.sheet, d.last = nil, nil, nil, &last
+	return d.read()
+}
+
+func (d decision) title() string {
+	switch {
+	case d.writing != nil:
+		return "Writing the decision…"
+	case d.last != nil:
+		return "✓ " + d.last.text
+	case d.question != nil:
+		return app.Visible(d.question.What + dot + "now " + known(&d.question.Value, ""))
 	}
-	title = ansi.Truncate(app.Visible(title), max(d.width, narrowest), "…")
+	return "The finding"
+}
+
+// panel is the finding under its diff: a line that says what it is about, and the rows that fit.
+func (d decision) panel() string {
+	width := max(d.width, narrowest)
+	rule := ansi.Truncate("── "+d.title()+" ", width, "…")
+	text := bold.Render(rule) + faint.Render(strings.Repeat("─", max(width-lipgloss.Width(rule), 0))) + "\n"
+	if d.ready() {
+		return text + d.sheet.view(d.offset, d.rows(), none)
+	}
+	lines := d.body(width)
+	lines = lines[:min(len(lines), d.rows())]
+	return text + strings.Join(lines, "\n") + strings.Repeat("\n", d.rows()-len(lines))
+}
+
+func (d decision) view() string {
+	title := ansi.Truncate(d.title(), max(d.width, narrowest), "…")
 	text := bold.Render(title) + "\n" + d.sheet.view(d.offset, d.rows(), none)
 	if d.typing() {
 		asks := bold.Render(choices[d.value].asks)
@@ -368,14 +426,19 @@ func (d decision) hints(overflows bool) []key.Binding {
 	case d.unseen:
 		return []key.Binding{hint("enter", "decide on the new version"), back, quitHint}
 	}
-	var hints []key.Binding
-	for _, one := range d.values() {
-		hints = append(hints, hint(choices[one.Value].name, choices[one.Value].does))
-	}
+	hints := d.valueHints()
 	if d.width >= widest {
 		hints = append(hints, hint("↑/↓", "scroll"), hint("tab", "file"))
 	}
 	return append(hints, back, helpHint, quitHint)
+}
+
+func (d decision) valueHints() []key.Binding {
+	var hints []key.Binding
+	for _, one := range d.values() {
+		hints = append(hints, hint(choices[one.Value].name, choices[one.Value].does))
+	}
+	return hints
 }
 
 // openDecision opens the decision that comes next.
@@ -383,7 +446,7 @@ func (m model) openDecision() (model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.deciding, m.offset = true, 0
 	m.decision, cmd = m.decision.open(m.directory, m.status.Next.File, m.status.Next.Of)
-	return m, cmd
+	return m.fit(), cmd
 }
 
 // canDecide says if the next action is a decision that has a screen.
@@ -408,12 +471,23 @@ func (m model) setDecided(msg decidedMsg) (tea.Model, tea.Cmd) {
 		m.decision, cmd = m.decision.refused(msg.err)
 	} else {
 		m.decided = done{fmt.Sprintf("docs: %s (%.10s)", msg.decided.What, msg.decided.SHA), msg.decided.Problem}
-		m.deciding, m.decision.writing = false, nil
-		m, cmd = m.read(m.wanted)
+		m, cmd = m.goOn(msg.decided.Value)
 		quitting = quitting || m.alone
 	}
 	if quitting {
 		return m, tea.Quit
 	}
 	return m, cmd
+}
+
+// goOn goes back to the screen under the decision, and reads it again. The diff of a finding stays as it is.
+func (m model) goOn(value string) (model, tea.Cmd) {
+	m.deciding, m.decision.writing = false, nil
+	if !m.comparing {
+		return m.read(m.wanted)
+	}
+	var question, review tea.Cmd
+	m.decision, question = m.decision.after(made{m.decided, value})
+	m.findings, review = m.findings.readReview()
+	return m.fit(), tea.Batch(question, review)
 }

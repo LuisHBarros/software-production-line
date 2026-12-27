@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"slices"
+
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	"charm.land/lipgloss/v2"
@@ -159,6 +161,14 @@ var diffHelp = [][2]string{
 	helpOfHelp, helpOfQuit,
 }
 
+// findingHelp is the same for the screen with the diff of a finding.
+var findingHelp = append([][2]string{
+	{"a", "approve the finding, and commit the review"},
+	{"r", "reject it"},
+	{"d", "defer it"},
+	{"enter", "show all of the review, or take the chosen point"},
+}, slices.DeleteFunc(slices.Clone(diffHelp), func(line [2]string) bool { return line[0] == "enter" })...)
+
 // hint is a key in the footer.
 func hint(name, does string) key.Binding {
 	return key.NewBinding(key.WithKeys(name), key.WithHelp(name, does))
@@ -169,13 +179,13 @@ func (m model) footer(overflows bool) string {
 	switch {
 	case m.help:
 		hints = append(scrollHint(overflows), hint("?", "close"), quitHint)
+	case m.deciding, m.decision.writing != nil:
+		hints = m.decision.hints(overflows)
 	case m.comparing:
 		if m.diff.search.typing {
 			return m.diff.search.line(m.width)
 		}
-		hints = append(m.diff.hints(overflows), helpHint, quitHint)
-	case m.deciding:
-		hints = m.decision.hints(overflows)
+		hints = m.diffHints(overflows)
 	case m.reviewing:
 		hints = append(m.findings.hints(overflows, m.width), helpHint, quitHint)
 	case m.measuring:
@@ -295,6 +305,22 @@ func (a attempt) hints(overflows bool) []key.Binding {
 		hints = append(hints, hint("d", "diff"))
 	}
 	return hints
+}
+
+// diffHints are those of the decision, if there is one beside the diff.
+func (m model) diffHints(overflows bool) []key.Binding {
+	d := m.diff
+	if d.ready() && d.below() > 0 && m.decision.unseen {
+		return m.decision.hints(overflows)
+	}
+	decides := m.decision.valueHints()
+	if !d.ready() || d.below() == 0 || d.search.text != "" || len(decides) == 0 {
+		return append(d.hints(overflows), helpHint, quitHint)
+	}
+	if d.width >= widest {
+		decides = append(decides, hint("enter", "review"), hint("tab", "hunk"), hint("/", "search"))
+	}
+	return append(decides, hint("esc", "back"), helpHint, quitHint)
 }
 
 // hints fit in 60 columns with those for the help and to quit. The help has the other keys.

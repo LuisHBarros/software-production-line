@@ -127,8 +127,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.diff, _ = m.diff.update(msg)
 		m.metrics = m.metrics.resize(msg.Width, msg.Height)
-		m.decision = m.decision.resize(msg.Width, msg.Height)
-		m = m.scroll(0)
+		m = m.fit().scroll(0)
 	case statusMsg:
 		m = m.set(msg)
 	case reviewMsg:
@@ -203,14 +202,15 @@ func (m model) pressCover(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // pressTop handles a key on the one of these screens that the person sees.
 func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	switch {
-	case m.comparing:
-		var cmd tea.Cmd
-		m.diff, cmd, m.comparing = m.diff.press(msg)
-		return m, cmd
 	case m.deciding:
 		var cmd tea.Cmd
 		m.decision, cmd, m.deciding = m.decision.press(msg)
+		if !m.deciding {
+			m = m.fit()
+		}
 		return m, cmd
+	case m.comparing:
+		return m.pressDiff(msg)
 	case m.reviewing:
 		return m.pressFindings(msg)
 	}
@@ -264,10 +264,43 @@ func (m model) pressFindings(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		m.comparing = true
 		m.findings.asked++ // points that are still being read would hide the findings later
 		m.diff, cmd = m.diff.openFinding(m.directory, m.findings.feature, *m.findings.review, *finding)
-		return m, cmd
+		var question tea.Cmd
+		m.decision, question = m.decision.open(m.directory, m.findings.review.File, finding.ID)
+		return m.fit(), tea.Batch(cmd, question)
 	}
 	m.findings, cmd, m.reviewing = m.findings.press(msg)
 	return m, cmd
+}
+
+// pressDiff handles a key on the screen with the diff. If it is the one of a finding, some keys are for the decision
+// about that: those that decide, while the finding is on the screen too, and the one that shows all of it.
+func (m model) pressDiff(msg tea.KeyPressMsg) (model, tea.Cmd) {
+	var cmd tea.Cmd
+	if m.diff.finding != nil && m.diff.ready() && !m.diff.search.typing {
+		onScreen := m.diff.below() > 0
+		switch {
+		case onScreen && (m.decision.takes(msg) || m.decision.unseen && key.Matches(msg, openKey)):
+			m.diff.pointsAsked++ // points that are still being read would hide what becomes of the decision
+			m.decision, cmd, _ = m.decision.press(msg)
+			return m, cmd
+		case key.Matches(msg, openKey):
+			m.diff.pointsAsked++
+			m.deciding = true
+			return m.fit(), nil
+		}
+	}
+	m.diff, cmd, m.comparing = m.diff.press(msg)
+	return m, cmd
+}
+
+// fit gives the decision its room: the whole screen, or what the diff leaves for a finding.
+func (m model) fit() model {
+	if below := m.diff.below(); m.comparing && !m.deciding && below > 0 {
+		m.decision = m.decision.resize(m.width, below+1).home()
+		return m
+	}
+	m.decision = m.decision.resize(m.width, m.height)
+	return m
 }
 
 // move goes to another feature, or scrolls if there is none to choose.
@@ -283,11 +316,11 @@ func (m model) move(by int) model {
 func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
 	var err error
 	switch {
+	case m.deciding:
+		err = m.decision.err
 	case m.comparing && m.diff.picker == nil:
 		err = m.diff.err
 	case m.comparing:
-	case m.deciding:
-		err = m.decision.err
 	case m.measuring:
 		err = m.metrics.problem()
 	case m.findings.picker == nil:
