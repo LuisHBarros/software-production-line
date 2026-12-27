@@ -10,6 +10,7 @@ import (
 
 // Review is what the review of a feature found, compared with a later point.
 type Review struct {
+	File         string // from the root of the project
 	Reviewed, To Point
 	Findings     []Finding
 }

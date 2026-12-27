@@ -23,10 +23,9 @@ var (
 	ctrlS = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 )
 
-// proposed is the Go fixture with a plan that waits for a person, who sits at a terminal.
-func proposed(t *testing.T) string {
+// atTerminal gives the test a terminal as its input, as a person has it.
+func atTerminal(t *testing.T) {
 	t.Helper()
-	project := ready(t)
 	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +36,13 @@ func proposed(t *testing.T) string {
 		os.Stdin = before
 		terminal.Close()
 	})
+}
+
+// proposed is the Go fixture with a plan that waits for a person, who sits at a terminal.
+func proposed(t *testing.T) string {
+	t.Helper()
+	project := ready(t)
+	atTerminal(t)
 	replace(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED")
 	commit(t, project, "docs: propose")
 	replace(t, project, planFile, "## Problem\n", "## Problem\n\nMore than before.\n")
