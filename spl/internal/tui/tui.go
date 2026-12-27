@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"os"
 	"slices"
 
 	"charm.land/bubbles/v2/key"
@@ -37,8 +38,10 @@ type model struct {
 	diff      diff
 	deciding  bool // the screen is a decision
 	decision  decision
-	alone     bool   // there is only that one, and the app ends after it
-	decided   string // the last decision, until the person goes on
+	alone     bool // there is only that one, and the app ends after it
+	decided   done // the last decision, until the person goes on
+
+	stopped os.Signal // what ends the app, or nil
 }
 
 // New is the app for the project that has this directory.
@@ -140,6 +143,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.decision = m.decision.set(msg)
 	case decidedMsg:
 		return m.setDecided(msg)
+	case stopMsg:
+		m.stopped = msg.signal
+		return m.quit()
 	case tea.KeyPressMsg:
 		return m.press(msg)
 	default:
@@ -157,9 +163,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	typing := m.comparing && m.diff.search.typing || m.deciding && m.decision.typing()
 	switch {
-	case m.deciding && m.decision.stop != nil:
-		return m.pressWriting(msg)
-	case key.Matches(msg, stopKey), key.Matches(msg, quitKey) && !typing:
+	case key.Matches(msg, stopKey):
+		return m.quit()
+	case m.decision.writing != nil: // no other key does something now
+		return m, nil
+	case key.Matches(msg, quitKey) && !typing:
 		return m, tea.Quit
 	case key.Matches(msg, helpKey) && !typing, m.help && key.Matches(msg, backKey):
 		m.help, m.offset = !m.help, 0
@@ -211,7 +219,7 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 
 func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	m.decided = ""
+	m.decided = done{}
 	switch {
 	case key.Matches(msg, openKey) && m.canDecide():
 		return m.openDecision()

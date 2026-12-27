@@ -1,6 +1,7 @@
 package main_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -83,7 +84,9 @@ func TestDecideNeedsATerminalForTheOutput(t *testing.T) {
 	person, input := terminal(t)
 	defer input.Close()
 	person.WriteString("a")
-	cmd := exec.Command(program, "decide", planFile, "Status", "APPROVED")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, "decide", planFile, "Status", "APPROVED")
 	cmd.Dir, cmd.Stdin = project, input
 	out, err := cmd.CombinedOutput()
 	if err == nil || string(out) != "spl: the output is no terminal, so nobody can see what they decide\n" {
@@ -172,6 +175,50 @@ func TestStoppingSplDuringADecision(t *testing.T) {
 	}
 }
 
+// The program that has the terminal, like a shell, can live on after the terminal. Then spl gets no signal, and the
+// decision can also go on to its end. Only a half of it would be wrong.
+func TestTheTerminalIsGoneDuringADecision(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
+	begun := filepath.Join(t.TempDir(), "begun")
+	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\ntouch "+begun+"\nsleep 2\n")
+	_, code := inTerminal(t, project, "/bin/sh", "approve", func(person *os.File, _ *os.Process) {
+		person.WriteString("a")
+		for end := time.Now().Add(20 * time.Second); !exists(begun) && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		person.Close()
+	}, "-c", `trap : HUP; "$0" "$@"; exit $?`, program, "decide", planFile, "Status", "APPROVED")
+	if code != 1 || !exists(begun) {
+		t.Errorf("exit code %d", code)
+	}
+	head := git(t, "-C", project, "rev-parse", "HEAD")
+	expect(t, "the changes", git(t, "-C", project, "status", "--porcelain"), "")
+	time.Sleep(2500 * time.Millisecond)
+	expect(t, "HEAD later", git(t, "-C", project, "rev-parse", "HEAD"), head)
+}
+
+// If somebody makes another file of it in the meantime, spl cannot take the decision back, and the person has to look.
+func TestADecisionThatCannotBeTakenBack(t *testing.T) {
+	program := build(t)
+	project := quick(t)
+	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
+	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\necho 'Status: another plan' >"+planFile+"\nexit 1\n")
+	seen := false
+	out, code := inTerminal(t, project, program, "approve", func(person *os.File, _ *os.Process) {
+		person.WriteString("a")
+		time.Sleep(3 * time.Second)
+		person.WriteString("\x1b")
+		seen = true
+	}, "decide", planFile, "Status", "APPROVED")
+	if !seen || code != 1 || !strings.Contains(out, "spl: nothing was decided: ") ||
+		!strings.Contains(out, planFile+" stays as it is, so the decision can still be in it, without a commit") {
+		t.Errorf("exit code %d, it prints %q", code, out)
+	}
+	expect(t, "the plan", read(t, project+"/"+planFile), "Status: another plan\n")
+}
+
 func executable(t *testing.T, path, script string) {
 	t.Helper()
 	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(script), 0o755)); err != nil {
@@ -189,7 +236,8 @@ func TestDecideSaysWhatWentWrongAfterTheCommit(t *testing.T) {
 	program := build(t)
 	project := quick(t)
 	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
-	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\ntouch .git/index.lock\n")
+	executable(t, filepath.Join(project, ".git/hooks/pre-commit"), "#!/bin/sh\ntouch .git/index.lock\n"+
+		"if (read -r key </dev/tty) 2>&-; then exit 1; fi\n") // no key is for a hook
 	out, code := types(t, project, program, "a", planFile, "Status", "APPROVED")
 	sha := git(t, "-C", project, "log", "-1", "--format=%H")
 	if code != 0 || !strings.Contains(out, "docs: approve the plan of tips ("+sha[:10]+")\nspl: warning: ") ||

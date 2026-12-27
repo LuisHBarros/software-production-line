@@ -36,6 +36,7 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	git(t, root, "commit", "-qm", "more")
 	git(t, root, "config", "commit.cleanup", "strip")
 	write(t, root, fits, "changed\n")
+	git(t, root, "add", fits)
 	write(t, root, odd, "new\n")
 	write(t, root, "README.md", "changed\n")
 	write(t, root, "bill.go", "package bill\n")
@@ -54,7 +55,7 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	if got := git(t, root, "log", "-1", "--format=%B"); got != strings.TrimSpace(message) {
 		t.Errorf("the message is %q, want %q", got, message)
 	}
-	if got := git(t, root, "-c", "core.quotePath=false", "status", "--porcelain"); got != "M bill.go\n M \"docs/ünusual (1)x.md\"" {
+	if got := git(t, root, "-c", "core.quotePath=false", "status", "--porcelain"); got != "M bill.go\nM  \"docs/ünusual (1)x.md\"" {
 		t.Errorf("the other changes are %q", got)
 	}
 }
@@ -71,12 +72,13 @@ func TestCommitTakesNothingFromTheDisk(t *testing.T) {
 	for _, file := range []string{"README.md", "new.md", "run.sh"} {
 		write(t, root, file, "nobody saw it\n")
 	}
+	write(t, root, ".git/info/attributes", "new.md text\n")
 	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x",
-		[]gitx.Content{{Name: "README.md", Text: "seen\n"}, {Name: "new.md", Text: "new\n"}, {Name: "run.sh", Text: "run\n"}})
+		[]gitx.Content{{Name: "README.md", Text: "seen\n"}, {Name: "new.md", Text: "new\r\nfile\r\n"}, {Name: "run.sh", Text: "run\n"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for file, want := range map[string]string{"README.md": "seen", "new.md": "new", "run.sh": "run"} {
+	for file, want := range map[string]string{"README.md": "seen", "new.md": "new\nfile", "run.sh": "run"} {
 		if got := git(t, root, "show", sha+":"+file); got != want {
 			t.Errorf("%s has %q in the commit, want %q", file, got, want)
 		}
@@ -98,7 +100,7 @@ func TestTheHooksOfACommit(t *testing.T) {
 	root := testrepo.New(t, "go")
 	head := git(t, root, "rev-parse", "HEAD")
 	commit := func() (string, error) {
-		return gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+		return gitx.Repository{Root: root}.Commit(context.Background(), "docs: x\n", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
 	}
 	refuses := func(want string) {
 		t.Helper()
@@ -141,6 +143,26 @@ func TestNoCommitInTheMiddleOfAnotherOne(t *testing.T) {
 			t.Errorf("%s: the error is %v", name, err)
 		}
 		git(t, root, "update-ref", "-d", name)
+	}
+}
+
+// Git signs the commits of the person if they want that, and spl does too.
+func TestASignedCommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	program := filepath.Join(t.TempDir(), "gpg")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\ncat >&-\necho '[GNUPG:] SIG_CREATED ' >&2\necho signed by a test\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "config", "gpg.program", program)
+	for _, signs := range []string{"false", "true"} {
+		git(t, root, "config", "commit.gpgSign", signs)
+		sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x\n", []gitx.Content{{Name: "README.md", Text: signs + "\n"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(git(t, root, "cat-file", "commit", sha), "gpgsig signed by a test"); got != (signs == "true") {
+			t.Errorf("commit.gpgSign=%s: the commit is signed: %t", signs, got)
+		}
 	}
 }
 

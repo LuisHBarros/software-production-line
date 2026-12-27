@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,7 +26,7 @@ func Decide(directory, file, of, value string) tea.Model {
 // Decided says what the person decided there, or is empty.
 func Decided(ended tea.Model) string {
 	if m, ok := ended.(model); ok {
-		return m.decided
+		return m.decided.text
 	}
 	return ""
 }
@@ -50,8 +51,9 @@ type decision struct {
 	reason  textarea.Model
 	missing bool // they wanted to go on without one
 
-	stop     context.CancelFunc // takes back what is being written, and is nil if that is nothing
-	quitting bool               // after that
+	writing  *writing // the decision that spl writes now, or nil
+	quitting bool     // after that
+	half     error    // of the last decision, if it could not be taken back completely
 
 	// The number of the last request. An answer to an earlier one comes too late.
 	asked int
@@ -67,6 +69,21 @@ type decidedMsg struct {
 	decided *app.Decided
 	err     error
 }
+
+// writing is a decision on its way into Git. It goes on when the app ends, so somebody has to wait for it.
+type writing struct {
+	stop   context.CancelFunc // takes it back, if that is still possible
+	done   chan struct{}
+	answer decidedMsg
+}
+
+func (w *writing) wait() decidedMsg {
+	<-w.done
+	return w.answer
+}
+
+// done is the last decision, and what went wrong after its commit.
+type done struct{ text, problem string }
 
 // choice is a value with its key.
 type choice struct {
@@ -177,7 +194,7 @@ func styled(style lipgloss.Style, lines []string) []string {
 
 func (d decision) ready() bool { return d.err == nil && d.question != nil }
 
-func (d decision) typing() bool { return d.ready() && d.value != "" && d.stop == nil }
+func (d decision) typing() bool { return d.ready() && d.value != "" && d.writing == nil }
 
 // rows is what the title, the reason and the footer leave for the files.
 func (d decision) rows() int {
@@ -190,7 +207,7 @@ func (d decision) rows() int {
 
 // values are the ones that a key gives now.
 func (d decision) values() []app.Choice {
-	if !d.ready() || d.unseen || d.stop != nil {
+	if !d.ready() || d.unseen || d.writing != nil {
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(d.question.Choices), func(one app.Choice) bool {
@@ -292,24 +309,30 @@ func (d decision) decide(value string) (decision, tea.Cmd) {
 		reason = d.reason.Value()
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	d.stop, d.notice = stop, ""
+	now := &writing{stop: stop, done: make(chan struct{})}
+	d.writing, d.notice, d.half = now, "", nil
 	question := d.question
-	return d, func() tea.Msg {
+	// The app runs a command only as long as it is there itself.
+	go func() {
+		defer close(now.done)
 		defer stop()
-		decided, err := question.Decide(ctx, value, reason)
-		return decidedMsg{decided, err}
-	}
+		now.answer.decided, now.answer.err = question.Decide(ctx, value, reason)
+	}()
+	return d, func() tea.Msg { return now.wait() }
 }
 
 // refused shows why nothing was decided, and the files as they are now.
 func (d decision) refused(err error) (decision, tea.Cmd) {
-	d.stop, d.value, d.notice = nil, "", err.Error()
+	d.writing, d.value, d.notice = nil, "", err.Error()
+	if errors.Is(err, app.ErrHalf) {
+		d.half = err
+	}
 	return d.read()
 }
 
 func (d decision) view() string {
 	title := d.question.What + dot + "now " + known(&d.question.Value, "")
-	if d.stop != nil {
+	if d.writing != nil {
 		title = "Writing the decision…"
 	}
 	title = ansi.Truncate(app.Visible(title), max(d.width, narrowest), "…")
@@ -336,7 +359,7 @@ func (d decision) body(width int) []string {
 func (d decision) hints(overflows bool) []key.Binding {
 	back := hint("esc", "back")
 	switch {
-	case d.stop != nil:
+	case d.writing != nil:
 		return []key.Binding{hint("ctrl+c", "take it back and quit")}
 	case d.typing():
 		return []key.Binding{hint("ctrl+s", "commit"), hint("enter", "new line"), hint("esc", "back")}
@@ -368,12 +391,13 @@ func (m model) canDecide() bool {
 	return !m.help && m.err == nil && m.status != nil && m.status.Next != nil && m.status.Next.File != ""
 }
 
-// pressWriting handles a key while spl writes a decision. Quitting in the middle would leave a half of it.
-func (m model) pressWriting(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if key.Matches(msg, stopKey) {
-		m.decision.stop()
-		m.decision.quitting = true
+// quit ends the app. While spl writes a decision, it takes that back first, because half of it would be left.
+func (m model) quit() (tea.Model, tea.Cmd) {
+	if m.decision.writing == nil {
+		return m, tea.Quit
 	}
+	m.decision.writing.stop()
+	m.decision.quitting = true
 	return m, nil
 }
 
@@ -383,8 +407,8 @@ func (m model) setDecided(msg decidedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		m.decision, cmd = m.decision.refused(msg.err)
 	} else {
-		m.decided = fmt.Sprintf("docs: %s (%.10s)", msg.decided.What, msg.decided.SHA)
-		m.deciding, m.decision.stop = false, nil
+		m.decided = done{fmt.Sprintf("docs: %s (%.10s)", msg.decided.What, msg.decided.SHA), msg.decided.Problem}
+		m.deciding, m.decision.writing = false, nil
 		m, cmd = m.read(m.wanted)
 		quitting = quitting || m.alone
 	}

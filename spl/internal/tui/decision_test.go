@@ -185,7 +185,7 @@ func TestADecisionWithAProblem(t *testing.T) {
 	}
 	p.press(letter('a'))
 	contains(t, message(t, project), "docs: approve the plan of tips")
-	contains(t, p.screen(), "Decided", "docs: approve the plan of tips (", "index.lock", "git reset")
+	contains(t, p.screen(), "Decided", "docs: approve the plan of tips (", "✗ the index still has the old text")
 	lacks(t, p.screen(), "Nothing was decided", "hook")
 }
 

@@ -87,8 +87,12 @@ func (m model) body() (lines []string, chosen int) {
 	}
 	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next))
 	lines = append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...)
-	if m.decided != "" {
-		lines = append(lines, panel{"Decided", app.Wrap(m.decided, inner(width))}.draw(width)...)
+	if m.decided.text != "" {
+		text := app.Wrap(m.decided.text, inner(width))
+		if m.decided.problem != "" {
+			text = append(text, entry(bad, "✗ ", m.decided.problem, inner(width))...)
+		}
+		lines = append(lines, panel{"Decided", text}.draw(width)...)
 	}
 	return lines, 0
 }

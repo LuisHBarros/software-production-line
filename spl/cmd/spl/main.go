@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
@@ -52,7 +51,11 @@ func inTerminal() bool {
 }
 
 func home(stderr io.Writer) int {
-	if _, err := tea.NewProgram(tui.New(".")).Run(); err != nil {
+	decided, err := tui.Run(tui.New("."))
+	if err != nil {
+		if decided != "" {
+			say(stderr, "the last decision is in Git: %s", decided)
+		}
 		return failed(stderr, err)
 	}
 	return 0

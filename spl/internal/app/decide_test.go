@@ -380,7 +380,7 @@ func TestAHookThatChangesTheCommit(t *testing.T) {
 	r.hook("mkdir -p out; echo x >out/x.txt; git add out/x.txt; rm -r out")
 	r.refuses(r.asks(planFile, "Status"), "APPROVED", "", "a hook of the project changed what the commit would have: out/x.txt")
 
-	r.hook("sed -i 's/^# Plan.*/# The plan/' " + planFile + "; git add " + planFile)
+	r.hook("sed 's/^# Tips$/# The plan/' " + planFile + " >plan.tmp; cat plan.tmp >" + planFile + "; rm plan.tmp; git add " + planFile)
 	head := r.says("rev-parse", "HEAD")
 	_, err := r.asks(planFile, "Status").Decide(context.Background(), "APPROVED", "")
 	if err == nil || !strings.Contains(err.Error(), "a hook of the project changed what the commit would have: "+planFile) || r.says("rev-parse", "HEAD") != head {

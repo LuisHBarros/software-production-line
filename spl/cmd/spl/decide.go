@@ -3,10 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 	"github.com/LuisHBarros/software-production-line/spl/internal/tui"
@@ -29,16 +28,18 @@ func decide(args []string, stdout, stderr *os.File) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	ended, err := tea.NewProgram(tui.Decide(".", file, of, value)).Run()
-	if err != nil {
-		return failed(stderr, err)
-	}
-	decided := tui.Decided(ended)
-	if decided == "" {
+	decided, err := tui.Run(tui.Decide(".", file, of, value))
+	switch {
+	case decided == "" && err == nil:
 		return failed(stderr, errors.New("nothing was decided"))
+	case decided == "":
+		return failed(stderr, fmt.Errorf("nothing was decided: %w", err))
 	}
 	if err := show(stdout, "%s\n", decided); err != nil {
 		return failed(stderr, err)
+	}
+	if err != nil { // the decision is in Git nevertheless
+		say(stderr, "warning: %v", err)
 	}
 	return 0
 }

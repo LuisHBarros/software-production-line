@@ -286,10 +286,14 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	}
 	what := verbs[value] + " " + Visible(q.What)
 	sha, err := q.commit(ctx, text, "docs: "+what+q.body(value, reason))
-	if err != nil {
+	if sha == "" {
 		return nil, err
 	}
-	return &Decided{What: what, SHA: sha}, nil
+	decided := &Decided{What: what, SHA: sha}
+	if err != nil {
+		decided.Problem = err.Error()
+	}
+	return decided, nil
 }
 
 func (q *Question) allows(value, reason string) error {
@@ -400,7 +404,8 @@ func (q *Question) body(value, reason string) string {
 	return text + "\n"
 }
 
-// commit writes the text, checks the artifacts and commits. If one of them fails, the file is as before.
+// commit writes the text, checks the artifacts and commits what was shown, whatever somebody saves from then on. If it
+// returns no SHA, the file is as before. With one, an error is about something after the commit.
 func (q *Question) commit(ctx context.Context, text, message string) (string, error) {
 	framework, err := FrameworkDir()
 	if err = errors.Join(err, ctx.Err()); err != nil {
@@ -413,30 +418,35 @@ func (q *Question) commit(ctx context.Context, text, message string) (string, er
 	if err == nil {
 		err = q.unchanged(text)
 	}
-	sha := ""
 	if err == nil {
-		sha, err = gitx.Repository{Root: q.root}.Commit(ctx, message, q.contents())
-	}
-	if err == nil || sha != "" { // with an error the commit is there, and has something else too
-		return sha, err
+		contents := q.contents()
+		contents[0].Text = text
+		var sha string
+		if sha, err = (gitx.Repository{Root: q.root}).Commit(ctx, message, contents); sha != "" {
+			return sha, err
+		}
 	}
 	return "", errors.Join(err, q.restore(text))
 }
+
+// ErrHalf means that a decision did not get into Git and could not be taken out of the file either.
+var ErrHalf = errors.New("so the decision can still be in it, without a commit")
 
 // restore takes the decision back. What somebody else has saved in the meantime stays.
 func (q *Question) restore(written string) error {
 	name := q.Files[0].Name
 	now, err := readRegular(q.root, name)
-	if err != nil {
-		return err
-	}
 	before := q.Files[0].Text
-	if now != written {
-		if before, err = artifacts.Decide(name, now, q.of, q.Value); err != nil {
-			return fmt.Errorf("%w. So the decision can still be in it, without a commit", err)
-		}
+	if err == nil && now != written {
+		before, err = artifacts.Decide(name, now, q.of, q.Value)
 	}
-	return q.write(before, func() error { return q.isStill(name, now) })
+	if err == nil {
+		err = q.write(before, func() error { return q.isStill(name, now) })
+	}
+	if err != nil {
+		return fmt.Errorf("%s stays as it is, %w: %w", name, ErrHalf, err)
+	}
+	return nil
 }
 
 // checkArtifacts runs scripts/artifacts.sh of the framework. The problems that it finds are the error.
