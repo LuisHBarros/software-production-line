@@ -141,6 +141,16 @@ test_passes_on_the_file_for_the_events_of_a_session() {
   printf '%s\n' "$T/a file" "$T/a file" none none | diff - "$STUB/seen" || fail "the file for the first two sessions"
 }
 
+# The loop goes to the root of the project, and the path is from where it started.
+test_the_file_for_the_events_of_a_session_can_have_a_relative_path() {
+  project
+  on test 'echo "$PL_SESSION_FILE" >"$STUB/seen"; write_test; commit test'
+  cd src
+  PL_SESSION_FILE=../../events ralph "$feature"
+  expect_done
+  [[ $(<"$STUB/seen") == "$PWD/../../events" ]] || fail "the whole path, not $(<"$STUB/seen")"
+}
+
 test_passes_on_arguments() {
   project
   ralph "$feature" -- --model big --note "two words" --agent x
