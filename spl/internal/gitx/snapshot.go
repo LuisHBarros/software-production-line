@@ -196,11 +196,10 @@ func (r Repository) ChangesSince(before *Snapshot) (*Changes, error) {
 	if now.Head != before.Head && !found.Rewritten {
 		found.Commits = strings.Fields(git.run("", false, "rev-list", "--reverse", "--topo-order", before.Head+".."+now.Head))
 	}
-	for _, name := range found.Committed {
-		if entry := before.files[name].entry; entry != "" && entry != hidden {
-			found.Earlier = append(found.Earlier, name)
-		}
-	}
+	found.Earlier = slices.DeleteFunc(slices.Clone(found.Committed), func(name string) bool {
+		entry := before.files[name].entry
+		return entry == "" || entry == hidden
+	})
 	for name, file := range now.files {
 		// A file that is as in the last commit changed only with the commits.
 		if file != before.files[name] && (file.entry != "" || !slices.Contains(found.Committed, name)) {
