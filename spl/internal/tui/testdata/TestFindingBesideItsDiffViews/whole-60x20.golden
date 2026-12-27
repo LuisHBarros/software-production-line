@@ -1,0 +1,20 @@
+R-001 of tips · now PENDING
+│ ### R-001 — Names has the same name twice if two rules   │
+│ share it                                                 │
+│                                                          │
+│ - Severity: P1                                           │
+│ - File: discount.go:22                                   │
+│ - Decision: PENDING                                      │
+│                                                          │
+│ **Problem** — Two rules can share a name.                │
+│ **Impact** — The bill lists it twice.                    │
+│                                                          │
+│ ### R-002 — Split loses cents                            │
+│                                                          │
+│ - Severity: P2                                           │
+│ - File: bill.go:8                                        │
+│ - Decision: APPROVED                                     │
+│                                                          │
+│ ### R-003 — Percent can be negative                      │
+│                                                          │
+a approve • r reject • d defer • esc back • ? help • q quit

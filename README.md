@@ -334,7 +334,7 @@ stage: read them, and revert what is wrong.
 | --- | --- | --- |
 | | Home | The next stage or decision, and what blocks it |
 | `d` | Diff | What the feature changes, or the difference between two other points |
-| `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line |
+| `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line, with the finding under it. See [Deciding](#deciding) |
 | `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
 
@@ -352,6 +352,12 @@ files as they will be committed, and these keys write the value, check it with `
 | `c` | `PROPOSED` | The requirements or the plan, to ask for changes | The same, with your text in the message |
 | `r` | `REJECTED` | All but `PROJECT.md` and fix tasks. The requirements and the plan need a reason | The same, with your reason in the message |
 | `d` | `DEFERRED` | A finding or a learning | That file |
+
+You can decide a finding next to its code too. Choose it in the findings (`f`) and press `enter`: the finding is under its
+diff, and `a`, `r` and `d` decide it there while the diff stays open. `enter` shows all of `REVIEW.md`, which is the file
+that gets into the commit, and has the same keys. In a terminal with fewer than 16 lines only that screen has them. If the
+file has other changes that are not committed yet, a line above the finding or the learning names them, because they get
+into the commit too.
 
 Fix tasks have no status: the commit is their approval. So for them the screen shows what is new in `TASKS.md` since the
 last commit, and `a` commits all of that together. It warns you if something else in the file changed too, and if the box

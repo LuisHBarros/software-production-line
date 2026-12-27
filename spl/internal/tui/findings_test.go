@@ -148,9 +148,10 @@ func TestAFindingSideBySide(t *testing.T) {
 
 // The unified view has a row more above the line, so that it would leave the screen.
 func TestTheLineOfAFindingStaysOnTheScreen(t *testing.T) {
-	p := review(t, reviewed(t), size{100, 26})
+	p := review(t, reviewed(t), size{100, 40})
 	p.press(enter, letter('s'), left)
-	contains(t, p.row(p.size.height-2), "22  >")
+	contains(t, p.row(firstRow+21), "22  >") // the finding is below that
+	contains(t, p.row(firstRow+22), "── R-001 of tips")
 	p.press(letter('s'))
 	contains(t, p.marked(), "22 23  >")
 

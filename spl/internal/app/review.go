@@ -10,6 +10,7 @@ import (
 
 // Review is what the review of a feature found, compared with a later point.
 type Review struct {
+	File         string // from the root of the project
 	Reviewed, To Point
 	Findings     []Finding
 }
@@ -54,7 +55,7 @@ func ReadReview(ctx context.Context, directory, feature string, to *Point) (*Rev
 	if to == nil {
 		to = &points[named(diffs.Head)]
 	}
-	review := &Review{Reviewed: points[reviewed], To: *to}
+	review := &Review{File: feature + "/" + reviewName, Reviewed: points[reviewed], To: *to}
 	found, err := diffs.Findings(root, feature, review.Reviewed.asDiffs(), to.asDiffs())
 	for _, finding := range found {
 		review.Findings = append(review.Findings, Finding{

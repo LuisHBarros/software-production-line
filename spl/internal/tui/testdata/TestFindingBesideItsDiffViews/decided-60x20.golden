@@ -1,0 +1,20 @@
+Reviewed commit 0000000 → HEAD 0000000
+2/3 discount.go
+── R-001 stale · unified ───────────────────────────────────
+19 20   func Names(rules []Rule) []string {
+20 21       var names []string
+21 22       for _, rule := range rules {
+22 23  >        names = append(names, rule.Name)
+23 24       }
+24 25       return names
+25 26   }
+
+deleted old.go
+── ✓ docs: defer R-001 of tips (<SHA>) ── enter: more ─
+│ ### R-001 — Names has the same name twice if two rules   │
+│ share it                                                 │
+│                                                          │
+│ - Severity: P1                                           │
+│ - File: discount.go:22                                   │
+│ - Decision: DEFERRED                                     │
+a approve • r reject • esc back • ? help • q quit

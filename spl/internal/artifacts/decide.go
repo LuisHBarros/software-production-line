@@ -92,7 +92,7 @@ func (d *document) decisionOf(heading *regexp.Regexp, id, key string) (Decision,
 	default:
 		return Decision{}, fmt.Errorf("%s:%d: %s is already on line %d", d.file, found[1].Line, id, found[0].Line)
 	}
-	one := found[0]
+	one, end := found[0], found[0].end
 	if heading == learningTitle {
 		one = one.beforeItsSections()
 	}
@@ -103,7 +103,7 @@ func (d *document) decisionOf(heading *regexp.Regexp, id, key string) (Decision,
 	case strings.Contains(value.Text, "\n"):
 		return Decision{}, fmt.Errorf("%s:%d: %s has the line %q more than once", d.file, value.Line, id, key)
 	}
-	return Decision{Source: value.Source, Of: id, Value: value.Text}, nil
+	return Decision{Source: value.Source, Of: id, Value: value.Text, Title: one.title, End: end}, nil
 }
 
 // CriteriaIn has the acceptance criteria in the text of a plan or of requirements.
@@ -129,4 +129,51 @@ func trailersIn(message, name string) []string {
 		}
 	}
 	return values
+}
+
+// Besides names what differs between two texts of a file apart from the value of one decision in it: the IDs of the
+// findings or learnings, also of those that only one of them has, and at last an empty name for the lines outside of them.
+// Empty lines and the ends of lines do not count.
+func Besides(file, before, now, of string) []string {
+	old, ids := newDocument(file, before).partsWithout(of)
+	parts, more := newDocument(file, now).partsWithout(of)
+	for _, id := range ids {
+		if _, ok := parts[id]; !ok {
+			more = append(more, id)
+		}
+	}
+	var others []string
+	for _, id := range append(more, "") {
+		if old[id] != parts[id] {
+			others = append(others, id)
+		}
+	}
+	return others
+}
+
+// partsWithout has the text of each finding or learning, in the order of the IDs, and at an empty ID all other lines. The
+// value of one decision is not in it.
+func (d *document) partsWithout(of string) (parts map[string]string, ids []string) {
+	heading := learningTitle
+	if filepath.Base(d.file) == "REVIEW.md" {
+		heading = findingTitle
+	}
+	owners := make([]string, len(d.lines))
+	for _, one := range d.entries(heading) {
+		ids = append(ids, one.id)
+		for i := one.Line - 1; i < one.end; i++ {
+			owners[i] = one.id
+		}
+	}
+	decided := 0
+	if found, key, err := d.decision(of); err == nil && key != "" {
+		decided = found.Line
+	}
+	parts = map[string]string{}
+	for i, line := range d.lines {
+		if line = strings.TrimRight(line, "\r"); strings.TrimSpace(line) != "" && i != decided-1 {
+			parts[owners[i]] += line + "\n"
+		}
+	}
+	return parts, ids
 }

@@ -9,7 +9,6 @@ import (
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
 	"github.com/LuisHBarros/software-production-line/spl/internal/diffs"
-	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 )
 
 // TASKS.md has no status. A person approves its fix tasks by committing them, all together because they are in one file.
@@ -19,7 +18,7 @@ func (q *Question) isAboutTasks() bool { return path.Base(q.Files[0].Name) == ta
 // aboutTheTasks finds the fix tasks that are not in Git, and what else the commit would change.
 func (q *Question) aboutTheTasks() error {
 	file := q.Files[0]
-	before, err := q.committed()
+	before, _, err := q.committed()
 	if err != nil {
 		return err
 	}
@@ -49,24 +48,6 @@ func (q *Question) aboutTheTasks() error {
 		err = fmt.Errorf("Git sees no change in %s, so there is nothing to commit. Look for a filter in .gitattributes", file.Name)
 	}
 	q.Changes = newHunks(hunks)
-	return err
-}
-
-// committed is the text of TASKS.md in the last commit, and empty if it is not there.
-func (q *Question) committed() (string, error) {
-	text, _, err := gitx.Repository{Root: q.root}.File("HEAD", q.Files[0].Name)
-	return text, err
-}
-
-// isStillBefore says if the changes that the person saw are still those that the commit would have.
-func (q *Question) isStillBefore() error {
-	if !q.isAboutTasks() {
-		return nil
-	}
-	now, err := q.committed()
-	if err == nil && now != q.before {
-		err = fmt.Errorf("%s %w: there is another commit of it", q.Files[0].Name, ErrChanged)
-	}
 	return err
 }
 
