@@ -231,6 +231,25 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.decide(other+asked, "PROPOSED", "REJECTED")
 			s.expect("the second run", s.run(store.RunDone, nil), decision+"REJECTED", decision+"REJECTED of other")
 		},
+		"requests for changes, also without a change of the status": func(s *story) {
+			requests := func(subject, file string, trailers ...string) {
+				s.commit(subject, append(trailers, "Changes-Requested: "+file)...)
+			}
+			s.decide(plan, "APPROVED", "PROPOSED")
+			requests("first", plan)
+			s.expect("the first run", s.run(store.RunFailed, nil), decision+"first")
+			requests("second", plan)
+			requests("of a session", plan, trailer)
+			requests("of no plan", "bill.go")
+			requests("of no file", feature+"/none/PLAN.md")
+			s.commit("only words", "Changes-Requested")
+			s.decide(plan, "PROPOSED", "APPROVED")
+			requests("of what is approved", plan)
+			s.expect("the second run", s.run(store.RunDone, nil), decision+"second", manual+"of no plan", manual+"of no file",
+				manual+"only words", decision+"APPROVED", manual+"of what is approved")
+			s.git("rebase", "-q", "--force-rebase", "main")
+			s.expect("the run after a rebase", s.run(store.RunDone, nil))
+		},
 		"decisions of a session are none": func(s *story) {
 			s.decide(plan, "APPROVED", "PROPOSED", trailer)
 			s.decide(plan, "PROPOSED", "APPROVED", trailer)

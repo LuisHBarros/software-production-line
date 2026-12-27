@@ -32,6 +32,9 @@ type Next struct {
 	Task     string    `json:"task"`  // T03 or FIX-001, and empty if the stage has no task
 	Reason   string    `json:"reason"`
 	Blockers []Blocker `json:"blockers"`
+	// What a person decides next, for ReadQuestion. Both are empty if it is something else.
+	File string `json:"-"`
+	Of   string `json:"-"`
 }
 
 // Blocker is something that stops the next action.
