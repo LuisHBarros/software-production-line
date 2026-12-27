@@ -3,6 +3,7 @@ package workflow_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,7 @@ const (
 func TestWhatAStageMayLeave(t *testing.T) {
 	for name, test := range map[string]struct {
 		stage    string
+		before   func(r repo) // or nil
 		do       func(r repo)
 		problems []string // a part of each
 		missing  string
@@ -109,7 +111,7 @@ func TestWhatAStageMayLeave(t *testing.T) {
 			r.write(review, pending)
 			r.write("bill.go", "package bill")
 			r.save("")
-		}, problems: []string{", with changes in " + review + ", bill.go"}},
+		}, problems: []string{", with changes in " + review + ", bill.go, notes.md"}},
 		"a commit without files in stage 7": {stage: workflow.Verification, do: func(r repo) {
 			r.write(verification, "# Verification")
 			r.git("commit", "-q", "--allow-empty", "-m", "nothing")
@@ -131,7 +133,7 @@ func TestWhatAStageMayLeave(t *testing.T) {
 			r.git("commit", "-q", "--allow-empty", "-m", "one")
 		}, problems: []string{"the branch changed"}},
 		"rewritten history": {stage: workflow.ApplyLearning, do: func(r repo) { r.git("commit", "-q", "--amend", "-m", "one") },
-			problems: []string{"history was rewritten, with changes in notes.md"}, missing: "nothing was committed"},
+			problems: []string{"history was rewritten"}, missing: "nothing was committed"},
 		"a hook": {stage: workflow.Review, do: func(r repo) {
 			r.write(review, pending)
 			r.write(".git/hooks/pre-commit", "exit 0")
@@ -146,7 +148,30 @@ func TestWhatAStageMayLeave(t *testing.T) {
 		"a rejected learning, enforced": {stage: workflow.ApplyLearning, do: func(r repo) {
 			r.edit(learnings, "REJECTED", "ENFORCED")
 			r.save("")
-		}, problems: []string{"took back decisions of a person: L-002 REJECTED"}},
+		}, problems: []string{learnings + ": only stage 9 sets ENFORCED, and only for a learning that is APPROVED, but the session set it for L-002"}},
+		"a new learning, enforced": {stage: workflow.ApplyLearning, do: func(r repo) {
+			r.write(learnings, learned+"\n## L-003 — Three\n\n- Status: ENFORCED\n")
+			r.save("")
+		}, problems: []string{"the session set it for L-003"}},
+		"an approved learning, enforced in stage 8": {stage: workflow.Learn, do: func(r repo) { r.edit(learnings, "APPROVED", "ENFORCED") },
+			problems: []string{"the session set it for L-001"}},
+		"an approved learning, proposed again": {stage: workflow.ApplyLearning, do: func(r repo) {
+			r.edit(learnings, "APPROVED", "PROPOSED")
+			r.save("")
+		}, problems: []string{"took back decisions of a person: L-001 APPROVED"}},
+		"an approved learning, deleted": {stage: workflow.ApplyLearning, do: func(r repo) {
+			r.write(learnings, "# Engineering Learnings\n\n"+learned[strings.Index(learned, "## L-002"):])
+			r.save("")
+		}, problems: []string{"took back decisions of a person: L-001 APPROVED"}},
+		"the plan of another feature in stage 9": {stage: workflow.ApplyLearning, do: func(r repo) {
+			r.write(".production-line/features/other/PLAN.md", "- Status: APPROVED")
+			r.write(".production-line/features/other/notes.md", "x")
+			r.save("")
+		}, problems: []string{"changed protected files: .production-line/features/other/PLAN.md"}},
+		"what the person had written, in stage 9": {stage: workflow.ApplyLearning, before: func(r repo) { r.write("own.md", "mine") }, do: func(r repo) {
+			r.write("lint.yaml", "rule")
+			r.save("")
+		}, problems: []string{"committed changes that were there before the session: own.md"}},
 		"PROJECT.md that is still approved": {stage: workflow.Discovery, do: func(r repo) { r.edit(projectFile, "- Allowed commands: go", "- Allowed commands: rm") },
 			problems: []string{projectFile + ": only a person decides, but the session set Status APPROVED"}},
 	} {
@@ -156,8 +181,13 @@ func TestWhatAStageMayLeave(t *testing.T) {
 			r.write(learnings, learned)
 			r.remove(review)
 			r.save("")
-			r.write("notes.md", "one")
-			r.git("add", "notes.md") // so it is in the next commit of the session
+			if test.stage != workflow.ApplyLearning { // that one does not start beside changes
+				r.write("notes.md", "one")
+				r.git("add", "notes.md")
+			}
+			if test.before != nil {
+				test.before(r)
+			}
 
 			left := r.left(test.stage, func() { test.do(r) })
 
@@ -221,41 +251,118 @@ func TestStagesThatDoNotRunAlone(t *testing.T) {
 	}
 }
 
+// blocks compares the kinds of what blocks a stage.
+func (r repo) blocks(stage string, want ...workflow.BlockerKind) {
+	r.Helper()
+	service := workflow.Service{Root: r.root}
+	found, err := service.Blockers(r.Context(), feature, stage)
+	if err != nil {
+		r.Error(err)
+	}
+	var kinds []workflow.BlockerKind
+	for _, one := range found {
+		kinds = append(kinds, one.Kind)
+	}
+	if !slices.Equal(kinds, want) {
+		r.Errorf("%s is blocked by %+v, want %q", stage, found, want)
+	}
+}
+
+// alone are the stages that run without the loop, but for project-discovery.
+var alone = []string{workflow.Review, workflow.FixPlanning, workflow.Verification, workflow.Learn, workflow.ApplyLearning}
+
 // The same blockers as for the next action, whatever that is.
 func TestWhatBlocksAStage(t *testing.T) {
 	r := newRepo(t)
-	service := workflow.Service{Root: r.root}
-	blocks := func(stage string, want ...workflow.BlockerKind) {
-		t.Helper()
-		found, err := service.Blockers(t.Context(), feature, stage)
-		if err != nil {
-			t.Error(err)
-		}
-		var kinds []workflow.BlockerKind
-		for _, one := range found {
-			kinds = append(kinds, one.Kind)
-		}
-		if len(kinds) != len(want) || len(want) > 0 && kinds[0] != want[0] {
-			t.Errorf("%s is blocked by %q, want %q", stage, kinds, want)
-		}
+	r.write(learnings, learned)
+	r.remove(review)
+	r.save("")
+	for _, stage := range alone {
+		r.blocks(stage)
 	}
+	r.write("new.txt", "x")
 	r.write("bill.go", "package bill // changed")
-	blocks(workflow.Review)
-	blocks(workflow.ApplyLearning)
+	r.blocks(workflow.Review)
+	r.blocks(workflow.ApplyLearning, workflow.Changed)
+	r.git("checkout", "bill.go")
 	r.git("switch", "-q", "main")
-	blocks(workflow.Review)
-	blocks(workflow.ApplyLearning, workflow.Protected)
+	r.write(learnings, learned)
+	r.save("")
+	r.blocks(workflow.Verification)
+	r.blocks(workflow.ApplyLearning, workflow.Protected)
 	r.git("switch", "-q", "--detach")
-	blocks(workflow.ApplyLearning, workflow.Detached)
+	r.blocks(workflow.ApplyLearning, workflow.Detached)
 
+	service := workflow.Service{Root: r.root}
 	r.edit(projectFile, "- Status: APPROVED", "- Status: PROPOSED")
 	if _, err := service.Blockers(t.Context(), feature, workflow.Review); err == nil || !strings.Contains(err.Error(), "the Status is PROPOSED, not APPROVED") {
 		t.Errorf("without an approved PROJECT.md: %v", err)
 	}
-	blocks(workflow.Discovery)
+	r.blocks(workflow.Discovery)
 	r.remove(projectFile)
-	blocks(workflow.Discovery)
+	r.blocks(workflow.Discovery)
 	if _, err := service.Blockers(t.Context(), feature, workflow.Review); err == nil {
 		t.Error("without a PROJECT.md nothing blocks a review")
 	}
+}
+
+// Only what is committed is decided, because a session that failed can have left the rest.
+func TestAStageGoesByWhatIsCommitted(t *testing.T) {
+	const uncommitted, changed = workflow.Uncommitted, workflow.Changed
+	all := map[string][]workflow.BlockerKind{}
+	for _, stage := range alone {
+		all[stage] = []workflow.BlockerKind{uncommitted}
+	}
+	for name, test := range map[string]struct {
+		do   func(r repo)
+		want map[string][]workflow.BlockerKind
+	}{
+		"another command in PROJECT.md": {func(r repo) { r.edit(projectFile, "- Allowed commands: go", "- Allowed commands: go, curl") }, all},
+		"a change that Git does not look for": {func(r repo) {
+			r.git("update-index", "--assume-unchanged", projectFile)
+			r.edit(projectFile, "- Allowed commands: go", "- Allowed commands: go, curl")
+		}, all},
+		"another plan":     {func(r repo) { r.write(plan, r.read(plan)+"\nMore.\n") }, all},
+		"no plan any more": {func(r repo) { r.remove(plan) }, all},
+		"requirements that are new": {func(r repo) {
+			r.write(feature+"/REQUIREMENTS.md", "- Status: APPROVED\n\n- AC-01: x\n")
+		}, all},
+		"a review that is new": {func(r repo) { r.write(review, pending) }, map[string][]workflow.BlockerKind{
+			workflow.FixPlanning: {uncommitted}, workflow.Verification: {uncommitted}, workflow.Learn: {uncommitted}, workflow.ApplyLearning: {uncommitted}}},
+		"a forged review": {func(r repo) { r.write(review, strings.Replace(pending, "PENDING", "APPROVED", 1)) }, map[string][]workflow.BlockerKind{
+			workflow.Review: {workflow.Decided}, workflow.FixPlanning: {uncommitted}, workflow.Verification: {uncommitted},
+			workflow.Learn: {uncommitted}, workflow.ApplyLearning: {uncommitted}}},
+		"fix tasks that nobody approved": {func(r repo) { r.write(tasks, r.read(tasks)+"\n") }, map[string][]workflow.BlockerKind{
+			workflow.Verification: {uncommitted}, workflow.Learn: {uncommitted}, workflow.ApplyLearning: {uncommitted}}},
+		"a learning that is new": {func(r repo) { r.write(learnings, learned+"\n## L-003 — Three\n\n- Status: PROPOSED\n") }, map[string][]workflow.BlockerKind{
+			workflow.ApplyLearning: {uncommitted}}},
+		"a decision about a learning": {func(r repo) { r.edit(learnings, "REJECTED", "DEFERRED") }, map[string][]workflow.BlockerKind{
+			workflow.Learn: {uncommitted}, workflow.ApplyLearning: {uncommitted}}},
+		"a learning that is enforced": {func(r repo) { r.edit(learnings, "REJECTED", "ENFORCED") }, map[string][]workflow.BlockerKind{
+			workflow.Learn: {uncommitted}, workflow.ApplyLearning: {uncommitted}}},
+		"no learnings any more":        {func(r repo) { r.remove(learnings) }, map[string][]workflow.BlockerKind{workflow.Learn: {uncommitted}, workflow.ApplyLearning: {uncommitted}}},
+		"a verification that is new":   {func(r repo) { r.write(verification, "# Verification") }, nil},
+		"another file that is changed": {func(r repo) { r.write("bill.go", "package bill") }, map[string][]workflow.BlockerKind{workflow.ApplyLearning: {changed}}},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r.T = t
+			r.write(learnings, learned)
+			r.remove(review)
+			r.save("")
+			test.do(r)
+			for _, stage := range alone {
+				r.blocks(stage, test.want[stage]...)
+			}
+		})
+	}
+}
+
+// Stage 4 leaves a report with decisions as it is, so a session could only fail.
+func TestAReviewThatIsDecidedBlocksTheNextOne(t *testing.T) {
+	r := newRepo(t) // its finding is APPROVED
+	r.blocks(workflow.Review, workflow.Decided)
+	r.edit(review, "- Decision: APPROVED", "- Decision: PENDING")
+	r.blocks(workflow.Review)
 }

@@ -288,11 +288,18 @@ func TestNextHasOnlyTheBlockersOfItsStage(t *testing.T) {
 			r.withoutFixes()
 			r.tasksDone()
 			r.git("rm", "-q", review)
+			r.setProtected("feature/*")
 			r.save("")
 			r.edit("bill.go", "package bill", "package bill ")
 			r.write("README.md", "")
-			r.setProtected("feature/*")
 		}, workflow.Review, nil},
+		"a review with another PROJECT.md": {func(r repo) {
+			r.withoutFixes()
+			r.tasksDone()
+			r.git("rm", "-q", review)
+			r.save("")
+			r.setProtected("feature/*")
+		}, workflow.Review, []workflow.BlockerKind{workflow.Uncommitted}},
 		"a decision": {func(r repo) {
 			r.tasksDone()
 			r.decide("PENDING")
@@ -302,8 +309,9 @@ func TestNextHasOnlyTheBlockersOfItsStage(t *testing.T) {
 			r.verified()
 			r.learn("APPROVED", "none")
 			r.setProtected("feature/*")
+			r.save("")
 			r.write("README.md", "")
-		}, workflow.ApplyLearning, []workflow.BlockerKind{workflow.Protected}},
+		}, workflow.ApplyLearning, []workflow.BlockerKind{workflow.Protected, workflow.Changed}},
 		"stage 9 without a branch": {func(r repo) {
 			r.verified()
 			r.learn("APPROVED", "none")

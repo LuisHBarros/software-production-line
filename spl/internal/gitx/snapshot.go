@@ -164,6 +164,7 @@ type Changes struct {
 	Commits   []string // the SHA of those that are new, the oldest first
 	Committed []string // the files that differ between the last commit of then and the one of now
 	Loose     []string // the files with another change that is not in a commit. Both lists are sorted
+	Earlier   []string // the committed files with a change that was there before: it is not of the session
 	Head      string   // the last commit now
 	Branch    bool     // HEAD is on another one
 	Rewritten bool     // a commit is gone, and then nobody can say which ones are new

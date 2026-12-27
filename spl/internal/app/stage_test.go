@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -257,10 +258,13 @@ func TestAStageThatDoesMoreIsNotAccepted(t *testing.T) {
 			goReview + ": only a person decides, but the session set R-001 APPROVED", "?? " + goReview},
 		"a report that is not valid": {testagent.Step{Writes: map[string]string{goReview: review + "\n### R-001 — Two\n\n- Decision: PENDING\n"}},
 			goReview + ":9: R-001 is already on line 3", "?? " + goReview},
+		"a name with a secret": {testagent.Step{Writes: map[string]string{"topsecretvalue.txt": "x"}},
+			"4-review may write only " + goReview + ", but these changed: [redacted].txt", "?? " + goReview + "\n?? topsecretvalue.txt"},
 		"a failure":               {testagent.Step{Cause: "quota"}, "the session failed (exit 1)", ""},
 		"a failure in the middle": {testagent.Step{Halfway: true, Cause: "outage"}, "the session failed (exit 1); it leaves changes in " + goReview, "?? " + goReview},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Setenv("MY_API_TOKEN", "topsecretvalue")
 			a := newAlone(t, test.step)
 			one, err := a.starts(workflow.Review)
 			if err != nil {
@@ -299,8 +303,9 @@ func lastLine(t *testing.T, one *session.Session) loop.Line {
 
 func TestStoppingAStage(t *testing.T) {
 	a := newAlone(t, testagent.Step{Halfway: true, Hangs: true}, testagent.Step{Hangs: true})
-	for _, want := range []struct{ limit, reason, outcome string }{
-		{"60m", "interrupted; it leaves changes in " + goReview, "cancelled"}, {"1s", "the session took longer than 1s", "timeout"},
+	for _, want := range []struct{ limit, reason, outcome, run string }{
+		{"60m", "interrupted; it leaves changes in " + goReview, "cancelled", "CANCELLED"},
+		{"1s", "the session took longer than 1s", "timeout", "FAILED"},
 	} {
 		a.git("stash", "-q", "--include-untracked")
 		a.edit("- Check: ", "- Stage timeout: "+want.limit+"\n- Check: ")
@@ -322,8 +327,42 @@ func TestStoppingAStage(t *testing.T) {
 		}
 		attempts := a.attempts()
 		same(t, recordedAs(attempts[len(attempts)-1]), "4-review first large high stage 4-review "+want.outcome)
+		if last := lastLine(t, one).Outcome; string(last) != want.run {
+			t.Errorf("the run is %s, want %s", last, want.run)
+		}
 		a.edit("- Stage timeout: "+want.limit+"\n", "")
 		a.git("commit", "-qam", "no limit")
+	}
+	// Only the first one was stopped by a person.
+	_, inferred := a.interventions()
+	if cancels := slices.DeleteFunc(inferred, func(one string) bool { return !strings.HasPrefix(one, "cancel ") }); len(cancels) != 1 {
+		t.Errorf("the person cancelled %q", cancels)
+	}
+}
+
+// What is wrong in another file was there before, so it does not fail the stage.
+func TestAStageBesideAnotherFileThatIsNotValid(t *testing.T) {
+	a := newAlone(t)
+	a.write(goLearnings, "# Engineering Learnings\n\n## L-001 — One\n\n- Status: MAYBE\n")
+	a.git("add", "-A")
+	a.git("commit", "-qm", "docs: learnings")
+	if end := a.runs(workflow.Review); end.Failed != nil {
+		t.Errorf("the end is %+v", end)
+	}
+}
+
+// What a failed session left decides nothing for the next one.
+func TestTheStageAfterAForgedDecision(t *testing.T) {
+	const forged = "- Allowed commands: go, curl"
+	a := newAlone(t, testagent.Step{}, testagent.Step{Stage: workflow.Discovery})
+	a.edit("- Allowed commands: go", forged)
+	want := projectFile + ": not as in the last commit"
+	if _, err := a.starts(workflow.Review); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("the error is %v, want one with %q", err, want)
+	}
+	a.runs(workflow.Discovery)
+	if turns := a.turns(); len(turns) != 1 || len(turns[0].Allowed) != 3 {
+		t.Errorf("the sessions are %+v", turns)
 	}
 }
 
@@ -345,10 +384,12 @@ func TestAStageThatMayNotStart(t *testing.T) {
 		t.Error("project-discovery started for a feature")
 	}
 	a.edit("- Check: ", "- Stage timeout: an hour\n- Check: ")
+	a.git("commit", "-qam", "a limit that is none")
 	refuses(workflow.Review, projectFile+": the setting Stage timeout must be like 60m")
-	a.git("checkout", "-q", projectFile)
+	a.git("reset", "-q", "--hard", "HEAD~")
 	a.git("switch", "-qc", "release/1")
 	a.edit("- Base branch: main", "- Base branch: main\n- Protected branches: release/*")
+	a.git("commit", "-qam", "a protected branch")
 	refuses(workflow.ApplyLearning, "9-apply-learnings cannot start: "+projectFile+":10: release/1 is a protected branch")
 	a.edit("- Status: APPROVED", "- Status: PROPOSED")
 	refuses(workflow.Review, "the Status is PROPOSED, not APPROVED")
@@ -392,10 +433,11 @@ func TestTheCommandsOfProjectDiscovery(t *testing.T) {
 	}
 }
 
-// Git takes the address with the longest name, so the one that blocks a push would not count.
+// Git takes the address with the longest name, so the one that blocks a push would not count. An address can have a password.
 func TestAWarningIfAStageCanPush(t *testing.T) {
 	a := newAlone(t)
-	a.git("config", "url.ssh://example.com/.pushInsteadOf", "https://example.com/")
+	a.git("config", "url.https://me:hunter2@example.com/.pushInsteadOf", "https://example.com/")
+	a.git("config", "remote.origin.pushurl", "https://me:hunter2@example.com/")
 	one, err := a.starts(workflow.Review)
 	if err != nil {
 		t.Fatal(err)
@@ -406,7 +448,7 @@ func TestAWarningIfAStageCanPush(t *testing.T) {
 		more, seen = one.Next(t.Context(), seen)
 		events = append(events, more...)
 	}
-	if line := events[1].Loop; line == nil || line.Kind != loop.Warning || !strings.HasPrefix(line.Text, "with these settings a session can push: url.ssh://example.com/") {
+	if line := events[1].Loop; line == nil || line.Kind != loop.Warning || line.Text != "with these Git settings a session can push: remote.*.pushurl, url.*.pushInsteadOf" {
 		t.Errorf("the second event is %+v", events[1])
 	}
 	one.Wait()

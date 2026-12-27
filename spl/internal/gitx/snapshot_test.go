@@ -20,6 +20,7 @@ func TestWhatASessionChanged(t *testing.T) {
 	)
 	type result struct {
 		commits, committed, loose   []string
+		earlier                     []string
 		branch, rewritten, settings bool
 	}
 	for name, test := range map[string]struct {
@@ -49,6 +50,10 @@ func TestWhatASessionChanged(t *testing.T) {
 			git(t, root, "update-index", "--assume-unchanged", tests)
 			write(t, root, tests, "x")
 		}, result{loose: []string{tests}}},
+		"a file that is not checked out": {func(t *testing.T, root string) {
+			git(t, root, "update-index", "--skip-worktree", tests)
+			write(t, root, tests, "x")
+		}, result{loose: []string{tests}}},
 		"another repository": {func(t *testing.T, root string) { git(t, root, "init", "-q", "inner") }, result{loose: []string{"inner/"}}},
 
 		"a commit": {func(t *testing.T, root string) {
@@ -57,14 +62,14 @@ func TestWhatASessionChanged(t *testing.T) {
 			git(t, root, "commit", "-qm", "one", "--", tests)
 		}, result{commits: []string{"one"}, committed: []string{tests}}},
 		"a commit of what the person had changed": {func(t *testing.T, root string) { git(t, root, "commit", "-qam", "one") },
-			result{commits: []string{"one"}, committed: []string{person}}},
+			result{commits: []string{"one"}, committed: []string{person}, earlier: []string{person}}},
 		"two commits and more": {func(t *testing.T, root string) {
 			git(t, root, "add", notes)
 			git(t, root, "commit", "-qm", "one", "--", notes)
 			write(t, root, notes, "three")
 			git(t, root, "commit", "-qm", "two", "--allow-empty")
 			write(t, root, "new", "x")
-		}, result{commits: []string{"one", "two"}, committed: []string{notes}, loose: []string{"new", notes}}},
+		}, result{commits: []string{"one", "two"}, committed: []string{notes}, loose: []string{"new", notes}, earlier: []string{notes}}},
 		"a file that Git ignores, in a commit": {func(t *testing.T, root string) {
 			write(t, root, ignored, "x")
 			git(t, root, "add", "-f", ignored)
@@ -106,11 +111,54 @@ func TestWhatASessionChanged(t *testing.T) {
 			expectFiles(t, "the commits", subjects, test.want.commits)
 			expectFiles(t, "the files in them", got.Committed, test.want.committed)
 			expectFiles(t, "the other files", got.Loose, test.want.loose)
+			expectFiles(t, "what was there before", got.Earlier, test.want.earlier)
 			if flags := [3]bool{got.Branch, got.Rewritten, got.Settings}; flags != [3]bool{test.want.branch, test.want.rewritten, test.want.settings} {
 				t.Errorf("another branch, rewritten and settings are %v", flags)
 			}
 			expect(t, "HEAD", got.Head, git(t, root, "rev-parse", "HEAD"))
 		})
+	}
+}
+
+func TestAsCommitted(t *testing.T) {
+	const file = "README.md"
+	for name, test := range map[string]struct {
+		do   func(t *testing.T, root string)
+		want bool
+	}{
+		"nothing":      {func(*testing.T, string) {}, true},
+		"another text": {func(t *testing.T, root string) { write(t, root, file, "x") }, false},
+		"another text that Git does not look at": {func(t *testing.T, root string) {
+			git(t, root, "update-index", "--skip-worktree", file)
+			write(t, root, file, "x")
+		}, false},
+		"a text that is only staged": {func(t *testing.T, root string) {
+			write(t, root, file, "x")
+			git(t, root, "add", file)
+		}, false},
+		"other line ends, as Git writes them": {func(t *testing.T, root string) {
+			git(t, root, "config", "core.autocrlf", "true")
+			write(t, root, file, "one\r\ntwo\r\n")
+		}, true},
+		"no file any more": {func(t *testing.T, root string) { must(t, os.Remove(filepath.Join(root, file))) }, false},
+		"no file in both":  {func(t *testing.T, root string) { git(t, root, "rm", "-q", file); git(t, root, "commit", "-qm", "gone") }, true},
+		"a new file": {func(t *testing.T, root string) {
+			git(t, root, "rm", "-q", "--cached", file)
+			git(t, root, "commit", "-qm", "gone")
+		}, false},
+		"a link to the same text": {func(t *testing.T, root string) {
+			must(t, os.Rename(filepath.Join(root, file), filepath.Join(root, "other")))
+			must(t, os.Symlink("other", filepath.Join(root, file)))
+		}, false},
+	} {
+		root := testrepo.New(t, "go")
+		write(t, root, file, "one\ntwo\n")
+		git(t, root, "add", file)
+		git(t, root, "commit", "-qm", "a file")
+		test.do(t, root)
+		if got, err := (gitx.Repository{Root: root}).AsCommitted(file); got != test.want || err != nil {
+			t.Errorf("%s: %t, %v", name, got, err)
+		}
 	}
 }
 

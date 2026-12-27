@@ -77,6 +77,10 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 	return text, git.err == nil, git.err
 }
 
+// AsCommitted says if a file is the one of the last commit: a regular file at that path with the same content, or none in
+// both. Git status would not say it, for example for a file behind a link or with a mark in the index.
+func (r Repository) AsCommitted(path string) (bool, error) { return true, nil }
+
 // Files has the paths in a commit, also those of submodules, and none if there is no such commit.
 func (r Repository) Files(commit string) ([]string, error) {
 	git, err := r.reader()

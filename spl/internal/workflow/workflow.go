@@ -64,7 +64,8 @@ type BlockerKind string
 const (
 	Locked      BlockerKind = "locked"      // a loop is running
 	Detached    BlockerKind = "detached"    // HEAD is on no branch
-	Uncommitted BlockerKind = "uncommitted" // an artifact is not in Git
+	Uncommitted BlockerKind = "uncommitted" // an artifact is not in Git, or not as there
+	Decided     BlockerKind = "decided"     // the stage would write over decisions
 	Protected   BlockerKind = "protected"   // the base branch or a protected one
 	Changed     BlockerKind = "changed"     // tracked files have changes
 	Sources     BlockerKind = "sources"     // PROJECT.md describes an older project
