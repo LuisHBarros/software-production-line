@@ -355,3 +355,14 @@ func TestTheNextDecisionAfterAFinding(t *testing.T) {
 	p.press(enter)
 	contains(t, p.screen(), "the plan of tips · now PROPOSED")
 }
+
+// Without a finding there is no review to show, also if one was open before.
+func TestEnterInADiffWithoutAFinding(t *testing.T) {
+	p := beside(t, undecided(t), sizes[0])
+	p.press(letter('p'), enter, enter)
+	p.expectRow(viewRow, "── unified")
+	p.press(enter)
+	p.expectRow(viewRow, "── unified")
+	p.press(escape, escape, letter('d'), enter)
+	p.expectRow(viewRow, "── unified")
+}

@@ -59,12 +59,10 @@ func (m model) cover() (text string, ok bool) {
 
 // inList says if the screen over the home screen is a list with a chosen line.
 func (m model) inList() bool {
-	switch {
-	case m.deciding:
-		return false
-	case m.comparing:
+	if m.comparing {
 		return m.diff.picker != nil
-	case m.measuring:
+	}
+	if m.measuring {
 		return !m.metrics.inside && m.metrics.picker != nil
 	}
 	return m.reviewing && (m.findings.picker != nil || m.findings.ready())
