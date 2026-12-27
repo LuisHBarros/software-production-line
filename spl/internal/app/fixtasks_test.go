@@ -74,7 +74,7 @@ func TestApproveTheNewFixTasks(t *testing.T) {
 
 	info := r.stat(tasksFile)
 	same(t, r.decides(tasksFile, "FIX-002", "APPROVED", ""), "approve FIX-001 and FIX-002 of tips")
-	same(t, r.says("log", "-1", "--format=%B%P"), "docs: approve FIX-001 and FIX-002 of tips\n"+head)
+	same(t, r.says("log", "-1", "--format=%B%P"), "docs: approve FIX-001 and FIX-002 of tips\n\nFixes-Approved: "+tasksFile+"\n"+head)
 	same(t, r.says("show", "--format=", "--name-only", "HEAD"), tasksFile)
 	same(t, r.says("show", "HEAD:"+tasksFile)+"\n", text)
 	same(t, r.says("status", "--porcelain"), "M bill.go")

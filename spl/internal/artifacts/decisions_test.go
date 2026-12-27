@@ -27,6 +27,7 @@ func TestDecisionsHasWhatOnlyAPersonMaySet(t *testing.T) {
 		"findings": {"docs/x/REVIEW.md", "- Status: APPROVED\n### R-001 — a\n- Decision: APPROVED\n### R-002 — b\n" +
 			"- Decision: PENDING\n### R-003 — c\n\n- Decision: DEFERRED\n### R-004 — d\n- Decision: APPROVED\n- Decision: REJECTED\n",
 			[]artifacts.Decision{at("docs/x/REVIEW.md", 3, "R-001", "APPROVED"), at("docs/x/REVIEW.md", 8, "R-003", "DEFERRED")}},
+		"tasks, which have no status": {"docs/x/TASKS.md", "## L-001 — a\n- Status: APPROVED\n", nil},
 		"learnings": {"notes/learned.md", "## L-001 — a\n- Status: ENFORCED\n## L-002 — b\n- Status: REJECTED\n### Action\n- Status: APPROVED\n",
 			[]artifacts.Decision{at("notes/learned.md", 4, "L-002", "REJECTED")}},
 	} {

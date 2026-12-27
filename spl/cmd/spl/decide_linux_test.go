@@ -273,6 +273,19 @@ func TestTheLoopDoesAFixAfterItsApproval(t *testing.T) {
 		t.Fatalf("exit code %d, it prints %q", code, out)
 	}
 	expect(t, "the commit", git(t, "-C", project, "show", "--format=%s", "--name-only", "HEAD"), "docs: approve FIX-001 of tips\n\n"+tasks)
+	approved := git(t, "-C", project, "rev-parse", "HEAD")[:10]
 	expect(t, "the loop after the approval", loop().code, 0)
 	expect(t, "the fix", strings.Contains(read(t, project+"/"+tasks), "- [x] FIX-001"), true)
+	// Nobody approved T01 or anything else, and the approval is no manual commit.
+	var got []string
+	for _, one := range interventions(t, project) {
+		if !strings.HasPrefix(one, "restart ") {
+			got = append(got, one)
+		}
+	}
+	line := strings.Count(done, "\n") + 4
+	expect(t, "the interventions", got, []string{fmt.Sprintf("decision explicit: %s has no trailer of a session and sets %s:%d FIX-001 APPROVED", approved, tasks, line)})
+	if export := starts(t, project, program, "metrics", "--export", "json").stdout; !strings.Contains(export, `"explicit_decisions": 1`) {
+		t.Errorf("the export has not one decision:\n%s", export)
+	}
 }

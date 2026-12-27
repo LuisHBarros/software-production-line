@@ -105,6 +105,9 @@ func (d *document) decisionOf(heading *regexp.Regexp, id, key string) (Decision,
 // CriteriaIn has the acceptance criteria in the text of a plan or of requirements.
 func CriteriaIn(file, text string) []Criterion { return newDocument(file, text).criteria() }
 
+// FixesApprovedIn has the files whose new fix tasks a commit approves.
+func FixesApprovedIn(message string) []string { return nil }
+
 // RequestedIn has the files that the message of a commit asks to change: the values of the trailer in its last
 // paragraph.
 func RequestedIn(message string) []string {

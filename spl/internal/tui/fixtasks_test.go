@@ -67,7 +67,7 @@ func TestOneKeyCommitsTheFixTasks(t *testing.T) {
 		t.Fatalf("it commits %q", got)
 	}
 	p.press(letter('a'))
-	if got := message(t, project); got != "docs: approve FIX-001 of tips" {
+	if got := message(t, project); got != "docs: approve FIX-001 of tips\n\nFixes-Approved: "+tasksFile {
 		t.Errorf("the last commit is %q", got)
 	}
 	if got := text(t, project, tasksFile); got != planned {
