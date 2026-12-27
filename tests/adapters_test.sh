@@ -135,6 +135,8 @@ test_codex_returns_the_exit_code() {
 
 unknown='"model":null,"tokens_in":null,"tokens_out":null,"cost_usd":null,"cost_source":null'
 
+in_words="two  words" # what a speaker says without that format
+
 # Like agent, but it also prints what the real one does, in the format that it is asked for.
 speaker() { # <command>
   local tool=$1
@@ -187,7 +189,7 @@ same_without_a_usage_file() { # <tool>
   EXIT=7 starts "$tool" --model big
   expect_code 7
   expect_prompt
-  expect_seen "two  words"
+  expect_seen "$in_words"
   [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
   expect_no_argument json
   [[ ! -e $T/usage ]] || fail "no usage file"
@@ -251,7 +253,7 @@ without_a_reader() { # <tool> <path of the reader>
   export PL_USAGE_READER=$reader
   EXIT=7 starts "$tool" --model big
   expect_code 7
-  expect_seen "two  words"
+  expect_seen "$in_words"
   expect_no_argument json
   expect_usage "$tool" "$unknown"
 }
@@ -266,7 +268,7 @@ no_place_for_the_usage() { # <tool>
   export PL_USAGE_FILE=$T/none/usage
   starts "$tool"
   expect_code 0
-  expect_seen "two  words"
+  expect_seen "$in_words"
   [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
 }
 test_claude_without_a_place_for_its_usage() { no_place_for_the_usage claude; }
@@ -321,7 +323,7 @@ no_events() { # <tool>
     export PL_USAGE_READER
     EXIT=7 starts "$tool" --model big
     expect_code 7
-    expect_seen "two  words"
+    expect_seen "$in_words"
     [[ $(<"$T/problems") == "a problem" ]] || fail "nothing else on stderr"
     expect_no_argument json
     ! grep PL_SESSION "$T/variables" || fail "no variable for the events"

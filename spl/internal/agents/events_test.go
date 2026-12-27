@@ -289,6 +289,13 @@ func TestAnAgentThatEndsItselfAfterASignal(t *testing.T) {
 	}
 }
 
+// Nobody can answer a question of a session that failed, because the agent did not wait for that.
+func TestAQuestionOfASessionThatFailed(t *testing.T) {
+	question := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"1","name":"AskUserQuestion","input":{"questions":[{"question":"Which?"}]}}]}}` + "\n"
+	got, _ := eventsOf(t, "claude", prints(t, question)+"exit 143", "-p")
+	same(t, "the events", got, `{"v":1,"event":"tool","name":"AskUserQuestion","state":"started"}`+"\n"+cancelled)
+}
+
 func TestTheEventsOfAnAgentThatCannotStart(t *testing.T) {
 	directory := t.TempDir()
 	none := filepath.Join(directory, "none")
