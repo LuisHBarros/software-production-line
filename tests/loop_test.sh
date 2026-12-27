@@ -124,6 +124,33 @@ expect_arguments() {
   printf '%s\n' "$@" | diff - "$STUB/arguments" || fail "the arguments after --"
 }
 
+# The file for the events of a session is for the adapter, and not for what else the loop starts.
+test_passes_on_the_file_for_the_events_of_a_session() {
+  local seen='echo "${PL_SESSION_FILE-none}" >>"$STUB/seen"'
+  project
+  tasks T01 T02
+  save
+  on test "$seen; write_test; commit test"
+  on build "$seen; implement; tick; commit build"
+  on check '[[ -z ${PL_SESSION_FILE+set} ]] || echo check >>"$STUB/seen"'
+  on report '[[ -z ${PL_SESSION_FILE+set} ]] || echo report >>"$STUB/seen"'
+  PL_SESSION_FILE="$T/a file" ralph "$feature" 1
+  expect_code 0
+  ralph "$feature"
+  expect_done
+  printf '%s\n' "$T/a file" "$T/a file" none none | diff - "$STUB/seen" || fail "the file for the first two sessions"
+}
+
+# The loop goes to the root of the project, and the path is from where it started.
+test_the_file_for_the_events_of_a_session_can_have_a_relative_path() {
+  project
+  on test 'echo "$PL_SESSION_FILE" >"$STUB/seen"; write_test; commit test'
+  cd src
+  PL_SESSION_FILE=../../events ralph "$feature"
+  expect_done
+  [[ $(<"$STUB/seen") == "$PWD/../../events" ]] || fail "the whole path, not $(<"$STUB/seen")"
+}
+
 test_passes_on_arguments() {
   project
   ralph "$feature" -- --model big --note "two words" --agent x
