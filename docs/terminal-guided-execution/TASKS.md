@@ -131,7 +131,7 @@ and the quality gates pass.
   - A migration test with a database of phase 1, and the two loops of R-007 with one model in the filter.
   - Without a route, `spl loop` starts the same adapter with the same arguments as in phase 1.
 
-- [ ] T06 — Build a simulated agent that plays every stage
+- [x] T06 — Build a simulated agent that plays every stage
 
   Requirements: AC-03, AC-12
   Depends on: none

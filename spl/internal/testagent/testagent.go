@@ -6,9 +6,22 @@
 package testagent
 
 import (
-	"io"
+	"embed"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
 	"testing"
 )
+
+// prepared has the files of each fixture and stage.
+//
+//go:embed testdata
+var prepared embed.FS
 
 // Script is what the sessions of an agent do.
 type Script struct {
@@ -39,7 +52,20 @@ type Step struct {
 }
 
 // Causes are those that a session can fail with, and what the agent says then.
-var Causes map[string]string
+var Causes = map[string]string{
+	"quota":      "The quota is used up.",
+	"rate_limit": "Too many requests. Try again later.",
+	"outage":     "The service is not available.",
+	"context":    "The conversation is too long for the model.",
+	"auth":       "Nobody is signed in.",
+	cancelled:    "The session was cancelled.",
+	unknown:      "Something went wrong.",
+}
+
+const (
+	cancelled = "cancelled"
+	unknown   = "unknown"
+)
 
 // Turn is a session that an agent had, or a turn of a conversation.
 type Turn struct {
@@ -64,18 +90,182 @@ type Turn struct {
 // Agent is an agent with its script, under the name of one or more tools.
 type Agent struct {
 	Directory string // with the script, the adapters and the turns
+
+	program string // spl/cmd/spl-fake-agent
 }
 
 // Install makes an agent that lasts as long as the test. The program is spl/cmd/spl-fake-agent, which the test has
 // to build.
-func Install(t testing.TB, program string, script Script) Agent { return Agent{} }
+func Install(t testing.TB, program string, script Script) Agent {
+	t.Helper()
+	agent := Agent{Directory: t.TempDir(), program: program}
+	text, err := json.Marshal(script)
+	if err == nil {
+		err = os.WriteFile(agent.scriptFile(), text, 0o644)
+	}
+	if err == nil {
+		_, err = agent.script()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agent
+}
 
 // Adapter is the path of the adapter that starts the agent under the name of a tool.
-func (a Agent) Adapter(t testing.TB, tool string) string { return "" }
+func (a Agent) Adapter(t testing.TB, tool string) string {
+	t.Helper()
+	path := filepath.Join(a.Directory, "adapters", tool+".sh")
+	text := "#!/usr/bin/env bash\n# production-line-adapter: 2\n# The simulated agent, under the name of this tool.\n" +
+		"exec " + quoted(a.program) + " " + quoted(tool) + " " + quoted(a.Directory) + ` "$@"` + "\n"
+	if _, err := os.Stat(path); err == nil {
+		return path // a session can be reading it
+	}
+	err := os.MkdirAll(filepath.Dir(path), 0o755)
+	if err == nil {
+		// A program that a parallel test starts now would keep the file open for a moment, and nobody can run it then.
+		syscall.ForkLock.RLock()
+		err = os.WriteFile(path, []byte(text), 0o755)
+		syscall.ForkLock.RUnlock()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// quoted is a text as one word of Bash.
+func quoted(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
 // Turns are the sessions so far, of all tools, in the order in which they started.
-func (a Agent) Turns() ([]Turn, error) { return nil, nil }
+func (a Agent) Turns() ([]Turn, error) {
+	files, err := filepath.Glob(filepath.Join(a.Directory, "turns", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var turns []Turn
+	for _, file := range files { // Glob sorts them
+		text, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		var turn Turn
+		if err := json.Unmarshal(text, &turn); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+		turns = append(turns, turn)
+	}
+	return turns, nil
+}
 
-// Main plays the session that an adapter starts, and returns its exit code. The arguments are the name of the tool,
-// the directory of the agent, and those that are for the agent.
-func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int { return 0 }
+func (a Agent) scriptFile() string { return filepath.Join(a.Directory, "script.json") }
+
+func (a Agent) script() (Script, error) {
+	var script Script
+	text, err := os.ReadFile(a.scriptFile())
+	if err != nil {
+		return script, err
+	}
+	if err := json.Unmarshal(text, &script, json.RejectUnknownMembers(true)); err != nil {
+		return script, fmt.Errorf("%s: %w", a.scriptFile(), err)
+	}
+	if _, err := prepared.ReadDir("testdata/" + script.Fixture); err != nil {
+		return script, fmt.Errorf("%s: nothing is prepared for the fixture %q", a.scriptFile(), script.Fixture)
+	}
+	for tool, supports := range script.Tools {
+		for name := range supports {
+			if capability(name) < 0 {
+				return script, fmt.Errorf("%s: unknown capability %q of %s", a.scriptFile(), name, tool)
+			}
+		}
+	}
+	for _, step := range script.Steps {
+		if _, ok := Causes[step.Cause]; !ok && step.Cause != "" {
+			return script, fmt.Errorf("%s: unknown cause %q", a.scriptFile(), step.Cause)
+		}
+	}
+	return script, nil
+}
+
+// start adds a turn, and returns it with its number, its session and its step. The step is empty if the turn takes
+// none.
+func (a Agent) start(turn Turn, resume string, steps []Step) (Turn, Step, error) {
+	unlock, err := a.lock()
+	if err != nil {
+		return turn, Step{}, err
+	}
+	defer unlock()
+	turns, err := a.Turns()
+	if err != nil {
+		return turn, Step{}, err
+	}
+	turn.Number = len(turns) + 1
+	turn.Session = fmt.Sprintf("%s-%d", turn.Tool, turn.Number)
+	if resume != "" {
+		earlier := slices.IndexFunc(turns, func(one Turn) bool { return one.Session == resume && one.Tool == turn.Tool })
+		if earlier < 0 {
+			return turn, Step{}, fmt.Errorf("there is no session %s", resume)
+		}
+		turn.Session = resume
+	}
+	taken := 0
+	for _, one := range turns {
+		taken = max(taken, one.Step)
+		if one.Session == turn.Session && turn.Feature == "" {
+			turn.Feature = one.Feature
+		}
+	}
+	var step Step
+	turn.Step = 0
+	if taken < len(steps) && steps[taken].fits(turn) {
+		step = steps[taken]
+		turn.Step = taken + 1
+	}
+	return turn, step, a.save(turn)
+}
+
+func (s Step) fits(turn Turn) bool {
+	fits := func(wanted, got string) bool { return wanted == "" || wanted == got }
+	return fits(s.Tool, turn.Tool) && fits(s.Stage, turn.Stage) && fits(s.Task, turn.Task)
+}
+
+// lock keeps other sessions out, because they can start at the same time.
+func (a Agent) lock() (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Join(a.Directory, "turns"), 0o755); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(a.Directory, "lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return func() { file.Close() }, nil
+}
+
+// save writes a turn in one step, because a test can read it at any time.
+func (a Agent) save(turn Turn) error {
+	text, err := json.Marshal(turn)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(a.Directory, "turns", fmt.Sprintf("%04d.json", turn.Number))
+	if err := os.WriteFile(path+".new", text, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// version says for the how many-th time the work of this stage is done: the first time it is 1. After feedback the
+// same stage gives another answer.
+func (a Agent) version(turn Turn) (int, error) {
+	turns, err := a.Turns()
+	version := 1
+	for _, one := range turns {
+		if one.Done && one.Stage == turn.Stage && one.Task == turn.Task {
+			version++
+		}
+	}
+	return version, err
+}

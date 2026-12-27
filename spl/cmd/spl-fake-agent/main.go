@@ -6,4 +6,10 @@
 // The directory has the script. See spl/internal/testagent.
 package main
 
-func main() {}
+import (
+	"os"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/testagent"
+)
+
+func main() { os.Exit(testagent.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
