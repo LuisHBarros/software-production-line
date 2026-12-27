@@ -551,7 +551,7 @@ func TestOnlyTheCommittedRulesCount(t *testing.T) {
 	const other = "## Routing\n\n- Stage 4-review: two, -, -\n"
 	for name, test := range map[string]struct {
 		change string // $OTHER has the rules for two
-		tool   string // empty if it has to be refused
+		tool   string // empty if it has to be refused, and "link" if a commit does not help
 	}{
 		"as committed":           {"", "one"},
 		"with a date of today":   {"touch $RUN", "one"},
@@ -564,11 +564,11 @@ func TestOnlyTheCommittedRulesCount(t *testing.T) {
 		"skip-worktree":          {`git update-index --skip-worktree $RUN; echo "$OTHER" >$RUN`, ""},
 		"assume-unchanged":       {`git update-index --assume-unchanged $RUN; echo "$OTHER" >$RUN`, ""},
 		"ignored":                {`git rm -q $RUN; echo RUN.md >.gitignore; git add .; git commit -qm x; mkdir -p .production-line; echo "$OTHER" >$RUN`, ""},
-		"a link":                 {`echo "$OTHER" >routes.md; ln -sf ../routes.md $RUN; git add .; git commit -qm x`, ""},
-		"a link to the same":     {`cp $RUN routes.md; ln -sf ../routes.md $RUN; git add .; git commit -qm x`, ""},
-		"a link to nothing":      {`ln -sf ../routes.md $RUN; git add .; git commit -qm x`, ""},
-		"the directory a link":   {`git mv .production-line cfg; echo "$OTHER" >cfg/RUN.md; ln -s cfg .production-line; git add .; git commit -qm x`, ""},
-		"the directory a module": {`git mv .production-line docs; rm -rf .production-line; git init -q .production-line; (cd .production-line; echo "$OTHER" >RUN.md; git add .; git commit -qm x); git add . 2>/dev/null; git commit -qm x`, ""},
+		"a link":                 {`echo "$OTHER" >routes.md; ln -sf ../routes.md $RUN; git add .; git commit -qm x`, "link"},
+		"a link to the same":     {`cp $RUN routes.md; ln -sf ../routes.md $RUN; git add .; git commit -qm x`, "link"},
+		"a link to nothing":      {`ln -sf ../routes.md $RUN; git add .; git commit -qm x`, "link"},
+		"the directory a link":   {`git mv .production-line cfg; echo "$OTHER" >cfg/RUN.md; ln -s cfg .production-line; git add .; git commit -qm x`, "link"},
+		"the directory a module": {`git mv .production-line docs; rm -rf .production-line; git init -q .production-line; (cd .production-line; echo "$OTHER" >RUN.md; git add .; git commit -qm x); git add . 2>/dev/null; git commit -qm x`, "link"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			project := routed(t, "- Stage 4-review: one, -, -\n", "[route]\ndefault = \"third, -, -\"\n")
@@ -584,9 +584,16 @@ func TestOnlyTheCommittedRulesCount(t *testing.T) {
 			t.Setenv("PL_STAGE", "4-review")
 			stdout, stderr, code := runIn(t, project, program, framework, "route", "resolve", "--format", "env")
 
-			refused := code == 1 && stdout == "" && strings.HasPrefix(stderr, "spl: "+runFile+" is not as in the last commit.")
-			started := code == 0 && strings.Contains(stdout, "/"+test.tool+".sh\n")
-			if test.tool == "" && !refused || test.tool != "" && !started {
+			var right bool
+			switch test.tool {
+			case "":
+				right = code == 1 && stdout == "" && strings.HasPrefix(stderr, "spl: "+runFile+" is not as in the last commit.")
+			case "link":
+				right = code == 1 && stdout == "" && strings.HasPrefix(stderr, "spl: "+runFile+" is behind a link or in a submodule.")
+			default:
+				right = code == 0 && strings.Contains(stdout, "/"+test.tool+".sh\n")
+			}
+			if !right {
 				t.Errorf("exit code %d, stdout %q, stderr %q, want %q", code, stdout, stderr, test.tool)
 			}
 		})
