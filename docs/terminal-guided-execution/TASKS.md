@@ -286,7 +286,7 @@ and the quality gates pass.
     "approved" itself; one that ends without a plan; one that changes the request; a request for changes.
   - A test of each fallback with an adapter that supports only that.
 
-- [ ] T10 — Approve fix tasks by committing them
+- [x] T10 — Approve fix tasks by committing them
 
   Requirements: AC-07
   Depends on: T09

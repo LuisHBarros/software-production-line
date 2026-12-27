@@ -155,7 +155,9 @@ func (f *facts) fixes() (NextAction, bool) {
 	committed := f.tasksIn("HEAD")
 	for _, task := range f.Tasks {
 		if isFix(task) && !hasTask(committed, task.ID, func(artifacts.Task) bool { return true }) {
-			return is(Decide, task.ID, at(task.Source, "%s is not committed. Committing it approves it", task.ID))
+			next, ok := decide(task.Source, task.ID, at(task.Source, "%s is not committed. Committing it approves it", task.ID))
+			next.Task = task.ID
+			return next, ok
 		}
 	}
 	if open := slices.IndexFunc(f.Tasks, isOpen); open >= 0 {

@@ -16,6 +16,9 @@ import (
 // setIn finds the values in the evidence of a decision, as evidenceOf writes them.
 var setIn = regexp.MustCompile(`(?:^|, )(.+?):[0-9]+ (\S+) (APPROVED|REJECTED|DEFERRED|PROPOSED)`)
 
+// tasksFile is the only one without a status. The commit that adds fix tasks approves them.
+const tasksFile = "TASKS.md"
+
 const andSets = " has no trailer of a session and sets "
 
 func evidenceOf(one *commit, sets []artifacts.Decision) string {
@@ -225,7 +228,7 @@ func (h *history) decisions(one *commit, sets []artifacts.Decision) []store.Inte
 }
 
 // ofAFeature are the files with the decisions of one feature: the one with their directory.
-var ofAFeature = []string{"REQUIREMENTS.md", "PLAN.md", "REVIEW.md"}
+var ofAFeature = []string{"REQUIREMENTS.md", "PLAN.md", tasksFile, "REVIEW.md"}
 
 func isOfAFeature(file string) bool { return slices.Contains(ofAFeature, filepath.Base(file)) }
 

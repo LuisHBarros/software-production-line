@@ -250,6 +250,62 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.git("rebase", "-q", "--force-rebase", "main")
 			s.expect("the run after a rebase", s.run(store.RunDone, nil))
 		},
+		"fix tasks that a person approves in spl": func(s *story) {
+			tasks := feature + "/TASKS.md"
+			approved := "Fixes-Approved: " + tasks
+			adds := func(subject, id string, trailers ...string) {
+				s.t.Helper()
+				s.replace(tasks, "# Tasks — tips\n", "# Tasks — tips\n\n- [ ] "+id+" — More\n")
+				s.commit(subject, trailers...)
+			}
+			adds("first", "FIX-002", approved)
+			s.expect("the first run", s.run(store.RunFailed, nil), decision+"first")
+			if len(s.known) == 0 || !strings.HasSuffix(s.known[0].Evidence, " sets "+tasks+":3 FIX-002 APPROVED") {
+				s.t.Errorf("the database has %+v", s.known)
+			}
+			adds("second", "FIX-003", approved)
+			adds("by hand", "FIX-004")
+			adds("of a session", "FIX-005", trailer, approved)
+			adds("no fix", "T02", approved)
+			adds("another file", "FIX-007", "Fixes-Approved: docs/other/TASKS.md")
+			s.commit("nothing new", approved)
+			s.expect("the second run", s.run(store.RunDone, nil), decision+"second", manual+"by hand", manual+"no fix", manual+"another file",
+				manual+"nothing new")
+			s.git("rebase", "-q", "--force-rebase", "main")
+			s.expect("the run after a rebase", s.run(store.RunDone, nil))
+			s.git("switch", "-qc", "other")
+			adds("asked", "FIX-006", approved)
+			s.git("switch", "-q", "feature/x")
+			s.git("merge", "-q", "--no-ff", "-m", "merged", "-m", approved, "other")
+			s.expect("the run after a merge", s.run(store.RunDone, nil), decision+"asked", manual+"merged")
+		},
+		"the same fix task again, after its approval came into the base branch and was taken back": func(s *story) {
+			tasks, title := feature+"/TASKS.md", "# Tasks — tips\n"
+			approve := func(subject string) {
+				s.t.Helper()
+				s.wait()
+				s.replace(tasks, title, title+"\n- [ ] FIX-002 — More\n")
+				s.commit(subject, "Fixes-Approved: "+tasks)
+			}
+			approve("first")
+			s.expect("the first run", s.run(store.RunFailed, nil), decision+"first")
+			s.git("switch", "-q", "main")
+			s.git("merge", "-q", "--squash", "feature/x")
+			s.git("commit", "-qm", "all (#1)")
+			s.git("switch", "-qc", "next")
+			s.wait()
+			s.replace(tasks, title+"\n- [ ] FIX-002 — More\n", title)
+			s.commit("not this one")
+			approve("again")
+			s.expect("the second run", s.run(store.RunFailed, nil), manual+"not this one", decision+"again")
+		},
+		"fix tasks of another feature": func(s *story) {
+			other := s.other(".production-line/features/other")
+			s.run(store.RunFailed, nil)
+			s.replace(other+"/TASKS.md", "FIX-001", "FIX-007")
+			s.commit("theirs", "Fixes-Approved: "+other+"/TASKS.md")
+			s.expect("the second run", s.run(store.RunDone, nil), decision+"theirs of other")
+		},
 		"the message of a merge can be a copy of the request that it brings": func(s *story) {
 			s.decide(plan, "APPROVED", "PROPOSED")
 			s.run(store.RunFailed, nil)
@@ -609,7 +665,7 @@ func TestARestartComesAfterAFailure(t *testing.T) {
 func TestAProjectWithoutSettingsHasNoPlaces(t *testing.T) {
 	s := newStory(t)
 	if got, want := placesOf(s.root, feature).files, []string{".production-line/LEARNINGS.md", ".production-line/PROJECT.md",
-		plan, feature + asked, review, "docs/PROJECT.md"}; !reflect.DeepEqual(got, want) {
+		plan, feature + asked, review, feature + "/TASKS.md", "docs/PROJECT.md"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the files are %q, want %q", got, want)
 	}
 	s.replace(".production-line/PROJECT.md", "- Base branch: main\n", "")
