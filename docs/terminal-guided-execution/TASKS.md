@@ -26,7 +26,7 @@ and the quality gates pass.
   - A shell test that compares it with the text a stub adapter receives from `ralph.sh` for
     stages 2, 3 and 6, and checks the placeholders of the other stages are filled.
 
-- [ ] T02 — Give the adapters model, effort, capabilities, conversations and a dry run
+- [x] T02 — Give the adapters model, effort, capabilities, conversations and a dry run
 
   Requirements: AC-04, AC-05, AC-09, AC-11
   Depends on: none
