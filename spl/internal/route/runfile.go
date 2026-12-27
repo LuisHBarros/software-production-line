@@ -13,8 +13,8 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
 )
 
-// runFile is where a project has its RUN.md, from the root.
-const runFile = ".production-line/RUN.md"
+// File is where a project has its RUN.md, from the root.
+const File = ".production-line/RUN.md"
 
 const (
 	planning     = "Planning"
@@ -33,7 +33,7 @@ type RunFile struct{ Rules []Rule }
 
 // ReadRun reads the RUN.md of the project with this root. Without the file there are no rules.
 func ReadRun(root string) (RunFile, error) {
-	text, err := os.ReadFile(filepath.Join(root, runFile))
+	text, err := os.ReadFile(filepath.Join(root, File))
 	if errors.Is(err, fs.ErrNotExist) {
 		return RunFile{}, nil
 	}
@@ -42,12 +42,12 @@ func ReadRun(root string) (RunFile, error) {
 	}
 	in := &runReader{first: map[string]*Rule{}}
 	for line := range strings.Lines(string(text)) {
-		in.at.File = runFile
+		in.at.File = File
 		in.at.Line++
 		in.read(line)
 	}
 	if in.comment > 0 {
-		in.problems = append(in.problems, Problem{artifacts.Source{File: runFile, Line: in.comment}, "a comment that does not end"})
+		in.problems = append(in.problems, Problem{artifacts.Source{File: File, Line: in.comment}, "a comment that does not end"})
 	}
 	in.checkConversation()
 	if len(in.problems) > 0 {

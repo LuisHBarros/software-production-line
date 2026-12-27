@@ -88,7 +88,7 @@ and the quality gates pass.
   Verification:
   - Go tests for the parser and `tests/artifacts_test.sh` cases for each problem.
 
-- [ ] T04 — Resolve and preview the route
+- [x] T04 — Resolve and preview the route
 
   Requirements: AC-04, AC-05, AC-11
   Depends on: T02, T03
