@@ -12,8 +12,8 @@ writes no decision and chooses no model.
 | Phase | Plan | Built |
 | --- | --- | --- |
 | 1 Diffs and metrics | APPROVED | 20 of 20 tasks and 7 of 7 fixes, merged into `main` on 2026-12-26 |
-| 2 Guided execution | PROPOSED again, with [amendments](terminal-guided-execution/PLAN.md#amendments) for the workspace | 0 of 18 tasks |
-| 2.5 Workspace and session recovery | [PROPOSED](terminal-workspace/PLAN.md) | 0 of 25 tasks, but [parts of it](#the-workspace-brief-and-spl-today) are there |
+| 2 Guided execution | APPROVED again on 2026-12-27, with [amendments](terminal-guided-execution/PLAN.md#amendments) for the workspace | 0 of 18 tasks |
+| 2.5 Workspace and session recovery | [APPROVED](terminal-workspace/PLAN.md) on 2026-12-27 | 0 of 25 tasks, but [parts of it](#the-workspace-brief-and-spl-today) are there |
 | 3 Evals, replay and parallel runs | PROPOSED | 0 of 10 tasks |
 
 ## What works today
@@ -95,7 +95,7 @@ Nobody could check if the guide `How to use it/` needs a line about `spl`: agent
 ## The workspace brief and spl today
 
 The brief "Integrated terminal workspace and session recovery" (2026-12-26) asks for changes to phase 2 and a
-phase 2.5. It is not in the repository. Both plans are proposed now, and "2.5" below means the second one.
+phase 2.5. It is not in the repository. Both plans are approved now, and "2.5" below means the second one.
 
 ### Workspace and input
 
@@ -150,8 +150,8 @@ phase 2.5. It is not in the repository. Both plans are proposed now, and "2.5" b
 
 ## How the differences between the brief and the rules are settled
 
-The person chose five of them on 2026-12-27. The others follow from the brief. All of them are in the proposed
-plans, so approving those settles them.
+The person chose five of them on 2026-12-27. The others follow from the brief. All of them are in the plans
+that were approved that day.
 
 | Question | Settled as | Where |
 | --- | --- | --- |
