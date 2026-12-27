@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/tui"
 )
 
 // undecided is the project with the review, which passes the artifact check, and a person at a terminal.
@@ -220,7 +221,8 @@ func TestAFindingThatChangedBesideItsDiff(t *testing.T) {
 	replace(t, project, reviewFile, "Two rules can share a name.", "Something else.")
 	p.press(letter('a'), letter('a'), letter('r'), letter('d'))
 	p.expectRow(viewRow, "── R-001 stale")
-	contains(t, p.screen(), "Nothing was decided", "changed since it was shown", "enter decide on the new version")
+	contains(t, p.screen(), "Nothing was decided", "changed since it was shown", "enter decide on the new version", " more ─")
+	lacks(t, p.screen(), more) // enter does something else now
 	if head(t, project) != before {
 		t.Fatalf("it commits %q", message(t, project))
 	}
@@ -479,6 +481,17 @@ func TestTheTitleOfAFindingDoesNoHarm(t *testing.T) {
 	}
 	p.press(enter)
 	contains(t, p.screen(), "R-001 of tips · now ?[2JPENDING")
+
+	// So can the name of the feature.
+	other := strings.Replace(reviewFile, "tips", "ti\x1b[2Jps", 1)
+	write(t, project, other, text(t, project, reviewFile))
+	p = &person{t, tui.Decide(project, other, "R-001", "APPROVED"), sizes[0]}
+	p.resize(sizes[0])
+	p.run(p.app.Init())
+	contains(t, p.screen(), "R-001 of ti?[2Jps · now")
+	if strings.Contains(p.colored(), "\x1b[2J") {
+		t.Error("the terminal gets the name as it is")
+	}
 }
 
 // more says that the finding goes on below its panel.
