@@ -1,8 +1,10 @@
 package gitx
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Repository answers questions about the commits of a worktree, and changes nothing there.
@@ -178,6 +180,41 @@ func (r Repository) SessionFile(branch, feature string) (string, error) {
 	}
 	file := git.sessionFile(git.line(revParse, "--absolute-git-dir"), branch, feature)
 	return file, git.err
+}
+
+// RunningSession has the values of the state file for the session that a loop has just started in this worktree, before
+// it commits anything, and none if there is no such file. A loop that was killed can leave files for other features:
+// they count only if they fit the branch and HEAD, and of those the one that was written last.
+func (r Repository) RunningSession() (map[string]string, error) {
+	directory, err := r.Directory()
+	if err != nil {
+		return nil, err
+	}
+	branch, head, err := r.Head()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, err
+	}
+	git := &reader{}
+	var last time.Time
+	var found map[string]string
+	for _, entry := range entries {
+		if !isSessionFile(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(last) {
+			continue // the loop can have removed it
+		}
+		session := git.recorded(filepath.Join(directory, entry.Name()))
+		if session["feature"] != "" && session["branch"] == branch && session["before"] == head && session["ended"] == "" {
+			last, found = info.ModTime(), session
+		}
+	}
+	return found, git.err
 }
 
 // Recorded has the values of the state file of a loop, like "task" and "stage". It has none if there

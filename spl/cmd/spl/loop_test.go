@@ -597,6 +597,7 @@ func TestLoopRecordsAWorktreeAndTheDefaultAdapter(t *testing.T) {
 	gitIn(t, project, "worktree", "add", "-q", "-b", "other", worktree)
 	agent := player(t, "work")
 	t.Setenv("PRODUCTION_LINE_AGENT", agent)
+	t.Setenv("HOME", t.TempDir()) // the person who runs the tests can have a default route
 
 	starts(t, worktree, program, "loop", filepath.Join(worktree, tips)+"/", "1")
 

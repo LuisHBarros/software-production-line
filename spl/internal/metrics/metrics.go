@@ -3,6 +3,7 @@
 package metrics
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -15,7 +16,7 @@ type Filter struct {
 	Feature *string // its directory, relative to the root
 	Risk    *string
 	Stage   *string // like 2-test
-	Model   *string
+	Model   *string // the one of Attempt.UsedModel
 }
 
 // Metrics has the figures about the attempts that a filter lets through.
@@ -50,6 +51,10 @@ type Attempt struct {
 	Imported bool           // read from the commits, which do not show what it cost or if another one failed before it
 	Duration *time.Duration // nil without an end, or if the clock was turned back in between
 }
+
+// UsedModel is the name of the model that the tool reported or, if there is none, the one that was asked for. A model has
+// only one name then, also if it was asked for as "opus" in one run and not at all in another one.
+func (a Attempt) UsedModel() *string { return cmp.Or(a.ReportedModel, a.Model) }
 
 // Outcomes counts the attempts by how they ended.
 type Outcomes struct {
@@ -149,7 +154,7 @@ func Read(ctx context.Context, db *store.Store, filter Filter) (*Metrics, error)
 
 func (f Filter) has(attempt Attempt) bool {
 	return allows(f.Feature, &attempt.Feature) && allows(f.Risk, attempt.Risk) &&
-		allows(f.Stage, &attempt.Stage) && allows(f.Model, attempt.Model)
+		allows(f.Stage, &attempt.Stage) && allows(f.Model, attempt.UsedModel())
 }
 
 func allows(wanted, value *string) bool { return wanted == nil || *wanted == textOf(value) }

@@ -172,7 +172,8 @@ func (w *writer) updateAttempt(started *row, attempt store.Attempt) {
 }
 
 func (w *writer) hideAttempt(attempt store.Attempt) store.Attempt {
-	w.hide(&attempt.Tool, &attempt.Model, &attempt.Effort, &attempt.Reason)
+	w.hide(&attempt.Tool, &attempt.Model, &attempt.Effort, &attempt.RouteRule, &attempt.Reason,
+		&attempt.ReportedTool, &attempt.ReportedModel, &attempt.ReportedEffort)
 	return attempt
 }
 

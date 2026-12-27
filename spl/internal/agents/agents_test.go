@@ -19,7 +19,11 @@ func TestSettingsAreWhatTheArgumentsAskFor(t *testing.T) {
 		{"codex", "-m gpt --config model_reasoning_effort=high", "gpt", "high"},
 		{"codex", "--model=gpt -c model_reasoning_effort=\"low\"", "gpt", "low"},
 		{"codex", "-c model='gpt' -c sandbox=x --config=model_reasoning_effort=low", "gpt", "low"},
-		{"codex", "--effort high -c", "", ""},
+		{"codex", "--effort high -c", "", "high"},
+		{"codex", "-mgpt --effort=low", "gpt", "low"},
+		{"codex", "-cmodel=gpt -cmodel_reasoning_effort='high'", "gpt", "high"},
+		{"codex", "-c=model=gpt -csandbox=x -m", "gpt", ""},
+		{"claude", "--modelopus --effortless high", "", ""},
 		// Nothing here knows what the arguments of another tool mean.
 		{"agent", "--model opus --effort high", "", ""},
 	} {
@@ -27,6 +31,10 @@ func TestSettingsAreWhatTheArgumentsAskFor(t *testing.T) {
 		expect(t, test.tool+" "+test.args+": the model", model, test.model)
 		expect(t, test.tool+" "+test.args+": the effort", effort, test.effort)
 	}
+	// Codex takes spaces around the parts, and so does its adapter.
+	model, effort := agents.Settings("codex", []string{"-c", "model = \"gpt\"", "-c model_reasoning_effort = low"})
+	expect(t, "with spaces: the model", model, "gpt")
+	expect(t, "with spaces: the effort", effort, "low")
 }
 
 // expect compares a value, which is nil if nobody knows it.

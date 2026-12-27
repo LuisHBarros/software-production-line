@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/route"
@@ -73,63 +75,72 @@ func previewRoute(ctx context.Context, directory string, question RouteQuestion,
 		return nil, err
 	}
 	about := dryRun{framework: framework, directory: directory, root: root, question: question, secrets: secrets}
-	if about.commands, err = allowedCommands(framework, root, question.Stage); err != nil {
+	if preview.Command, err = about.all(ctx, preview.Candidates); err != nil {
 		return nil, err
 	}
-	for i, candidate := range preview.Candidates {
-		if i > 0 {
-			about.question.Args = nil // they are for the tool that runs
-		}
-		command, err := about.of(ctx, candidate)
-		if err != nil {
-			return nil, err
-		}
-		if i == 0 {
-			preview.Command = command
-		}
-	}
-	first := &preview.Candidates[0]
-	model, effort := agents.Settings(agents.Tool(first.Tool), args)
-	const rule = "the arguments after --"
-	if model != nil {
-		first.Model, first.ModelRule = *model, rule
-	}
-	if effort != nil {
-		first.Effort, first.EffortRule = *effort, rule
-	}
+	preview.Candidates[0] = withArguments(preview.Candidates[0], args)
 	return preview, nil
 }
 
-// resolve has the candidates for a session, and the warnings about the files that they come from. With --agent no rule
-// counts, so the settings of the person and the risk of a task can have mistakes then. A mistake in RUN.md stops the
-// loop also then.
+// withArguments is a route with the model and the effort that the arguments after -- set. Only a person sees that one:
+// the arguments themselves go to the adapter.
+func withArguments(one Route, args []string) Route {
+	model, effort := agents.Settings(agents.Tool(one.Tool), args)
+	const rule = "the arguments after --"
+	if model != nil {
+		one.Model, one.ModelRule = *model, rule
+	}
+	if effort != nil {
+		one.Effort, one.EffortRule = *effort, rule
+	}
+	return one
+}
+
+// resolve has the candidates for a session, and the warnings about the files that they come from.
 func resolve(root string, question RouteQuestion) (*RoutePreview, error) {
-	run, err := route.ReadRun(root)
+	rules, err := readRules(root, question)
 	if err != nil {
 		return nil, err
 	}
-	preview := &RoutePreview{}
-	var user route.UserConfig
+	candidates, err := rules.candidates(question.Stage, question.Task)
+	if err != nil {
+		return nil, err
+	}
+	chosen, err := rules.line.Choose(candidates)
+	if err != nil {
+		return nil, err
+	}
+	return &RoutePreview{Candidates: chosen[0], Warnings: rules.warnings}, nil
+}
+
+// rules are all that the route of a session of a feature comes from.
+type rules struct {
+	run      route.RunFile
+	user     route.UserConfig
+	tasks    []artifacts.Task
+	line     route.CommandLine
+	warnings []string // about the files
+}
+
+// readRules reads the rules. With --agent none counts, so the settings of the person and the risk of a task can have
+// mistakes then. A mistake in RUN.md stops the loop also then.
+func readRules(root string, question RouteQuestion) (found rules, err error) {
+	if found.run, err = route.ReadRun(root); err != nil {
+		return found, err
+	}
 	if question.Agent != "" {
-		run = route.RunFile{}
-	} else if user, preview.Warnings, err = readSettings(root); err != nil {
-		return nil, err
+		found.run = route.RunFile{}
+	} else if found.user, found.warnings, err = readSettings(root); err != nil {
+		return found, err
 	}
-	tasks, err := tasksFor(root, question)
-	if err != nil {
-		return nil, err
-	}
-	candidates, err := route.Resolve(route.Session{Stage: question.Stage, Task: question.Task, Tasks: tasks}, run, user)
-	if err != nil {
-		return nil, err
-	}
-	line := route.CommandLine{Agent: question.Agent, Variable: os.Getenv("PRODUCTION_LINE_AGENT"), Args: question.Args}
-	chosen, err := line.Choose(candidates)
-	if err != nil {
-		return nil, err
-	}
-	preview.Candidates = chosen[0]
-	return preview, nil
+	found.line = route.CommandLine{Agent: question.Agent, Variable: os.Getenv(agentVariable), Args: question.Args}
+	found.tasks, err = tasksFor(root, question)
+	return found, err
+}
+
+// candidates are the ones that the rules have for a session. There is none if no rule applies.
+func (r rules) candidates(stage, task string) ([]Route, error) {
+	return route.Resolve(route.Session{Stage: stage, Task: task, Tasks: r.tasks}, r.run, r.user)
 }
 
 // readSettings has the settings of the person, and the warnings about them and about RUN.md.
@@ -140,12 +151,59 @@ func readSettings(root string) (user route.UserConfig, warnings []string, err er
 	for _, warning := range user.Warnings {
 		warnings = append(warnings, route.Problems{warning}.Error())
 	}
-	// Without the first option Git locks the index, and a commit of a session that runs would fail.
-	changed, err := git(root, "--no-optional-locks", "status", "--porcelain", "--ignored", "--untracked-files=all", "--", route.File)
-	if changed != "" {
-		warnings = append(warnings, route.File+" is not as in the last commit. Commit it before you start a session")
+	err = committedRules(root)
+	if errors.Is(err, errNotCommitted) || errors.Is(err, errLinked) {
+		warnings, err = append(warnings, err.Error()), nil
 	}
 	return user, warnings, err
+}
+
+var (
+	errNotCommitted = errors.New(route.File + " is not as in the last commit. Commit it before you start a session")
+	errLinked       = errors.New(route.File + " is behind a link or in a submodule. It has to be a regular file of this repository")
+)
+
+// committedRules is an error if the RUN.md is not the one of the last commit: a regular file at that path, with the same
+// content. Git status would not say it, for example for a file behind a link or with a mark in the index.
+func committedRules(root string) error {
+	committed, inHead, err := gitx.Repository{Root: root}.File("HEAD", route.File)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(root, route.File)
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && !inHead:
+		return nil
+	case errors.Is(err, fs.ErrNotExist):
+		return errNotCommitted
+	case err != nil:
+		return err
+	case !info.Mode().IsRegular() || isElsewhere(filepath.Dir(path)):
+		return errLinked
+	case !inHead:
+		return errNotCommitted
+	}
+	text, err := os.ReadFile(path)
+	if err != nil || string(text) == committed {
+		return err
+	}
+	// Git can write a file in another way than it has it, for example with other line ends.
+	found, err := git(root, "hash-object", "--path="+route.File, "--", route.File)
+	if err != nil {
+		return err
+	}
+	if want, err := git(root, "rev-parse", "HEAD:"+route.File); err != nil || found != want {
+		return cmp.Or(err, errNotCommitted)
+	}
+	return nil
+}
+
+// isElsewhere says if what a directory of the project has is not in its commits: it is a link or another repository.
+func isElsewhere(directory string) bool {
+	info, err := os.Lstat(directory)
+	_, other := os.Lstat(filepath.Join(directory, ".git"))
+	return err != nil || !info.IsDir() || other == nil
 }
 
 // tasksFor has the tasks of the feature. Before there is a PROJECT.md there is none.
@@ -213,8 +271,28 @@ const unsupported = 64
 type dryRun struct {
 	framework, directory, root string
 	question                   RouteQuestion
-	commands                   string // that the session may run
 	secrets                    *redact.Secrets
+	commands                   string // that the session may run. all sets it
+}
+
+// all checks the adapter of each candidate, and has the command of the first one.
+func (d dryRun) all(ctx context.Context, candidates []Route) (first string, err error) {
+	if d.commands, err = allowedCommands(d.framework, d.root, d.question.Stage); err != nil {
+		return "", err
+	}
+	for i, candidate := range candidates {
+		if i > 0 {
+			d.question.Args = nil // they are for the tool that runs
+		}
+		command, err := d.of(ctx, candidate)
+		if err != nil {
+			return "", err
+		}
+		if i == 0 {
+			first = command
+		}
+	}
+	return first, nil
 }
 
 // of is the command for a route. It is empty for an adapter without the contract, which could start the agent.
@@ -259,22 +337,15 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 
 // adapter is the path of the adapter of a route, as ralph.sh finds it.
 func (d dryRun) adapter(one Route) (string, error) {
-	path := one.Tool
-	switch {
-	case !strings.Contains(path, "/"):
-		path = filepath.Join(d.framework, "adapters", path+".sh")
-	case !filepath.IsAbs(path):
-		path = filepath.Join(d.directory, path)
-	}
-	path, err := filepath.Abs(path)
+	path, err := filepath.Abs(adapterPath(d.framework, d.directory, one.Tool))
 	if err != nil {
 		return "", err
 	}
-	if path == filepath.Join(d.framework, "adapters", "route.sh") {
+	info, err := os.Stat(path)
+	if asksForRoute(d.framework, path) {
 		return "", fmt.Errorf("the tool %s (%s) would start itself: it is the adapter that asks for the route",
 			one.Tool, one.Rule)
 	}
-	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {
 		return "", fmt.Errorf("there is no adapter %s: %s is not a file that can run. The route is %s", one.Tool, path, RouteText(one))
 	}

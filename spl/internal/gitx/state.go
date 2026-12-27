@@ -240,7 +240,7 @@ func (r *reader) session(directory, branch, feature string) string {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if !strings.HasPrefix(name, "production-line.") || strings.HasSuffix(name, ".new") {
+		if !isSessionFile(name) {
 			continue
 		}
 		file := filepath.Join(directory, name)
@@ -250,6 +250,11 @@ func (r *reader) session(directory, branch, feature string) string {
 		}
 	}
 	return ""
+}
+
+// isSessionFile says if a file of the Git directory has this name because it is a state file.
+func isSessionFile(name string) bool {
+	return strings.HasPrefix(name, "production-line.") && !strings.HasSuffix(name, ".new")
 }
 
 // sessionFile is state_file in scripts/loop/session.sh.

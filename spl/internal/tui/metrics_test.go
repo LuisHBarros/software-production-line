@@ -441,6 +441,30 @@ func TestFilterFromAFeatureWithoutAttempts(t *testing.T) {
 	contains(t, p.screen(), "Attempts   1", "100% · 1 of 1 finished task", "> T01 3-build #1 · accepted")
 }
 
+func TestAnAttemptShowsWhatItWasAskedForAndWhatItUsed(t *testing.T) {
+	project := ready(t)
+	h := historyOf(t, project)
+	asked := func(model, reported, rule string) func(*store.Attempt) {
+		return func(a *store.Attempt) {
+			a.Tool, a.Model, a.ReportedModel, a.RouteRule = new("claude"), &model, &reported, &rule
+		}
+	}
+	h.add(tips, "T01", redStage, all(ended(store.RedValid, time.Minute), asked("opus", "opus-5", "stage 2-test")))
+	h.add(tips, "T01", buildStage, all(ended(store.Accepted, time.Minute), asked("opus-5", "opus-5", "risk\x1b[31m Low")))
+	p := measure(t, project, size{120, 60})
+	if screen := p.screen(); strings.Count(screen, "unknown cost · opus-5") != 2 {
+		t.Errorf("the list does not have the model of both attempts\n%s", screen)
+	}
+	p.openAttempt("T01 2-test #1")
+	contains(t, p.screen(), "Agent    claude · opus-5 · unknown effort", "Asked    opus ", "Route    stage 2-test ")
+	p.press(escape)
+	p.openAttempt("T01 3-build #1")
+	contains(t, p.screen(), "Agent    claude · opus-5 · unknown effort", "Route    risk?[31m Low")
+	if screen := p.screen(); strings.Contains(screen, "Asked") {
+		t.Errorf("it says twice what it was asked for\n%s", screen)
+	}
+}
+
 func TestOpenAnAttempt(t *testing.T) {
 	p := measure(t, measured(t), size{120, 60})
 	p.openAttempt("T01 3-build #2")

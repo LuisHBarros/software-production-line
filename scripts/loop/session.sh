@@ -12,6 +12,7 @@ agent_arguments=() # what the adapter gets after --, set by read_arguments
 project=   # the PROJECT.md of the project, set by require_approved_artifacts
 # The places where the scripts look for it. No session can add one.
 project_files=(.production-line/PROJECT.md docs/PROJECT.md)
+run_file=.production-line/RUN.md # which agent the sessions get
 stage_timeout= # the setting Stage timeout, set by read_settings
 session_file= # the file that gets the events of the sessions, set by take_session_file
 
@@ -37,6 +38,7 @@ run_session() { # <task> <stage>
   list_hidden
   session+=("${files[@]/#/hidden=}")
   for file in "${project_files[@]}"; do [[ -e $file ]] || session+=("missing=$file"); done
+  session+=("rules=$(rules)")
   save_session || fail "cannot write $state"
 
   write_event session task "$1" stage "$2" sha "$(recorded before)"
@@ -97,6 +99,9 @@ look_around() {
   for entry in "${files[@]}"; do
     [[ ! -e $entry ]] || { problem="changed protected files: $entry"; return; }
   done
+  list_recorded rules # none if an older loop wrote the state
+  ((${#files[@]} == 0)) || [[ ${files[0]} == "$(rules)" ]] || rules_as_committed ||
+    { problem="changed protected files: $run_file"; return; }
   list_recorded hidden
   rest=("${files[@]}")
   list_hidden
@@ -117,10 +122,20 @@ look_around() {
 
   rest=()
   for entry in "${session[@]}"; do
-    [[ $entry == @(settings|untracked|hidden|missing)=* ]] || rest+=("$entry")
+    [[ $entry == @(settings|untracked|hidden|missing|rules)=* ]] || rest+=("$entry")
   done
   session=("${rest[@]}")
   save_session || fail "cannot write $state"
+}
+
+# A hash of the rules that the next session would read, or nothing. Git does not show each change of them: the file or its
+# directory can be a link or a submodule, and Git can ignore it.
+rules() { [[ ! -f $run_file ]] || git hash-object --no-filters -- "$run_file"; }
+
+# What a commit changes in the file itself is for check_protected_files: the commit can be one of a person.
+rules_as_committed() {
+  local committed
+  committed=$(git rev-parse -q --verify "HEAD:$run_file") && [[ $committed == "$(rules)" ]]
 }
 
 # What is allowed, but worth a look.

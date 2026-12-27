@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -36,6 +37,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return history(args[1], stdout, stderr)
 	case len(args) > 1 && args[0] == "route" && args[1] == "preview":
 		return preview(args[2:], stdout, stderr)
+	case len(args) > 3 && slices.Equal(args[:4], []string{"route", "resolve", "--format", "env"}):
+		return resolve(args[4:], stdout, stderr)
 	case len(args) > 0 && args[0] == "loop":
 		return loop(args[1:], stdout, stderr)
 	case len(args) > 2 && args[0] == "usage":

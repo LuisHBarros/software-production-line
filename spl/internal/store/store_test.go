@@ -136,6 +136,7 @@ func TestAttemptsReadBackAsTheyWereWritten(t *testing.T) {
 		StartedAt: started, EndedAt: new(started.Add(time.Hour)), Outcome: new(store.RedValid), Reason: new("why"),
 		TokensIn: new(int64(1) << 40), TokensOut: new(int64(7)), LogPath: new("/logs/1"),
 		CostNanoUSD: new(int64(100_000_001)), CostSource: new(store.Reported),
+		ReportedTool: new("another"), ReportedModel: new("model-4"), ReportedEffort: new("low"),
 	}
 	for _, attempt := range []*store.Attempt{&small, &elsewhere, &full} {
 		check(t, db.AddAttempt(t.Context(), attempt))
@@ -218,7 +219,8 @@ func TestEveryValueIsInItsColumn(t *testing.T) {
 		AfterSHA: new("e"), Tool: new("f"), Model: new("g"), Effort: new("h"), RouteRule: new("i"), StartedAt: started,
 		EndedAt: new(started.Add(time.Second)), Outcome: new(store.AttemptOutcome("j")), Reason: new("k"),
 		TokensIn: new(int64(8)), TokensOut: new(int64(9)), LogPath: new("l"),
-		CostNanoUSD: new(int64(10)), CostSource: new(store.CostSource("m"))}
+		CostNanoUSD: new(int64(10)), CostSource: new(store.CostSource("m")),
+		ReportedTool: new("n"), ReportedModel: new("o"), ReportedEffort: new("p")}
 	check(t, db.AddAttempt(t.Context(), &attempt))
 	check(t, db.AddEvent(t.Context(), &store.Event{RunID: 1, AttemptID: new(int64(2)), At: started, Kind: "a", Text: "b"}))
 
@@ -231,7 +233,7 @@ func TestEveryValueIsInItsColumn(t *testing.T) {
 		"attempts": {"run_id": "1", "feature": "b", "task": "a", "stage": "b", "attempt": "7", "risk": "c", "before_sha": "d",
 			"after_sha": "e", "tool": "f", "model": "g", "effort": "h", "route_rule": "i", "started_at": start,
 			"ended_at": end, "outcome": "j", "reason": "k", "tokens_in": "8", "tokens_out": "9", "cost_nanousd": "10",
-			"cost_source": "m", "log_path": "l"},
+			"cost_source": "m", "log_path": "l", "reported_tool": "n", "reported_model": "o", "reported_effort": "p"},
 		"events": {"run_id": "1", "attempt_id": "2", "at": start, "kind": "a", "text": "b"},
 	} {
 		for column, value := range want {
