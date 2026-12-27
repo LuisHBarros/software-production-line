@@ -16,6 +16,8 @@ const (
 	Unknown   Cause = "unknown"    // everything that no tool says in a field or in one of the known texts
 )
 
+var causes = []Cause{None, Quota, RateLimit, Outage, Context, Auth, Cancelled, Unknown}
+
 // The sources of the known texts. testdata/README.md says more about them.
 const (
 	claudeErrors = "https://code.claude.com/docs/en/errors"

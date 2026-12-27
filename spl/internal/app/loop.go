@@ -15,27 +15,42 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/loop"
 	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
+	"github.com/LuisHBarros/software-production-line/spl/internal/session"
 )
 
-// RunLoop runs scripts/ralph.sh of the framework in a directory with these arguments, and records the
-// run. It returns the exit code of the loop. Without --agent, a route that RUN.md, a task or the person has for one of the
-// sessions counts, and it is an error if one of them could not start. The loop runs also if the run cannot be recorded, and missed
-// then says why. An error means that the loop could not start. spl is the path of a program that does RunSession for
-// the command usage: an adapter starts it.
+// sessions are those of this program. The command line and the terminal interface start them in the same way.
+var sessions session.Service
+
+// RunLoop runs scripts/ralph.sh as StartLoop does, and waits for its end. It returns the exit code of the loop, and missed
+// says why the run is not recorded, or not all of it.
 func RunLoop(directory string, args []string, spl string, stdin, stdout, stderr *os.File) (code int, missed, err error) {
-	framework, err := FrameworkDir()
+	started, err := StartLoop(directory, args, spl, stdin, stdout, stderr)
 	if err != nil {
 		return 0, nil, err
+	}
+	end := started.Wait()
+	return end.Code, end.Missed, nil
+}
+
+// StartLoop starts scripts/ralph.sh of the framework in a directory with these arguments, and records the
+// run. Without --agent, a route that RUN.md, a task or the person has for one of the
+// sessions counts, and it is an error if one of them could not start. The loop runs also if the run cannot be recorded,
+// and the end of the session then says why. An error means that the loop could not start. spl is the path of a program
+// that does RunSession for the command usage: an adapter starts it. A stream that is nil is empty.
+func StartLoop(directory string, args []string, spl string, stdin, stdout, stderr *os.File) (*session.Session, error) {
+	framework, err := FrameworkDir()
+	if err != nil {
+		return nil, err
 	}
 	typed := readLoopArguments(args)
 	started := loop.Loop{Script: filepath.Join(framework, "scripts", "ralph.sh"), Directory: directory, Args: args, Spl: spl,
 		Stdin: stdin, Stdout: stdout, Stderr: stderr}
 	if started.Routed, err = routed(context.Background(), directory, framework, typed); err != nil {
-		return 0, nil, errors.New(redact.New(os.Environ()).Text(err.Error()))
+		return nil, errors.New(redact.New(os.Environ()).Text(err.Error()))
 	}
 	if started.Routed {
 		if started.Variables, err = routingVariables(directory); err != nil {
-			return 0, nil, err
+			return nil, err
 		}
 		started.Feature = typed.featureIn(directory)
 		if !typed.named {
@@ -43,16 +58,16 @@ func RunLoop(directory string, args []string, spl string, stdin, stdout, stderr 
 			started.Args = append([]string{agentOption, routeAdapter}, args...)
 		}
 	}
+	root, _ := topOf(directory) // without a repository the loop says so
 	recorder, unknown := newRecorder(directory, framework, args, typed, started.Routed)
-	code, missed, err = started.Run(recorder)
-	if unknown != nil {
-		missed = unknown
-	}
-	return code, missed, err
+	return sessions.StartLoop(session.Loop{Loop: started, Root: root, Recorder: recorder, Missed: unknown})
 }
 
+// topOf is the root of the worktree that has a directory.
+func topOf(directory string) (string, error) { return git(directory, "rev-parse", "--show-toplevel") }
+
 func newRecorder(directory, framework string, args []string, typed loopArguments, routed bool) (*loop.Recorder, error) {
-	root, err := git(directory, "rev-parse", "--show-toplevel")
+	root, err := topOf(directory)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +90,7 @@ type loopArguments struct {
 // featureIn is the directory of the feature from the root of the project that has this directory. It is empty if there is
 // none, and then the loop refuses it.
 func (l loopArguments) featureIn(directory string) string {
-	root, err := git(directory, "rev-parse", "--show-toplevel")
+	root, err := topOf(directory)
 	if err != nil || l.feature == "" {
 		return ""
 	}

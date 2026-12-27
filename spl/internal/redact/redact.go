@@ -125,7 +125,7 @@ func (w *Writer) Write(part []byte) (int, error) {
 	}
 	w.held = append(w.held, part...)
 	if len(w.held) > w.enough && bytes.IndexByte(part, '\n') >= 0 {
-		w.pass(false)
+		w.pass(false, w.secrets.longest)
 	}
 	if w.err != nil {
 		return 0, w.err
@@ -136,18 +136,29 @@ func (w *Writer) Write(part []byte) (int, error) {
 // Close writes what Write held back. It does not close the other writer.
 func (w *Writer) Close() error {
 	if w.err == nil {
-		w.pass(true)
+		w.pass(true, 0)
 	}
 	return w.err
 }
 
-// pass writes all lines that no later text can change. The rest is searched again with what follows.
-func (w *Writer) pass(complete bool) {
+// Flush writes the whole lines that Write held back, for a person who waits for them. Only a private key without an end
+// stays. It is for a time in which nothing comes: a value that a program breaks into lines is found only if all of them
+// are there.
+func (w *Writer) Flush() error {
+	if w.err == nil && len(w.held) > 0 {
+		w.pass(false, 0)
+	}
+	return w.err
+}
+
+// pass writes all lines that no later text can change. The rest is searched again with what follows. A value can still
+// begin in the margin at the end.
+func (w *Writer) pass(complete bool, margin int) {
 	text := string(w.held)
 	found, keys := w.secrets.find(text, complete)
 	end := len(text)
 	if !complete {
-		end = w.secrets.safeEnd(text, found, keys)
+		end = w.secrets.safeEnd(text, found, keys, margin)
 	}
 	found = slices.DeleteFunc(found, func(one span) bool { return one.start >= end })
 	_, w.err = w.to.Write(replace(nil, text[:end], found))
@@ -156,8 +167,8 @@ func (w *Writer) pass(complete bool) {
 }
 
 // safeEnd is a place that no secret goes over, and from which the rest can be searched alone.
-func (s *Secrets) safeEnd(text string, found spans, keys blocks) int {
-	end := lineAt(text, max(0, min(keys.undecided, len(text)-s.longest)))
+func (s *Secrets) safeEnd(text string, found spans, keys blocks, margin int) int {
+	end := lineAt(text, max(0, min(keys.undecided, len(text)-margin)))
 	for {
 		before := end
 		if one, ok := found.over(end); ok {

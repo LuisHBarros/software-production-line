@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -263,7 +264,29 @@ func (p project) takeEvents() string {
 	if err := os.Remove(p.events); err != nil {
 		p.Fatal(err)
 	}
-	return strings.TrimSpace(text)
+	return unnamed(text)
+}
+
+var naming = regexp.MustCompile(`(,"event":"[a-z]+")(,"task":"[^"]*")?(,"stage":"[^"]*")?`)
+
+// unnamed are events without the names of their session. TestEveryEventNamesItsSession checks those, and the others the
+// rest.
+func unnamed(events string) string {
+	return strings.TrimSpace(naming.ReplaceAllString(events, "$1"))
+}
+
+func TestEveryEventNamesItsSession(t *testing.T) {
+	p := newProject(t, testagent.Script{Fixture: "go"})
+	p.session("first", p.text(workflow.Test), "PL_STAGE="+workflow.Test, "PL_TASK=T01")
+	lines := strings.Split(strings.TrimSpace(read(t, p.events)), "\n")
+	if len(lines) != 6 {
+		t.Errorf("there are %d events", len(lines))
+	}
+	for _, line := range lines {
+		if event, ok := agents.ReadEvent([]byte(line)); !ok || event.Task != "T01" || event.Stage != workflow.Test {
+			t.Errorf("this one does not: %s", line)
+		}
+	}
 }
 
 // The way of a feature from the request to its learnings. The loop runs stages 2, 3 and 6 and the checks of the
@@ -510,7 +533,7 @@ func TestASessionWaitsUntilItIsCancelled(t *testing.T) {
 		}
 		waits := func() bool {
 			text, _ := os.ReadFile(p.events)
-			return strings.TrimSpace(string(text)) == events && p.changes() == changes
+			return unnamed(string(text)) == events && p.changes() == changes
 		}
 		for deadline := time.Now().Add(time.Minute); !waits(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
