@@ -30,6 +30,8 @@ type file struct {
 	content string // see reader.content
 }
 
+const hidden = "hidden" // the entry of a file that Git does not look at
+
 // Snapshot looks at the worktree, and changes nothing there. It also has the files with these names, from the root, if
 // Git ignores them.
 func (r Repository) Snapshot(names ...string) (*Snapshot, error) {
@@ -49,7 +51,7 @@ func (r Repository) Snapshot(names ...string) (*Snapshot, error) {
 	// Git does not say if one of those changes: they are marked as unchanged, or not checked out.
 	for _, entry := range git.paths("ls-files", "-v", "-z") {
 		if mark, name := entry[0], entry[2:]; mark >= 'a' && mark <= 'z' || mark == 'S' {
-			s.files[name] = file{"hidden", git.content(name)}
+			s.files[name] = file{hidden, git.content(name)}
 		}
 	}
 	return s, git.err
@@ -193,6 +195,11 @@ func (r Repository) ChangesSince(before *Snapshot) (*Changes, error) {
 	}
 	if now.Head != before.Head && !found.Rewritten {
 		found.Commits = strings.Fields(git.run("", false, "rev-list", "--reverse", "--topo-order", before.Head+".."+now.Head))
+	}
+	for _, name := range found.Committed {
+		if entry := before.files[name].entry; entry != "" && entry != hidden {
+			found.Earlier = append(found.Earlier, name)
+		}
 	}
 	for name, file := range now.files {
 		// A file that is as in the last commit changed only with the commits.

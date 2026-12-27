@@ -108,6 +108,7 @@ const (
 	approved = "APPROVED"
 	rejected = "REJECTED"
 	deferred = "DEFERRED"
+	enforced = "ENFORCED" // of an approved learning, by stage 9
 )
 
 // theStatus is what a person decides about a whole file.

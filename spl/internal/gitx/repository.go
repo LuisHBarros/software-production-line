@@ -1,6 +1,8 @@
 package gitx
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,7 +81,30 @@ func (r Repository) File(commit, path string) (string, bool, error) {
 
 // AsCommitted says if a file is the one of the last commit: a regular file at that path with the same content, or none in
 // both. Git status would not say it, for example for a file behind a link or with a mark in the index.
-func (r Repository) AsCommitted(path string) (bool, error) { return true, nil }
+func (r Repository) AsCommitted(path string) (bool, error) {
+	committed, inHead, err := r.File("HEAD", path)
+	if err != nil {
+		return false, err
+	}
+	file := filepath.Join(r.Root, path)
+	info, err := os.Lstat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return !inHead, nil
+	}
+	if err != nil || !inHead || !info.Mode().IsRegular() {
+		return false, err
+	}
+	text, err := os.ReadFile(file)
+	if err != nil || string(text) == committed {
+		return err == nil, err
+	}
+	// Git can write a file in another way than it has it, for example with other line ends.
+	git, err := r.reader()
+	if err != nil {
+		return false, err
+	}
+	return git.line("hash-object", "--path="+path, "--", path) == git.line(revParse, "HEAD:"+path), git.err
+}
 
 // Files has the paths in a commit, also those of submodules, and none if there is no such commit.
 func (r Repository) Files(commit string) ([]string, error) {

@@ -1,6 +1,10 @@
 package workflow
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,8 +37,13 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	if commits {
 		f.protected(add)
 	}
-	if loop {
+	if slices.Contains([]string{Review, FixPlanning, Verification, Learn, ApplyLearning}, next.Stage) {
+		missing = f.undecided(next.Stage, add)
+	}
+	if commits {
 		f.changes(missing, add)
+	}
+	if loop {
 		f.sources(add)
 	}
 	f.stopped(next, loop, add)
@@ -84,6 +93,84 @@ func (f *facts) missing(task string, add adder) []string {
 		}
 	}
 	return missing
+}
+
+// undecided has the files that a stage outside the loop goes by and that are not as in the last commit. A session that
+// failed can have left them so, and only what is committed is decided.
+func (f *facts) undecided(stage string, add adder) []string {
+	names := []string{f.projectFile, f.name(requirementsName), f.name(planName)}
+	switch stage {
+	case Review:
+		f.reviewed(add)
+	case FixPlanning:
+		names = append(names, f.name(reviewName))
+	default:
+		names = append(names, f.name(tasksName), f.name(reviewName))
+	}
+	if stage == ApplyLearning {
+		names = append(names, f.learnings)
+	}
+	var found []string
+	for _, name := range names {
+		if !f.isCommitted(name) {
+			add(Uncommitted, name+": not as in the last commit. Commit it, or take the change back")
+			found = append(found, name)
+		}
+	}
+	if stage == Learn && !f.sameDecisions(f.learnings) {
+		add(Uncommitted, f.learnings+": it has decisions that are not in the last commit. Commit them, or take them back")
+	}
+	return found
+}
+
+// reviewed says that stage 4 would have to leave its file as it is.
+func (f *facts) reviewed(add adder) {
+	if f.Review == nil {
+		return
+	}
+	for _, finding := range f.Review.Findings {
+		if slices.Contains([]string{approved, rejected, deferred}, finding.Decision.Text) {
+			add(Decided, at(finding.Decision.Source, "%s is %s, and a new review would write over that. Give this file another name first",
+				finding.ID, finding.Decision.Text))
+			return
+		}
+	}
+}
+
+// inProject is a file as Git names it. What is outside of the project is in no commit.
+func (f *facts) inProject(name string) (string, bool) {
+	if !f.ok() {
+		return "", false
+	}
+	root, err := filepath.Abs(f.repository.Root)
+	f.keep(err)
+	name, err = place(root, name)
+	return name, err == nil
+}
+
+func (f *facts) isCommitted(name string) bool {
+	name, ok := f.inProject(name)
+	if !ok {
+		return false
+	}
+	same, err := f.repository.AsCommitted(name)
+	f.keep(err)
+	return same
+}
+
+// sameDecisions says if a file has the decisions of the last commit. The rest of it can be a proposal.
+func (f *facts) sameDecisions(file string) bool {
+	name, ok := f.inProject(file)
+	if !ok {
+		return false
+	}
+	committed, _, err := f.repository.File("HEAD", name)
+	f.keep(err)
+	text, err := os.ReadFile(filepath.Join(f.repository.Root, name))
+	if !errors.Is(err, fs.ErrNotExist) {
+		f.keep(err)
+	}
+	return slices.Equal(valuesIn(name, committed), valuesIn(name, string(text)))
 }
 
 // changes is require_no_changes, without the files that are only added.

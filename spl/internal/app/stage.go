@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,15 +202,27 @@ func (w *stageWatcher) Begin() (variables []string, err error) {
 	}
 	stage := w.outside.Stage
 	w.lines = []loop.Line{{Kind: loop.Session, Stage: stage, Text: "== " + stage}}
-	// Git takes the longest URL that fits, so the one that blocks a push has no effect then.
-	if names, err := git(w.about.Root, "config", "--name-only", "--get-regexp", `^(url\..*\.pushinsteadof|remote\..*\.pushurl)$`); err == nil {
+	if settings := canPush(w.about.Root); len(settings) > 0 {
 		w.lines = append(w.lines, loop.Line{Kind: loop.Warning, Stage: stage,
-			Text: "with these settings a session can push: " + strings.ReplaceAll(names, "\n", ", ")})
+			Text: "with these Git settings a session can push: " + strings.Join(settings, ", ")})
 	}
 	if w.recorder, w.missed = loop.NewStageRecorder(w.about); w.missed != nil {
 		return nil, nil
 	}
 	return w.recorder.Variables(), nil
+}
+
+// canPush has the kinds of settings that let a session push. Git takes the longest URL that fits, so the one that blocks a
+// push has no effect with them. Their full names can have a URL with a password.
+func canPush(root string) []string {
+	var found []string
+	for shown, name := range map[string]string{"url.*.pushInsteadOf": `^url\..*\.pushinsteadof$`, "remote.*.pushurl": `^remote\..*\.pushurl$`} {
+		if _, err := git(root, "config", "--name-only", "--get-regexp", name); err == nil {
+			found = append(found, shown)
+		}
+	}
+	slices.Sort(found)
+	return found
 }
 
 func (w *stageWatcher) Started(at time.Time, err error) []loop.Line {
@@ -299,11 +312,7 @@ var aboutFile = regexp.MustCompile(`^(.+?):[0-9]+: `)
 // invalid has what scripts/artifacts.sh finds in the files that the stage writes. What it finds in others was there
 // before, and what is about no file kept it from looking.
 func (w *stageWatcher) invalid() []string {
-	feature := w.about.Feature
-	if w.outside.Stage == workflow.ApplyLearning {
-		feature = ""
-	}
-	err := checkArtifacts(context.Background(), w.framework, w.about.Root, feature)
+	err := checkArtifacts(context.Background(), w.framework, w.about.Root, w.about.Feature)
 	if err == nil {
 		return nil
 	}

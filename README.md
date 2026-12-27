@@ -321,6 +321,11 @@ spl metrics --feature .production-line/features/bookmarks
 spl metrics --export csv > ~/metrics.csv
 ```
 
+Only what you committed is decided. So for stages 4, 5 and 7 to 9, `spl status` also names `PROJECT.md`, the plan and the
+other files that the stage goes by if they are not as in the last commit. Stage 9 commits, so it also waits until your
+own changes to files in Git are committed or put away. If stage 9 fails, its commits stay, and nothing stops the next
+stage: read them, and revert what is wrong.
+
 ### The screens
 
 `spl` opens with the status of the feature. If the branch names none, choose one from the list.

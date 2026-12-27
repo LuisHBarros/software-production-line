@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -164,40 +163,17 @@ var (
 	errLinked       = errors.New(route.File + " is behind a link or in a submodule. It has to be a regular file of this repository")
 )
 
-// committedRules is an error if the RUN.md is not the one of the last commit: a regular file at that path, with the same
-// content. Git status would not say it, for example for a file behind a link or with a mark in the index.
+// committedRules is an error if the RUN.md is not the one of the last commit.
 func committedRules(root string) error {
-	committed, inHead, err := gitx.Repository{Root: root}.File("HEAD", route.File)
-	if err != nil {
+	same, err := gitx.Repository{Root: root}.AsCommitted(route.File)
+	if err != nil || same {
 		return err
 	}
 	path := filepath.Join(root, route.File)
-	info, err := os.Lstat(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist) && !inHead:
-		return nil
-	case errors.Is(err, fs.ErrNotExist):
-		return errNotCommitted
-	case err != nil:
-		return err
-	case !info.Mode().IsRegular() || isElsewhere(filepath.Dir(path)):
+	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || isElsewhere(filepath.Dir(path))) {
 		return errLinked
-	case !inHead:
-		return errNotCommitted
 	}
-	text, err := os.ReadFile(path)
-	if err != nil || string(text) == committed {
-		return err
-	}
-	// Git can write a file in another way than it has it, for example with other line ends.
-	found, err := git(root, "hash-object", "--path="+route.File, "--", route.File)
-	if err != nil {
-		return err
-	}
-	if want, err := git(root, "rev-parse", "HEAD:"+route.File); err != nil || found != want {
-		return cmp.Or(err, errNotCommitted)
-	}
-	return nil
+	return errNotCommitted
 }
 
 // isElsewhere says if what a directory of the project has is not in its commits: it is a link or another repository.
@@ -259,7 +235,7 @@ func tasksFor(root string, question RouteQuestion) ([]artifacts.Task, error) {
 
 // allowedCommands is what allowed_commands in scripts/loop/prompt.sh gives a session. The stages outside the loop also
 // check their own artifacts. Only project-discovery can do without the commands of the project, because it writes the
-// PROJECT.md, and then only those count that a person approved.
+// PROJECT.md, and then only those of an approved and committed one count.
 func allowedCommands(framework, root, stage string) (string, error) {
 	var commands []string
 	found, err := project.Find(root)
@@ -269,7 +245,8 @@ func allowedCommands(framework, root, stage string) (string, error) {
 	if err != nil && stage != route.Discovery {
 		return "", err
 	}
-	if _, approved, _ := about(found); stage == route.Discovery && !approved {
+	service := workflow.Service{Root: root}
+	if stage == route.Discovery && !service.HasDecidedProject() {
 		commands = nil
 	}
 	scripts := []string{"check.sh", "test-report.sh"}

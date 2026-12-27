@@ -27,6 +27,7 @@ type Outside struct {
 	commits    bool     // its result is a commit
 	kept       []string // files that no session changes, except those above
 	decided    []string // files that it changes and that can have decisions of a person
+	features   string   // the directory of all features, or empty
 
 	before *gitx.Snapshot
 	texts  map[string]string // the ones of the files with decisions
@@ -41,8 +42,13 @@ type Left struct {
 	Missing  string   // what the session had to leave and did not, or empty
 }
 
+// ofAFeature has the artifacts of a feature.
+var ofAFeature = []string{requirementsName, planName, tasksName, reviewName, verificationName}
+
 const (
 	projectName      = "PROJECT.md"
+	requirementsName = "REQUIREMENTS.md"
+	planName         = "PLAN.md"
 	reviewName       = "REVIEW.md"
 	tasksName        = "TASKS.md"
 	verificationName = "VERIFICATION.md"
@@ -82,6 +88,9 @@ func (s *Service) Outside(feature, stage string) (*Outside, error) {
 	}
 	o.files = append(o.files, o.results...)
 	o.kept = slices.DeleteFunc(s.artifacts(feature), func(name string) bool { return slices.Contains(o.files, name) })
+	if found, err := project.Find(s.Root); err == nil {
+		o.features, _ = found.Setting("Features")
+	}
 	return o, nil
 }
 
@@ -95,7 +104,7 @@ func (s *Service) artifacts(feature string) []string {
 		}
 	}
 	if feature != "" {
-		for _, name := range []string{"REQUIREMENTS.md", "PLAN.md", tasksName, reviewName, verificationName} {
+		for _, name := range ofAFeature {
 			names = append(names, path.Join(feature, name))
 		}
 	}
@@ -176,6 +185,16 @@ func (s *Service) Blockers(ctx context.Context, feature, stage string) ([]Blocke
 	return blockers, f.err
 }
 
+// HasDecidedProject says if there is a PROJECT.md that is APPROVED and as in the last commit.
+func (s *Service) HasDecidedProject() bool {
+	found, err := project.Find(s.Root)
+	if err != nil {
+		return false
+	}
+	f, err := s.facts(found)
+	return err == nil && f.setting(theStatus).Text == approved && f.isCommitted(f.projectFile) && f.ok()
+}
+
 // Writes says if the stage has this file for its result, also in a commit.
 func (o *Outside) Writes(name string) bool {
 	return slices.Contains(o.files, name) || slices.Contains(o.decided, name)
@@ -248,9 +267,18 @@ func (o *Outside) committed(changes *gitx.Changes, left *Left, add problems) {
 	if len(changes.Loose) > 0 {
 		add("changes that are not committed: %s", strings.Join(changes.Loose, ", "))
 	}
-	if kept := common(changes.Committed, o.kept); len(kept) > 0 {
+	if kept := slices.DeleteFunc(slices.Clone(changes.Committed), func(name string) bool { return !o.keeps(name) }); len(kept) > 0 {
 		add("changed protected files: %s", strings.Join(kept, ", "))
 	}
+	if len(changes.Earlier) > 0 {
+		add("committed changes that were there before the session: %s", strings.Join(changes.Earlier, ", "))
+	}
+}
+
+// keeps says if a file has to stay as it is: also the artifacts of the other features.
+func (o *Outside) keeps(name string) bool {
+	return slices.Contains(o.kept, name) ||
+		o.features != "" && strings.HasPrefix(name, path.Clean(o.features)+"/") && slices.Contains(ofAFeature, path.Base(name))
 }
 
 // written is about a stage that only writes its files.
@@ -292,31 +320,55 @@ func common(names, others []string) []string {
 
 // decides says what a session did with the decisions of a person in a file, or nothing.
 func (o *Outside) decides(name, text string) string {
-	was, is := decisionsIn(name, o.texts[name]), decisionsIn(name, text)
+	was, is := valuesIn(name, o.texts[name]), valuesIn(name, text)
 	switch {
 	case o.Stage == Review && len(was) > 0:
 		return "it had decisions of a person already, so a new report has to go somewhere else"
 	case o.Stage == Discovery: // whatever it changes has to be approved again
 		was = nil
 	}
-	set := slices.DeleteFunc(slices.Clone(is), func(one string) bool { return slices.Contains(was, one) })
-	if len(set) > 0 {
-		return "only a person decides, but the session set " + strings.Join(set, ", ")
+	var set, applied, lost []string
+	for _, one := range is {
+		switch {
+		case slices.Contains(was, one):
+		case one.Value != enforced:
+			set = append(set, one.Of+" "+one.Value)
+		case o.Stage != ApplyLearning || !slices.Contains(was, value{one.Of, approved}):
+			applied = append(applied, one.Of)
+		}
 	}
-	lost := slices.DeleteFunc(was, func(one string) bool {
-		// Stage 9 makes ENFORCED of it.
-		return slices.Contains(is, one) || o.Stage == ApplyLearning && strings.HasSuffix(one, " "+approved)
-	})
-	if len(lost) > 0 {
+	for _, one := range was {
+		// Stage 9 makes ENFORCED of an approval, and nothing else.
+		if !slices.Contains(is, one) && !(o.Stage == ApplyLearning && one.Value == approved && slices.Contains(is, value{one.Of, enforced})) {
+			lost = append(lost, one.Of+" "+one.Value)
+		}
+	}
+	switch {
+	case len(set) > 0:
+		return "only a person decides, but the session set " + strings.Join(set, ", ")
+	case len(applied) > 0:
+		return "only stage 9 sets ENFORCED, and only for a learning that is APPROVED, but the session set it for " + strings.Join(applied, ", ")
+	case len(lost) > 0:
 		return "the session took back decisions of a person: " + strings.Join(lost, ", ")
 	}
 	return ""
 }
 
-func decisionsIn(file, text string) []string {
-	var found []string
+// value is a decision of a person, or the ENFORCED that stage 9 makes of one.
+type value struct{ Of, Value string }
+
+func valuesIn(file, text string) []value {
+	var found []value
 	for _, one := range artifacts.Decisions(file, text) {
-		found = append(found, one.Of+" "+one.Value)
+		found = append(found, value{one.Of, one.Value})
+	}
+	if path.Base(file) == projectName || slices.Contains(ofAFeature, path.Base(file)) {
+		return found
+	}
+	for _, learning := range artifacts.LearningsIn(file, text) {
+		if learning.Status.Text == enforced {
+			found = append(found, value{learning.ID, enforced})
+		}
 	}
 	return found
 }
