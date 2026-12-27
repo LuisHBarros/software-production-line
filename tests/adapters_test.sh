@@ -272,4 +272,325 @@ no_place_for_the_usage() { # <tool>
 test_claude_without_a_place_for_its_usage() { no_place_for_the_usage claude; }
 test_codex_without_a_place_for_its_usage() { no_place_for_the_usage codex; }
 
+# The contract that lets spl choose the model and the effort, hold a conversation, and ask first what would run.
+
+test_both_adapters_name_their_contract() {
+  local tool
+  for tool in claude codex; do
+    grep -qx '# production-line-adapter: 2' "$root/adapters/$tool.sh" || fail "the line in $tool.sh"
+  done
+}
+
+not_started() { [[ ! -e $T/arguments ]] || fail "no session, but one got $(<"$T/arguments")"; }
+
+# claude_words and codex_words <model> <effort> <mode> <session>: what the command gets, in words.
+claude_words() {
+  words=(-p)
+  [[ $3 != screen ]] || words=()
+  [[ -z $1 ]] || words+=(--model "$1")
+  [[ -z $2 ]] || words+=(--effort "$2")
+  [[ -z $4 ]] || words+=("--resume=$4")
+  words+=(--verbose --permission-mode acceptEdits --allowedTools "Bash(make:*)" "Bash(go test:*)" "Bash($check:*)")
+  words+=("Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)")
+  words+=("Bash(git add:*)" "Bash(git commit:*)")
+  [[ $3 != screen ]] || words+=(-- "$prompt")
+}
+codex_words() {
+  words=(exec)
+  [[ $3 != screen ]] || words=()
+  [[ -n $4 ]] || words+=(--sandbox workspace-write)
+  words+=(-c "sandbox_workspace_write.writable_roots=[\"$(pwd -P)/.git\"]")
+  [[ -z $1 ]] || words+=(--model "$1")
+  [[ -z $2 ]] || words+=(-c "model_reasoning_effort=\"$2\"")
+  words+=(--verbose)
+  [[ -z $4 ]] || words+=(--sandbox workspace-write resume "$4")
+  if [[ $3 == screen ]]; then words+=(-- "$prompt"); else words+=(-); fi
+}
+
+expect_words() { # <what is started>
+  [[ $(<"$T/arguments") == "$(printf '%s\n' "${words[@]}")" ]] ||
+    fail "$1 with ${words[*]}, not with $(<"$T/arguments")"
+}
+
+# Every combination. An empty variable is like none, and none of them gives the command line of before. The
+# command of the dry run is a line for a shell, so it runs here too, and starts the same.
+every_command_line() { # <tool>
+  local tool=$1 model effort mode session prompt words
+  agent "$tool"
+  for model in "" big; do for effort in "" high; do for mode in "" turn screen; do for session in "" 0199-a2; do
+    export PL_MODEL=$model PL_EFFORT=$effort PL_INTERACTIVE=$mode PL_RESUME=$session
+    prompt='<prompt>'
+    "${tool}_words" "$model" "$effort" "$mode" "$session"
+    rm -f "$T/arguments"
+    PL_DRY_RUN=1 start "$tool" --verbose >"$T/out"
+    expect_code 0
+    not_started
+    [[ $(wc -l <"$T/out") == 1 ]] || fail "one line, not $(<"$T/out")"
+    eval "$(<"$T/out")" </dev/null
+    expect_words "the command of the dry run"
+    [[ $mode != screen ]] || continue
+    rm "$T/arguments"
+    start "$tool" --verbose
+    expect_code 0
+    expect_words "$tool"
+    expect_prompt
+  done; done; done; done
+}
+test_claude_gets_every_command_line() { every_command_line claude; }
+test_codex_gets_every_command_line() { every_command_line codex; }
+
+# For Codex every word after -i is an image, until the next option. Then it would start another conversation.
+test_codex_goes_on_after_an_image() {
+  local mode
+  agent codex
+  export PL_RESUME=0199-a2
+  for mode in "" turn screen; do
+    PL_INTERACTIVE=$mode PL_DRY_RUN=1 start codex -i a.png >"$T/out"
+    eval "$(<"$T/out")" </dev/null
+    [[ $(<"$T/arguments") == *$'\n-i\na.png\n--'* ]] || fail "an option after the image"
+    [[ $(<"$T/arguments") == *$'\nresume\n0199-a2\n-'* ]] || fail "the session, not $(<"$T/arguments")"
+  done
+  PL_INTERACTIVE=turn start codex -i a.png
+  expect_prompt
+  [[ $(tail -n 7 "$T/arguments") == $'-i\na.png\n--sandbox\nworkspace-write\nresume\n0199-a2\n-' ]] || fail "a turn"
+}
+
+test_a_dry_run_is_easy_to_read() {
+  agent claude
+  export PL_ALLOWED_COMMANDS=make PL_MODEL=big PL_DRY_RUN=1
+  [[ $(start claude --append-system-prompt "it's two") == "claude -p --model big --append-system-prompt 'it'\\''s two' \
+--permission-mode acceptEdits --allowedTools 'Bash(make:*)' 'Bash(git status:*)' 'Bash(git diff:*)' \
+'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git add:*)' 'Bash(git commit:*)'" ]] || fail "quotes only where they are needed"
+  start claude --append-system-prompt $'two\n$lines' "" >"$T/out"
+  [[ $(wc -l <"$T/out") == 1 ]] || fail "one line, not $(<"$T/out")"
+  eval "$(<"$T/out")" </dev/null
+  [[ $(sed -n 4,8p "$T/arguments") == $'--append-system-prompt\ntwo\n$lines\n\n--permission-mode' ]] || fail "the same arguments"
+}
+
+# <tool> <option> <arguments>…: is refused, also in a dry run, and nothing starts or counts as a session.
+refuses() {
+  local tool=$1 option=$2 dry
+  local -x PL_USAGE_FILE=$T/usage
+  shift 2
+  for dry in "" 1; do
+    PL_DRY_RUN=$dry starts "$tool" "$@"
+    [[ $code == 64 ]] || fail "$tool $* ends with 64, not $code"
+    [[ $(<"$T/problems") == "unsupported: $option" ]] || fail "unsupported: $option, not $(<"$T/problems")"
+    [[ ! -s $T/out && ! -e $T/usage ]] || fail "nothing else"
+    not_started
+  done
+}
+
+refuses_values() { # <tool>
+  local tool=$1
+  agent "$tool"
+  PL_EFFORT=huge refuses "$tool" "effort huge"
+  PL_EFFORT='high low' refuses "$tool" "effort 'high low'"
+  PL_EFFORT=, refuses "$tool" "effort ,"
+  PL_INTERACTIVE=1 refuses "$tool" "interactive 1"
+  # These would be options of the tool.
+  PL_MODEL=--yolo refuses "$tool" "model --yolo"
+  PL_RESUME=--last refuses "$tool" "resume --last"
+  # No value reaches the terminal as it is.
+  PL_EFFORT=$'\e[2J\nhigh' refuses "$tool" "effort \$'\\E[2J\\nhigh'"
+  PL_MODEL=$'-\e[2J' refuses "$tool" "model \$'-\\E[2J'"
+  PL_RESUME=$'-\nx' refuses "$tool" "resume \$'-\\nx'"
+  PL_INTERACTIVE=$'turn\n' refuses "$tool" "interactive \$'turn\\n'"
+}
+test_claude_refuses_values() { refuses_values claude; }
+test_codex_refuses_values() { refuses_values codex; }
+
+test_claude_refuses_a_second_model_or_effort() {
+  agent claude
+  export PL_MODEL=big
+  refuses claude --model --verbose --model small
+  refuses claude --model --model=small
+  PL_EFFORT=high refuses claude --effort --effort low
+  # The other one is still free.
+  start claude --effort low
+  expect_code 0
+  expect_in_order --model big
+  expect_in_order --effort low
+}
+
+test_codex_refuses_a_second_model_or_effort() {
+  local effort=model_reasoning_effort
+  agent codex
+  export PL_MODEL=big
+  refuses codex --model --model small
+  refuses codex --model --model=small
+  refuses codex -m -m small
+  refuses codex -m -msmall
+  refuses codex "-c model" -c 'model="small"'
+  refuses codex "-c model" -cmodel=small
+  refuses codex "-c model" -c=model=small
+  refuses codex "--config model" --search --config 'model = "small"'
+  refuses codex "--config model" --config=model=small
+  start codex -c model_provider=own -c "$effort=low" --effort low
+  expect_code 0
+  expect_in_order --model big
+  expect_in_order -c "$effort=low"
+  rm "$T/arguments"
+  export PL_MODEL='' PL_EFFORT=high
+  refuses codex --effort --effort low
+  refuses codex --effort --effort=low
+  refuses codex "-c $effort" -c "$effort=low"
+  refuses codex "--config $effort" "--config=$effort=low"
+  start codex -m small -c "plan_mode_reasoning_effort=low"
+  expect_code 0
+  expect_in_order -m small
+}
+
+# claude_can and codex_can <installed>
+claude_can() {
+  printf '%s\n' "installed: $1" "models: any" "efforts: low, medium, high, xhigh, max" \
+    "interactive: turn, screen" "resume: yes" "tokens: yes" "cost: yes"
+}
+codex_can() {
+  printf '%s\n' "installed: $1" "models: any" "efforts: low, medium, high, xhigh, max, ultra" \
+    "interactive: turn, screen" "resume: yes" "tokens: yes" "cost: no"
+}
+
+# Also without what a session needs, and before anything else that is asked.
+capabilities() { # <tool>
+  local tool=$1 command
+  agent "$tool"
+  unset PL_TASK PL_STAGE PL_ALLOWED_COMMANDS
+  export PL_CAPABILITIES=1 PL_USAGE_FILE=$T/usage
+  PL_DRY_RUN=1 PL_EFFORT=huge starts "$tool"
+  expect_code 0
+  diff <("${tool}_can" yes) "$T/out" || fail "what $tool can do"
+  not_started
+  # A PATH without the tool, and one with a file of its name that is not a program.
+  mkdir "$T/system"
+  for command in bash env cat git sort; do ln -s "$(type -P "$command")" "$T/system/$command"; done
+  PATH=$T/system starts "$tool"
+  expect_code 0
+  diff <("${tool}_can" no) "$T/out" || fail "$tool is not installed"
+  touch "$T/system/$tool"
+  PATH=$T/system starts "$tool"
+  expect_code 0
+  diff <("${tool}_can" no) "$T/out" || fail "$tool is not a program"
+  [[ ! -e $T/usage ]] || fail "no usage"
+}
+test_claude_says_what_it_can_do() { capabilities claude; }
+test_codex_says_what_it_can_do() { capabilities codex; }
+
+# spl can ask from a terminal, where nothing comes on stdin and nothing ends it.
+answers_without_a_prompt() { # <tool>
+  local tool=$1 variable open
+  agent "$tool"
+  mkfifo "$T/open"
+  exec {open}<>"$T/open"
+  export PL_INTERACTIVE=screen
+  for variable in PL_CAPABILITIES PL_DRY_RUN; do
+    env "$variable=1" "$timeout" 10 "$root/adapters/$tool.sh" <&"$open" >"$T/out" || fail "$variable ends"
+    [[ -s $T/out ]] || fail "an answer with $variable"
+    not_started
+  done
+}
+test_claude_answers_without_a_prompt() { answers_without_a_prompt claude; }
+test_codex_answers_without_a_prompt() { answers_without_a_prompt codex; }
+
+# What spl asks of the adapter is not for the agent, whose tests can start adapters too.
+only_the_adapter_learns_it() { # <tool>
+  local tool=$1
+  speaker "$tool"
+  unset PL_USAGE_FILE
+  export PL_MODEL=big PL_EFFORT=high PL_INTERACTIVE=turn PL_RESUME=0199-a2
+  starts "$tool"
+  expect_code 0
+  [[ $(<"$T/variables") == $'PL_ALLOWED_COMMANDS\nPL_STAGE\nPL_TASK' ]] || fail "not $(<"$T/variables")"
+}
+test_claude_does_not_learn_the_contract() { only_the_adapter_learns_it claude; }
+test_codex_does_not_learn_the_contract() { only_the_adapter_learns_it codex; }
+
+# For Claude Code this variable comes before --effort, so the session would not have the effort of the preview.
+test_claude_takes_the_effort_of_the_route() {
+  agent claude
+  cat >"$T/bin/claude" <<'SH'
+#!/usr/bin/env bash
+echo "${CLAUDE_CODE_EFFORT_LEVEL-none}" >"$T/effort"
+SH
+  export CLAUDE_CODE_EFFORT_LEVEL=low
+  start claude
+  [[ $(<"$T/effort") == low ]] || fail "the variable of the person without a route"
+  PL_EFFORT=high start claude
+  [[ $(<"$T/effort") == none ]] || fail "no other effort than the one of the route"
+}
+
+# The figures of a session that goes on are also those of its earlier turns.
+turn_with_usage() { # <tool> <words>
+  local tool=$1 words=$2
+  speaker "$tool"
+  reader
+  export PL_MODEL=big PL_INTERACTIVE=turn
+  starts "$tool"
+  expect_code 0
+  expect_prompt
+  expect_seen "$words"
+  ! grep -q '"tokens_in":null' "$PL_USAGE_FILE" || fail "the tokens of the first turn"
+  rm "$PL_USAGE_FILE"
+  PL_RESUME=0199-a2 starts "$tool"
+  expect_code 0
+  expect_prompt
+  expect_seen "$words"
+  expect_argument 0199-a2
+  grep -q '"tokens_in":null' "$PL_USAGE_FILE" || fail "no tokens of the second turn"
+}
+test_claude_reports_the_usage_of_a_turn() { turn_with_usage claude $'The test is committed.\nIt fails as it should.'; }
+test_codex_reports_the_usage_of_a_turn() { turn_with_usage codex "Repo contains docs, sdk, and examples directories."; }
+
+# The agent has the terminal, and the prompt is an argument. Nothing reads what it prints there, so its usage
+# is unknown.
+on_the_screen() { # <tool>
+  local tool=$1 prompt words session
+  agent "$tool"
+  cat >"$T/bin/$tool" <<'SH'
+#!/usr/bin/env bash
+[[ -t 0 && -t 1 && -t 2 ]] || exit 3
+printf '%s\n' "$@" >"$T/arguments"
+exit 7
+SH
+  printf '%s\n' '- $HOME `date` \n *' '' 'two  words' >"$T/prompt"
+  prompt=$(<"$T/prompt")
+  export PL_INTERACTIVE=screen PL_MODEL=big PL_USAGE_FILE=$T/usage PL_USAGE_READER=$T/bin/$tool
+  for session in "" 0199-a2; do
+    code=0
+    PL_RESUME=$session python3 -c 'import os, pty, sys
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+      bash -c 'exec "$1" --verbose <"$2"' - "$root/adapters/$tool.sh" "$T/prompt" </dev/null >"$T/out" || code=$?
+    [[ $code == 7 ]] || fail "exit code 7, not $code: $(<"$T/out")"
+    "${tool}_words" big "" screen "$session"
+    expect_words "$tool on the screen"
+    expect_usage "$tool" "$unknown"
+    rm "$T/arguments" "$T/usage"
+  done
+}
+test_claude_uses_the_terminal() { on_the_screen claude; }
+test_codex_uses_the_terminal() { on_the_screen codex; }
+
+no_terminal() { # <tool>
+  local tool=$1
+  agent "$tool"
+  export PL_INTERACTIVE=screen PL_USAGE_FILE=$T/usage
+  code=0
+  python3 -c 'import os, sys
+os.setsid()
+os.execv(sys.argv[1], sys.argv[1:])' "$root/adapters/$tool.sh" </dev/null >"$T/out" 2>&1 || code=$?
+  expect_code 1
+  [[ $(<"$T/out") == "$tool.sh: there is no terminal for the session" ]] || fail "why, not $(<"$T/out")"
+  not_started
+  [[ ! -e $T/usage ]] || fail "no usage"
+}
+test_claude_needs_a_terminal_for_its_screen() { no_terminal claude; }
+test_codex_needs_a_terminal_for_its_screen() { no_terminal codex; }
+
+test_the_readme_has_the_variables() {
+  local variable
+  for variable in PL_MODEL PL_EFFORT PL_CAPABILITIES PL_DRY_RUN PL_INTERACTIVE PL_RESUME; do
+    grep -q "^| .*\`${variable}[\`=]" "$root/README.md" || fail "$variable in the table of the adapters"
+  done
+}
+
 run_tests
