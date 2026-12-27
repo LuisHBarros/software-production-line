@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
 )
@@ -95,13 +96,14 @@ Fallback  two (risk Low), small (risk Low), the tool decides
           old (risk Low), the tool decides, the tool decides
 Command   one.sh 6-fix-execution FIX-001 model= effort=high in project with [--fast a b]
 `},
-		"--agent before the rules": {args: []string{"--stage", "2-test", "--task", "T01", "--agent", "codex", tips, "--", "-m", "x"},
+		"--agent before the rules": {args: []string{"--stage", "2-test", "--task", "T01", "--agent", "codex", tips, "--", "-m", "x",
+			"-c", "model_reasoning_effort=low"},
 			want: `Session   2-test T01
 Tool      codex (--agent)
 Model     x (the arguments after --)
-Effort    the tool decides
+Effort    low (the arguments after --)
 Fallback  none
-Command   codex.sh 2-test T01 model= effort= in project with [-m x]
+Command   codex.sh 2-test T01 model= effort= in project with [-m x -c model_reasoning_effort=low]
 `},
 		"an adapter with a path": {args: []string{"--stage", "2-test", "--task", "T01", "--agent", "tools/mine.sh", tips},
 			want: `Session   2-test T01
@@ -249,7 +251,8 @@ func TestRoutePreviewRefuses(t *testing.T) {
 		"the same as a fallback":                 {rule: "one, -, -; route, -, -", want: "the tool route (stage 4-review) would start itself"},
 		"the same after --agent":                 {rule: "one, -, -", args: []string{"--agent", "route"}, want: "the tool route (--agent) would start itself"},
 		"an unknown stage":                       {rule: "one, -, -", args: []string{"--stage", "4"}, want: "there is no stage 4: use "},
-		"a stage that needs a task":              {rule: "one, -, -", args: []string{"--stage", "2-test"}, want: "2-test needs a task"},
+		"a stage that needs a task":              {rule: "one, -, -", args: []string{"--stage", "2-test"}, want: "2-test needs a task, such as T01"},
+		"a fix that needs its task":              {rule: "one, -, -", args: []string{"--stage", "6-fix-execution"}, want: "6-fix-execution needs a task, such as FIX-001"},
 		"a mistake in RUN.md":                    {rule: "one", want: runFile + ":5: Stage 4-review has a malformed route: "},
 		"a feature that is not there":            {rule: "one, -, -", args: []string{"--stage", "4-review", "docs/tips"}, want: "there is no directory docs/tips"},
 	} {
@@ -304,9 +307,9 @@ func TestRoutePreviewFindsTheFeature(t *testing.T) {
 
 func TestRoutePreviewWarns(t *testing.T) {
 	program := build(t)
-	tools, _ := withAdapters(t, map[string]string{"one": shows})
+	tools, _ := withAdapters(t, map[string]string{"one": shows, "claude": shows})
 	const rules = "- Risk Low: one, -, -\n"
-	const uncommitted = "spl: warning: " + runFile + " is not committed. Commit it before you start a session\n"
+	const uncommitted = "spl: warning: " + runFile + " is not as in the last commit. Commit it before you start a session\n"
 	project := routed(t, rules, "theme = \"dark\"\n")
 	config := filepath.Join(os.Getenv("HOME"), ".config/spl/config.toml")
 	unknown := "spl: warning: " + config + ":1: unknown key theme\n"
@@ -317,16 +320,100 @@ func TestRoutePreviewWarns(t *testing.T) {
 		{"committed", unknown, func() {}},
 		{"changed", unknown + uncommitted, func() { write(t, project, runFile, "## Routing\n\n"+rules) }},
 		{"staged", unknown + uncommitted, func() { gitIn(t, project, "add", runFile) }},
+		{"deleted", unknown + uncommitted, func() { gitIn(t, project, "reset", "-q"); os.Remove(filepath.Join(project, runFile)) }},
 		{"not in Git", unknown + uncommitted, func() {
+			gitIn(t, project, "checkout", "-q", "--", runFile)
 			gitIn(t, project, "rm", "-q", "--cached", runFile)
 			gitIn(t, project, "commit", "-qm", "no routes")
 		}},
+		{"not in Git, which does not say so", unknown + uncommitted, func() { gitIn(t, project, "config", "status.showUntrackedFiles", "no") }},
 		{"ignored", unknown + uncommitted, func() { write(t, project, ".git/info/exclude", "RUN.md\n") }},
 		{"gone", unknown, func() { os.Remove(filepath.Join(project, runFile)) }},
 	} {
 		step.do()
-		_, stderr, code := runIn(t, project, program, tools, "route", "preview", "--stage", "4-review", "--agent", "one", tips)
+		_, stderr, code := runIn(t, project, program, tools, "route", "preview", "--stage", "4-review", tips)
 		expect(t, step.name, ended{"", stderr, code}, ended{"", step.want, 0})
+	}
+}
+
+// A commit of a session that runs at the same time would find the index locked.
+func TestRoutePreviewLeavesTheIndexAlone(t *testing.T) {
+	program := build(t)
+	tools, _ := withAdapters(t, map[string]string{"one": shows})
+	project := routed(t, "- Risk Low: one, -, -\n", "")
+	index := filepath.Join(project, ".git", "index")
+	before := read(t, index)
+	// Git would write down that only the time of the file is new.
+	if err := os.Chtimes(filepath.Join(project, runFile), time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := runIn(t, project, program, tools, "route", "preview", "--stage", "4-review", tips)
+	expect(t, "preview", ended{"", stderr, code}, ended{})
+	if read(t, index) != before {
+		t.Error("the index is another one")
+	}
+}
+
+// The loop starts with these mistakes too, because no rule counts with --agent.
+func TestRoutePreviewWithAnAgentNeedsNoRule(t *testing.T) {
+	program := build(t)
+	tools, _ := withAdapters(t, map[string]string{"one": shows, "two": shows})
+	for name, test := range map[string]struct {
+		user   string
+		change func(project string)
+	}{
+		"malformed settings":          {user: "[route]\ndefault = 3\n"},
+		"settings of another version": {user: "theme = \"dark\"\n"},
+		"a wrong risk": {change: func(project string) {
+			file := filepath.Join(project, tips, "TASKS.md")
+			write(t, project, tips+"/TASKS.md", strings.ReplaceAll(read(t, file), "Risk: Low", "Risk: huge"))
+		}},
+		"a RUN.md that is not committed": {change: func(project string) { write(t, project, runFile, "# Run\n") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := routed(t, "- Risk Low: two, -, -\n", test.user)
+			if test.change != nil {
+				test.change(project)
+			}
+			for _, session := range [][]string{{"4-review"}, {"2-test", "--task", "T01"}} {
+				stdout, stderr, code := runIn(t, project, program, tools,
+					append([]string{"route", "preview", "--agent", "one", tips, "--stage"}, session...)...)
+				if code != 0 || stderr != "" || !strings.Contains(stdout, "\nTool      one (--agent)\n") {
+					t.Errorf("%s: exit code %d, stdout %q, stderr %q", session[0], code, stdout, stderr)
+				}
+			}
+		})
+	}
+}
+
+// Otherwise the command would miss the commands that the project allows, and nobody would notice.
+func TestRoutePreviewNeedsTheProject(t *testing.T) {
+	program := build(t)
+	tools, _ := withAdapters(t, map[string]string{"one": shows})
+	for name, test := range map[string]struct {
+		change func(project string)
+		want   string
+	}{
+		"no PROJECT.md": {want: "spl: no PROJECT.md in ", change: func(project string) {
+			os.Remove(filepath.Join(project, ".production-line/PROJECT.md"))
+		}},
+		"a wrong directory": {want: "spl: no PROJECT.md in nowhere, the value of PRODUCTION_LINE_DIR", change: func(string) {
+			t.Setenv("PRODUCTION_LINE_DIR", "nowhere")
+		}},
+		"no allowed commands": {want: "spl: .production-line/PROJECT.md: the setting Allowed commands is missing", change: func(project string) {
+			write(t, project, ".production-line/PROJECT.md", "# Project — bill\n")
+		}},
+	} {
+		project := routed(t, "- Risk Low: one, -, -\n", "")
+		t.Setenv("PRODUCTION_LINE_DIR", "")
+		test.change(project)
+		stdout, stderr, code := runIn(t, project, program, tools, "route", "preview", "--stage", "4-review", tips)
+		if code != 1 || stdout != "" || !strings.HasPrefix(stderr, test.want) {
+			t.Errorf("%s: exit code %d, stdout %q, stderr %q, want 1 and %q", name, code, stdout, stderr, test.want)
+		}
+		// This one writes the file.
+		_, stderr, code = runIn(t, project, program, tools, "route", "preview", "--stage", "project-discovery", "--agent", "one")
+		expect(t, name+", discovery", ended{"", stderr, code}, ended{})
 	}
 }
 
@@ -360,6 +447,21 @@ line=; for word; do line+=" ${word@Q}"; done; echo "one$line"
 			if strings.Contains(out, one) {
 				t.Errorf("%q: it prints %q in %q", args, one, out)
 			}
+		}
+	}
+}
+
+func TestRoutePreviewHidesSecretsInItsOptions(t *testing.T) {
+	const secret = "correct-horse-battery"
+	program := build(t)
+	tools, _ := withAdapters(t, map[string]string{"one": shows, secret: shows})
+	project := routed(t, "- Risk Low: one, -, -\n", "")
+	t.Setenv("SERVICE_TOKEN", secret)
+	for _, args := range [][]string{{"--stage", "4-review", "--agent", secret}, {"--stage", "4-review", "--agent", "./" + secret},
+		{"--stage", secret}, {"--stage", "2-test", "--task", secret}} {
+		stdout, stderr, _ := runIn(t, project, program, tools, append([]string{"route", "preview", tips}, args...)...)
+		if out := stdout + stderr; strings.Contains(out, secret) || !strings.Contains(out, "[redacted]") {
+			t.Errorf("%q: it prints %q", args, out)
 		}
 	}
 }
