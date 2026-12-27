@@ -106,7 +106,7 @@ func (r *reader) canCommit(files []string) error {
 
 // lockOfTheIndex is the file that a program makes while it changes the index.
 func (r *reader) lockOfTheIndex() string {
-	return r.at(r.line(revParse, "--git-path", "index")) + ".lock"
+	return r.placeOf("index") + ".lock"
 }
 
 // Other programs, like an editor, lock the index for a moment now and then. So spl tries this often.
@@ -133,7 +133,7 @@ func (r *reader) canRunHooks() error {
 	}
 	for _, name := range []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"} {
 		// With the settings of the person, because core.hooksPath can name another directory.
-		path, err := r.write(context.Background(), nil, "", revParse, "--git-path", "hooks/"+name)
+		path, err := r.write(context.Background(), nil, "", revParse, gitPath, "hooks/"+name)
 		if err != nil {
 			return err
 		}
@@ -167,7 +167,7 @@ type draft struct {
 func (d *draft) tree(ctx context.Context, index string, contents []Content) (string, error) {
 	d.before = d.commitOfHEAD()
 	// With a copy of the index, Git does not have to read all files again for the hooks.
-	if original := d.at(d.line(revParse, "--git-path", "index")); d.err == nil {
+	if original := d.placeOf("index"); d.err == nil {
 		d.fail(copyIndex(original, index))
 	}
 	if d.err != nil {
@@ -220,7 +220,7 @@ func (d *draft) add(ctx context.Context, content Content) error {
 
 // commitTree makes the commit, with the message that the hooks leave.
 func (d *draft) commitTree(ctx context.Context, tree, message string) (string, error) {
-	file := d.at(d.line(revParse, "--git-path", "COMMIT_EDITMSG"))
+	file := d.placeOf("COMMIT_EDITMSG")
 	if d.err != nil {
 		return "", d.err
 	}
@@ -290,6 +290,11 @@ func (r *reader) unstage(ctx context.Context, contents []Content) error {
 
 // commitOfHEAD is empty if there is no commit yet.
 func (r *reader) commitOfHEAD() string { return r.answer(revParse, "-q", "--verify", "HEAD") }
+
+const gitPath = "--git-path"
+
+// placeOf is where a file of the Git directory is.
+func (r *reader) placeOf(name string) string { return r.at(r.line(revParse, gitPath, name)) }
 
 // at is the path that Git means, which can be relative to the directory.
 func (r *reader) at(path string) string {

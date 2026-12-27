@@ -252,13 +252,13 @@ func TestCommitOfAnIgnoredFile(t *testing.T) {
 // oldGit puts a Git first in PATH that does not know git hook, as the ones before 2.36.
 func oldGit(t *testing.T, version string) {
 	t.Helper()
-	real, err := exec.LookPath("git")
+	program, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
 	directory := t.TempDir()
 	script := "#!/bin/sh\ncase $1 in\nversion) echo 'git version " + version + "' ;;\n" +
-		"hook) echo \"git: 'hook' is not a git command\" >&2; exit 1 ;;\n*) exec '" + real + "' \"$@\" ;;\nesac\n"
+		"hook) echo \"git: 'hook' is not a git command\" >&2; exit 1 ;;\n*) exec '" + program + "' \"$@\" ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(directory, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
