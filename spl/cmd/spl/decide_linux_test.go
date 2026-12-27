@@ -244,8 +244,8 @@ func TestDecideSaysWhatWentWrongAfterTheCommit(t *testing.T) {
 	program := build(t)
 	project := quick(t)
 	changes(t, project, planFile, "- Status: APPROVED", "- Status: PROPOSED", "propose")
-	executable(t, filepath.Join(project, preCommit), "#!/bin/sh\ntouch .git/index.lock\n"+
-		"if (read -r key </dev/tty) 2>&-; then exit 1; fi\n") // no key is for a hook
+	executable(t, filepath.Join(project, preCommit), "#!/bin/sh\nif (read -r key </dev/tty) 2>&-; then exit 1; fi\n") // no key is for a hook
+	executable(t, filepath.Join(project, ".git/hooks/reference-transaction"), "#!/bin/sh\n[ \"$1\" != committed ] || touch .git/index.lock\n")
 	out, code := types(t, project, program, "a", planFile, "Status", "APPROVED")
 	sha := git(t, "-C", project, "log", "-1", "--format=%H")
 	if code != 0 || !strings.Contains(out, "docs: approve the plan of tips ("+sha[:10]+")\nspl: warning: ") ||

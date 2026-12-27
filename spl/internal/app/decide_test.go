@@ -407,10 +407,46 @@ func TestSomebodyElseCommitsDuringTheDecision(t *testing.T) {
 	same(t, r.asks(planFile, "Status").Value, "PROPOSED")
 }
 
+// What Git would refuse stops the decision before the file with it is written.
+func TestDecideAsksGitBeforeItWrites(t *testing.T) {
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		want    string
+	}{
+		"an ignored plan": {func(r repo) {
+			r.git("rm", "-q", "--cached", planFile, tasksFile)
+			r.git("commit", "-qm", "docs: no plans in Git")
+			r.write(".git/info/exclude", tips+"/\n")
+		}, "Git ignores " + planFile + ", " + tasksFile + ","},
+		"a locked index": {func(r repo) { r.write(".git/index.lock", "") }, "has locked the index"},
+		"a merge":        {func(r repo) { r.write(".git/MERGE_HEAD", r.says("rev-parse", "HEAD")+"\n") }, "End it first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newProposal(t)
+			test.prepare(r)
+			stat := func() os.FileInfo {
+				info, err := os.Stat(filepath.Join(r.root, planFile))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return info
+			}
+			before := stat()
+			r.refuses(r.asks(planFile, "Status"), "APPROVED", "", test.want)
+			if !os.SameFile(before, stat()) {
+				t.Error("the file with the decision was replaced")
+			}
+		})
+	}
+}
+
 // Whatever happens after the commit, it is there, and the person has to know that.
 func TestADecisionWithAProblemAfterTheCommit(t *testing.T) {
 	r := newProposal(t)
-	r.hook("touch .git/index.lock")
+	r.write(".git/hooks/reference-transaction", "#!/bin/sh\n[ \"$1\" != committed ] || touch .git/index.lock\n")
+	if err := os.Chmod(filepath.Join(r.root, ".git/hooks/reference-transaction"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	decided, err := r.asks(planFile, "Status").Decide(context.Background(), "APPROVED", "")
 	if err != nil {
 		t.Fatal(err)

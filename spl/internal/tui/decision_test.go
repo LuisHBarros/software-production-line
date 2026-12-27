@@ -179,8 +179,8 @@ func TestARefusedDecisionStaysOnTheScreen(t *testing.T) {
 func TestADecisionWithAProblem(t *testing.T) {
 	project := proposed(t)
 	p := question(t, project, sizes[0])
-	write(t, project, ".git/hooks/pre-commit", "#!/bin/sh\ntouch .git/index.lock\n")
-	if err := os.Chmod(filepath.Join(project, ".git/hooks/pre-commit"), 0o755); err != nil {
+	write(t, project, ".git/hooks/reference-transaction", "#!/bin/sh\n[ \"$1\" != committed ] || touch .git/index.lock\n")
+	if err := os.Chmod(filepath.Join(project, ".git/hooks/reference-transaction"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	p.press(letter('a'))

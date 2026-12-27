@@ -3,6 +3,7 @@ package gitx_test
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -183,17 +184,125 @@ func TestTheFirstCommit(t *testing.T) {
 func TestTheIndexIsLockedAfterTheCommit(t *testing.T) {
 	root := testrepo.New(t, "go")
 	contents := []gitx.Content{{Name: "README.md", Text: "changed\n"}}
-	hook(t, root, "pre-commit", "touch .git/index.lock")
+	hook(t, root, "reference-transaction", "[ \"$1\" != committed ] || touch .git/index.lock")
 	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", contents)
 	if err == nil || sha != git(t, root, "rev-parse", "HEAD") || !strings.Contains(err.Error(), "git reset -- README.md") {
 		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
 	// Many programs lock it for a moment only.
+	hook(t, root, "reference-transaction", ":")
 	hook(t, root, "pre-commit", "(sleep 0.3; rm .git/index.lock) >&- 2>&- &")
 	contents[0].Text = "changed again\n"
 	if sha, err := (gitx.Repository{Root: root}).Commit(context.Background(), "docs: x", contents); err != nil {
 		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
+}
+
+// Then the index would not get the new text after the commit, and the next commit would take it back.
+func TestNoCommitWhileTheIndexIsLocked(t *testing.T) {
+	root := testrepo.New(t, "go")
+	head := git(t, root, "rev-parse", "HEAD")
+	refuses := func() {
+		t.Helper()
+		sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: "changed\n"}})
+		if err == nil || !strings.Contains(err.Error(), "has locked the index") || !strings.Contains(err.Error(), "index.lock") || git(t, root, "rev-parse", "HEAD") != head {
+			t.Errorf("the commit is %q and the error %v", sha, err)
+		}
+	}
+	hook(t, root, "pre-commit", "touch .git/index.lock")
+	refuses()
+	hook(t, root, "pre-commit", "touch hooked")
+	refuses()
+	if _, err := os.Stat(filepath.Join(root, "hooked")); err == nil {
+		t.Error("a hook runs though the index was locked before")
+	}
+}
+
+// Whoever ignores a file does not want it in Git, and git add refuses it too. One that is in Git already stays there.
+func TestCommitOfAnIgnoredFile(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, root, ".git/info/exclude", "*.md\n!kept.md\n")
+	head := git(t, root, "rev-parse", "HEAD")
+	repository := gitx.Repository{Root: root}
+	commit := func(names ...string) error {
+		var contents []gitx.Content
+		for _, name := range names {
+			contents = append(contents, gitx.Content{Name: name, Text: "changed\n"})
+		}
+		_, err := repository.Commit(context.Background(), "docs: x", contents)
+		return err
+	}
+	const odd = "new [1]*.md"
+	if err := commit("README.md", odd, "kept.md"); err == nil || !strings.Contains(err.Error(), "Git ignores "+odd+",") || git(t, root, "rev-parse", "HEAD") != head {
+		t.Errorf("the error is %v", err)
+	}
+	if err := commit("README.md", "kept.md"); err != nil {
+		t.Error(err)
+	}
+	write(t, root, odd, "new\n")
+	git(t, root, "add", "--force", "--", ":(literal)"+odd)
+	if err := commit(odd); err != nil {
+		t.Errorf("the person has added it, and the error is %v", err)
+	}
+}
+
+// oldGit puts a Git first in PATH that does not know git hook, as the ones before 2.36.
+func oldGit(t *testing.T, version string) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := t.TempDir()
+	script := "#!/bin/sh\ncase $1 in\nversion) echo 'git version " + version + "' ;;\n" +
+		"hook) echo \"git: 'hook' is not a git command\" >&2; exit 1 ;;\n*) exec '" + real + "' \"$@\" ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(directory, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// Before 2.36, Git cannot run a hook for spl. That only matters if the project has one for a commit.
+func TestCommitWithAnOlderGit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	oldGit(t, "2.35.9 (Apple Git-1)")
+	commit := func(text string) error {
+		_, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []gitx.Content{{Name: "README.md", Text: text}})
+		return err
+	}
+	hook(t, root, "pre-push", "exit 1")
+	hook(t, root, "commit-msg.sample", "exit 1")
+	hook(t, root, "pre-commit", "exit 1")
+	if err := os.Chmod(filepath.Join(root, ".git/hooks/pre-commit"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := commit("one\n"); err != nil {
+		t.Error(err)
+	}
+	refuses := func(name string) {
+		t.Helper()
+		head := git(t, root, "rev-parse", "HEAD")
+		if err := commit("two\n"); err == nil || !strings.Contains(err.Error(), name) ||
+			!strings.Contains(err.Error(), "needs Git 2.36") || !strings.Contains(err.Error(), "this is 2.35.9") || git(t, root, "rev-parse", "HEAD") != head {
+			t.Errorf("%s: the error is %v", name, err)
+		}
+	}
+	for _, name := range []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"} {
+		hook(t, root, name, "exit 0")
+		if err := os.Chmod(filepath.Join(root, ".git/hooks", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		refuses(name)
+		if err := os.Remove(filepath.Join(root, ".git/hooks", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, root, "tools/hooks/commit-msg", "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(root, "tools/hooks/commit-msg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, root, "config", "core.hooksPath", "tools/hooks")
+	refuses("commit-msg")
 }
 
 // The person still has what they had before.
