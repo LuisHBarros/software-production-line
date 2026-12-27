@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
@@ -261,6 +262,16 @@ func TestDecideRefuses(t *testing.T) {
 		"a rejected project":       {projectFile, "Status", "REJECTED", "no", nil, "cannot be REJECTED"},
 		"nothing new to send back": {planFile, "Status", "PROPOSED", "more", nil, "is as in the last commit"},
 		"on no branch":             {planFile, "Status", "APPROVED", "", func(r repo) { r.git("switch", "-q", "--detach") }, "HEAD is on no branch"},
+		"a loop runs": {planFile, "Status", "APPROVED", "", func(r repo) {
+			lock, err := os.Create(filepath.Join(r.root, ".git/production-line.lock"))
+			if err == nil {
+				r.Cleanup(func() { lock.Close() })
+				err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
+			}
+			if err != nil {
+				r.Fatal(err)
+			}
+		}, "a loop is running"},
 		"a hook says no": {planFile, "Status", "APPROVED", "", func(r repo) {
 			path := filepath.Join(r.root, ".git/hooks/pre-commit")
 			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte("#!/bin/sh\necho not today\nexit 1\n"), 0o755)); err != nil {

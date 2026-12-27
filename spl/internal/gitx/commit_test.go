@@ -30,8 +30,13 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	const fits = "docs/ünusual (1)x.md"
+	write(t, root, fits, "it fits the pattern\n")
+	git(t, root, "add", fits)
+	git(t, root, "commit", "-qm", "more")
+	git(t, root, "config", "commit.cleanup", "strip")
+	write(t, root, fits, "changed\n")
 	write(t, root, odd, "new\n")
-	write(t, root, "docs/ünusual (1)x.md", "it fits the pattern\n")
 	write(t, root, "README.md", "changed\n")
 	write(t, root, "bill.go", "package bill\n")
 	message := "docs: a subject\n\n# a line that Git takes for a comment\n> \"more\"  \n"
@@ -48,8 +53,19 @@ func TestCommitHasOnlyItsFiles(t *testing.T) {
 	if got := git(t, root, "log", "-1", "--format=%B"); got != strings.TrimSpace(message) {
 		t.Errorf("the message is %q, want %q", got, message)
 	}
-	if got := git(t, root, "-c", "core.quotePath=false", "status", "--porcelain"); got != "M bill.go\n?? \"docs/ünusual (1)x.md\"" {
+	if got := git(t, root, "-c", "core.quotePath=false", "status", "--porcelain"); got != "M bill.go\n M \"docs/ünusual (1)x.md\"" {
 		t.Errorf("the other changes are %q", got)
+	}
+}
+
+// A hook can commit another text than the one that the person has seen.
+func TestAHookThatChangesAFile(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, root, "README.md", "changed\n")
+	hook(t, root, "pre-commit", "echo mine >README.md; git add README.md; echo changed >README.md")
+	sha, err := gitx.Repository{Root: root}.Commit(context.Background(), "docs: x", []string{"README.md"})
+	if err == nil || sha != git(t, root, "rev-parse", "HEAD") || !strings.Contains(err.Error(), "committed another text in "+sha[:10]) {
+		t.Errorf("the commit is %q and the error %v", sha, err)
 	}
 }
 

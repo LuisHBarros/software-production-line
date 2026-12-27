@@ -94,7 +94,7 @@ func (r Repository) Changed(since string, places []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	files := git.paths(append([]string{"diff", "--name-only", "--no-renames", "-z", since, "HEAD", "--"}, places...)...)
+	files := git.paths(append([]string{"diff", "--name-only", noRenames, "-z", since, "HEAD", "--"}, places...)...)
 	return files, git.err
 }
 

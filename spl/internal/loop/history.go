@@ -89,7 +89,7 @@ func (p places) read(what earlier) (*history, error) {
 // requestsIn has the requests for changes in a commit. The status is PROPOSED after one, and often also before it, so
 // only the message says it.
 func requestsIn(repository gitx.Repository, one *commit, counts func(file string) bool) ([]artifacts.Decision, error) {
-	if one.Trailer != "" || len(one.Parents) > 1 {
+	if len(one.Parents) > 1 { // its message can be a copy of one that it brings
 		return nil, nil
 	}
 	var found []artifacts.Decision

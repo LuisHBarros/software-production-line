@@ -16,6 +16,9 @@ import (
 // literal lets Git take the characters of a pattern in a path as they are.
 const literal = "GIT_LITERAL_PATHSPECS=1"
 
+// noRenames shows a renamed file as one that is gone and one that is new.
+const noRenames = "--no-renames"
+
 // Commit commits these files as they are on the disk, and nothing else, and returns the SHA. It runs the hooks of the
 // project. If it fails, the index is as before. If a hook put something else into the commit, it returns the SHA and an
 // error, because spl rewrites no history.
@@ -50,9 +53,8 @@ func (r Repository) Commit(ctx context.Context, message string, files []string) 
 		err = errors.New("git commit made no commit")
 	}
 	if len(unknown) > 0 {
-		// The context can be over by now.
 		undo := append([]string{"rm", "--quiet", "--cached", "--force", "--ignore-unmatch", "--"}, exactly(unknown)...)
-		err = errors.Join(err, git.write(context.Background(), "", undo...))
+		err = errors.Join(err, git.write(context.WithoutCancel(ctx), "", undo...))
 	}
 	return "", errors.Join(err, git.err)
 }
@@ -71,15 +73,15 @@ func (r *reader) commitOfHEAD() string { return r.answer(revParse, "-q", "--veri
 
 // more is an error if the commit has something else than these files as they are on the disk.
 func (r *reader) more(before, sha string, files []string) error {
-	if parent := r.answer(revParse, "-q", "--verify", sha+"^"); parent != before {
+	if r.answer(revParse, "-q", "--verify", sha+"^") != before {
 		return errors.Join(r.err, fmt.Errorf("%.10s does not follow %.10s, which was the last commit", sha, before))
 	}
-	others := slices.DeleteFunc(r.paths("diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", sha),
+	others := slices.DeleteFunc(r.paths("diff-tree", "-r", "--root", "--no-commit-id", noRenames, "--name-only", "-z", sha),
 		func(file string) bool { return slices.Contains(files, file) })
 	if len(others) > 0 {
 		return fmt.Errorf("a hook of the project put more into %.10s: %s", sha, strings.Join(others, ", "))
 	}
-	if changed := r.differ(files); changed {
+	if r.differ(files) {
 		return fmt.Errorf("a hook of the project committed another text in %.10s than the one of the file", sha)
 	}
 	return r.err
@@ -114,7 +116,7 @@ func (r Repository) Staged() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return git.paths("diff", "--cached", "--name-only", "--no-renames", "--ignore-submodules=none", "-z"), git.err
+	return git.paths("diff", "--cached", "--name-only", noRenames, "--ignore-submodules=none", "-z"), git.err
 }
 
 // Differ says if one of the files is not as in HEAD, also because it is new.
@@ -128,7 +130,7 @@ func (r Repository) Differ(files []string) (bool, error) {
 }
 
 func (r *reader) differ(files []string) bool {
-	return len(r.paths(append([]string{"status", "--porcelain", "--no-renames", "--untracked-files=all", "--ignored=matching", "-z", "--"},
+	return len(r.paths(append([]string{"status", "--porcelain", noRenames, "--untracked-files=all", "--ignored=matching", "-z", "--"},
 		files...)...)) > 0
 }
 

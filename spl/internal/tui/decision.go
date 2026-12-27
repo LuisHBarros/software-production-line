@@ -201,8 +201,6 @@ func (d decision) values() []app.Choice {
 // press handles a key. It returns false for one that leaves the screen.
 func (d decision) press(msg tea.KeyPressMsg) (next decision, cmd tea.Cmd, stays bool) {
 	switch {
-	case d.stop != nil: // until the decision is in Git
-		return d, nil, true
 	case d.typing():
 		next, cmd = d.pressTyping(msg)
 		return next, cmd, true

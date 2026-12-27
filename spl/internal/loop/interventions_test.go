@@ -250,6 +250,15 @@ func TestInterventionsInTheCommits(t *testing.T) {
 			s.git("rebase", "-q", "--force-rebase", "main")
 			s.expect("the run after a rebase", s.run(store.RunDone, nil))
 		},
+		"the message of a merge can be a copy of the request that it brings": func(s *story) {
+			s.decide(plan, "APPROVED", "PROPOSED")
+			s.run(store.RunFailed, nil)
+			s.git("switch", "-qc", "other")
+			s.commit("asked", "Changes-Requested: "+plan)
+			s.git("switch", "-q", "feature/x")
+			s.git("merge", "-q", "--no-ff", "-m", "merged", "-m", "Changes-Requested: "+plan, "other")
+			s.expect("the second run", s.run(store.RunDone, nil), decision+"asked", manual+"merged")
+		},
 		"decisions of a session are none": func(s *story) {
 			s.decide(plan, "APPROVED", "PROPOSED", trailer)
 			s.decide(plan, "PROPOSED", "APPROVED", trailer)
