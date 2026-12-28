@@ -125,10 +125,24 @@ func (w *window) waitFor(text string) {
 		case more := <-w.drawn:
 			w.out += more
 		case err := <-w.ended:
-			w.Fatalf("spl ended with %v before %q. It drew %q", err, text, w.out)
+			w.ended <- err // what it drew last can still be on its way
+			if !w.drew() {
+				w.Fatalf("spl ended with %v before %q. It drew %q", err, text, w.out)
+			}
 		case <-late:
 			w.Fatalf("there is no %q in %q", text, w.out)
 		}
+	}
+}
+
+// drew takes what spl draws next, and is false if there is nothing for a moment.
+func (w *window) drew() bool {
+	select {
+	case more := <-w.drawn:
+		w.out += more
+		return true
+	case <-time.After(300 * time.Millisecond):
+		return false
 	}
 }
 

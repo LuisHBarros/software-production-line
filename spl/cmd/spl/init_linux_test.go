@@ -41,16 +41,11 @@ func unknown(t *testing.T, stack string, steps ...testagent.Step) (project strin
 	return project, agent
 }
 
-// printed is all that spl has drawn and nobody has read yet.
+// printed is all that spl has drawn since the last text that the person waited for.
 func (w *window) printed() string {
-	for {
-		select {
-		case more := <-w.drawn:
-			w.out += more
-		default:
-			return ansi.Strip(w.out)
-		}
+	for w.drew() {
 	}
+	return ansi.Strip(w.out)
 }
 
 // newProject is what project-discovery finds in a fixture.
@@ -148,13 +143,12 @@ func TestKeysBeforeTheApprovalDecideNothing(t *testing.T) {
 	w.waitFor(toStart)
 	w.types("\r\r\ra\ra")
 	w.waitFor(toApprove)
-	time.Sleep(300 * time.Millisecond)
 	if out := w.printed(); strings.Contains(out, settings) {
 		t.Errorf("the screen is open:\n%s", out)
 	}
 	w.types("\r")
 	w.waitFor("a approve")
-	time.Sleep(300 * time.Millisecond)
+	w.printed()
 	expect(t, "HEAD", git(t, "-C", project, "rev-parse", "HEAD"), start)
 	w.types("\x1b")
 	if err := w.ends(); err == nil {
