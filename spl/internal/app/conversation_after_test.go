@@ -62,13 +62,9 @@ func TestAPlanThatTheAgentApproves(t *testing.T) {
 	k.refusesToSend("Take it back.", seen)
 	k.blocked(true)
 	k.refusesToOpen(seen)
-	k.write("docs/other/TASKS.md", "")
-	if status, err := app.ReadStatus(t.Context(), k.root, "docs/other"); err != nil || len(status.Next.Blockers) > 0 {
-		t.Errorf("another feature has %+v, %v", status, err)
-	}
-	if err := os.RemoveAll(filepath.Join(k.root, "docs")); err != nil {
-		t.Fatal(err)
-	}
+	k.git("switch", "-qc", "other") // a new name for the same commit
+	k.blocked(true)
+	k.git("switch", "-q", "-")
 
 	k.git("reset", "-q", "HEAD~")
 	k.blocked(false)

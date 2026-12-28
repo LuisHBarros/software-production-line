@@ -54,6 +54,28 @@ func TestThePlanThatTheAgentApproves(t *testing.T) {
 	}
 }
 
+// A new start of spl knows the commit of the agent too. No key decides before the person has looked at it.
+func TestADecisionAfterACommitOfTheAgent(t *testing.T) {
+	asked := strings.Replace(prepared(t, "0-requirements/REQUIREMENTS.md"), "@REQUEST@", "> "+wish, 1)
+	project, _ := newFeature(t, testagent.Step{Commits: true, Writes: map[string]string{requirementsFile: asked, "tips/new.txt": "x\n"}})
+	p := talks(t, project, sizes[1])
+	p.says(wish)
+	before := message(t, project)
+
+	const why = "A commit on top says that you have seen it"
+	p = use(t, project, sizes[1])
+	contains(t, p.screen(), "unseen: ", why)
+	p.press(enter)
+	contains(t, p.screen(), why)
+	p.press(letter('a'))
+	if after := message(t, project); after != before {
+		t.Errorf("the last commit is %q", after)
+	}
+	commit(t, project, "I have seen it")
+	p.press(escape, enter, letter('a'))
+	contains(t, message(t, project), "docs: approve the requirements of tips")
+}
+
 // The old plan is still approved while the agent asks about the new one, and that is no reason to lose the conversation.
 func TestAQuestionBesideAnOldPlan(t *testing.T) {
 	project, agent := newFeature(t, testagent.Step{}, testagent.Step{}, testagent.Step{}, testagent.Step{Asks: whole})
