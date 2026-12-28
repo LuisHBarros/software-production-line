@@ -59,6 +59,7 @@ const (
 	endKeys      = "end or G"
 	lastPartKeys = "shift+tab"
 	sendKeys     = "ctrl+s"
+	quitKeys     = "q or ctrl+c"
 
 	oneLineUp   = "scroll up"
 	oneLineDown = "scroll down"
@@ -71,7 +72,7 @@ const (
 
 var (
 	helpOfHelp = [2]string{"?", "open or close the help"}
-	helpOfQuit = [2]string{"q or ctrl+c", "quit"}
+	helpOfQuit = [2]string{quitKeys, "quit"}
 )
 
 // homeHelp is the text of the help on the home screen: every key, and what it does.
@@ -118,7 +119,7 @@ var followHelp = [][2]string{
 	{endKeys, toTheEnd + ", and follow the log there"},
 	{"esc", goBack + ". The session goes on"},
 	helpOfHelp,
-	{"q or ctrl+c", "quit. If the session runs, spl asks first if it should be cancelled"},
+	{quitKeys, "quit. If the session runs, spl asks first if it should be cancelled"},
 }
 
 // talkHelp is the same for the screen with the conversation.
@@ -137,7 +138,7 @@ var talkHelp = [][2]string{
 	{"x", "cancel the agent, after a question. y cancels it, and n or esc does not"},
 	{"esc", "leave the text, or go back. The agent goes on"},
 	helpOfHelp,
-	{"q or ctrl+c", "quit. If the agent works, spl asks first if it should be cancelled"},
+	{quitKeys, "quit. If the agent works, spl asks first if it should be cancelled"},
 }
 
 // findingsHelp is the same for the screen with the findings.
