@@ -12,9 +12,9 @@
 │ end or G       go to the end                             │
 │ tab            next message                              │
 │ shift+tab      message before                            │
+│ x              cancel the agent, after a question. y     │
+│                cancels it, and n or esc does not         │
 │ esc            leave the text, or go back. The agent     │
-│                goes on until you quit                    │
+│                goes on                                   │
 │ ?              open or close the help                    │
-│ q or ctrl+c    quit                                      │
-╰──────────────────────────────────────────────────────────╯
-? close • q quit
+↑/↓ scroll • ? close • q quit

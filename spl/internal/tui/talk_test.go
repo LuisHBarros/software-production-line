@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/exp/golden"
@@ -115,6 +116,7 @@ func TestTalkViews(t *testing.T) {
 		"write":  func(p *person) { p.says(wish); p.press(enter); p.write("Yes, and\nno more.") },
 		"decide": func(p *person) { p.says(wish); p.press(enter); p.says("Yes.") },
 		"works":  func(p *person) { p.write(wish); p.begins(ctrlS) },
+		"asks":   func(p *person) { p.write(wish); p.begins(ctrlS); p.press(letter('x')) },
 		"help":   func(p *person) { p.press(escape, help) },
 	} {
 		for _, size := range sizes {
@@ -235,6 +237,202 @@ func TestTheAgentGoesOnWithoutItsScreen(t *testing.T) {
 	if had := turns(t, agent); len(had) != 2 || had[1].Message != "One more" {
 		t.Errorf("the turns are %+v", had)
 	}
+}
+
+// hangs starts a turn that goes on until somebody cancels it. What it returns waits for its end.
+func hangs(t *testing.T, project string, agent testagent.Agent) (p *person, answer tea.Cmd) {
+	t.Helper()
+	p = talks(t, project, sizes[0])
+	p.write(wish)
+	answer = p.begins(ctrlS)
+	works(t, agent, 1)
+	return p, answer
+}
+
+// works waits until the agent has the text of so many turns.
+func works(t *testing.T, agent testagent.Agent, count int) {
+	t.Helper()
+	for range 200 {
+		if len(turns(t, agent)) >= count {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the agent does not start")
+}
+
+const (
+	asksForTheAgent = "Cancel the agent? " + asks
+	agentWorks      = "The agent works"
+	youCancelled    = "You cancelled the agent"
+	cancelling      = "Cancelling the agent…"
+)
+
+// quits says if a key ends the app.
+func (p *person) quits(key tea.KeyPressMsg) bool {
+	p.Helper()
+	app, cmd := p.app.Update(key)
+	if p.app = app; cmd == nil {
+		return false
+	}
+	_, ends := cmd().(tea.QuitMsg)
+	return ends
+}
+
+// While the agent works no key ends the app or the turn without a question, and leaving the screen ends nothing.
+func TestTheAgentIsCancelledAfterAQuestion(t *testing.T) {
+	for name, test := range map[string]struct {
+		before []tea.KeyPressMsg
+		key    tea.KeyPressMsg
+	}{
+		"x":                           {nil, letter('x')},
+		"q":                           {nil, letter('q')},
+		"q on the home screen":        {[]tea.KeyPressMsg{escape}, letter('q')},
+		"q in the metrics":            {[]tea.KeyPressMsg{escape, letter('m')}, letter('q')},
+		"q in the help":               {[]tea.KeyPressMsg{help}, letter('q')},
+		"Ctrl+C while a person types": {[]tea.KeyPressMsg{letter('w'), letter('q'), letter('x')}, ctrlC},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project, agent := newFeature(t, testagent.Step{Hangs: true, Leaves: true})
+			p, answer := hangs(t, project, agent)
+			p.press(test.before...)
+			before := p.screen()
+			lacks(t, before, asks)
+			for range 2 { // it stays, and asks again
+				if p.quits(test.key) {
+					t.Fatal("the app ends without a question")
+				}
+				contains(t, p.screen(), asksForTheAgent)
+				p.press(letter('q'), enter) // no answer
+				contains(t, p.screen(), asksForTheAgent)
+				p.press(letter('n'))
+				if got := p.screen(); got != before {
+					t.Errorf("after no the screen is\n%s\nwant\n%s", got, before)
+				}
+			}
+			p.press(test.key)
+			stops := p.start(letter('y'))
+			contains(t, p.screen(), "tips · 0-requirements · first", cancelling)
+			for _, key := range []tea.KeyPressMsg{ctrlC, letter('q'), letter('x')} {
+				if p.quits(key) {
+					t.Errorf("%s ends the app while the agent is cancelled", key)
+				}
+				lacks(t, p.screen(), asks)
+			}
+			p.run(stops)
+			p.run(answer)
+			contains(t, p.screen(), youCancelled, "press enter") // the request is in its file
+			lacks(t, p.screen(), "your message is still there", cancelling, agentWorks, asks)
+			if left := turns(t, agent)[0].Left; left == 0 || isAlive(left) {
+				t.Errorf("the process %d of the agent goes on", left)
+			}
+			if got := outcomes(t, project); got != "CANCELLED cancelled" {
+				t.Errorf("the record is %s", got)
+			}
+			expectFree(t, project)
+		})
+	}
+}
+
+// After a cancel the person goes on with the same message, or quits without a question.
+func TestAfterACancelOfTheAgent(t *testing.T) {
+	project, agent := newFeature(t, testagent.Step{Asks: whole}, testagent.Step{Hangs: true})
+	p := talks(t, project, sizes[1])
+	p.says(wish)
+	p.press(enter)
+	p.write("Only whole ones.")
+	answer := p.begins(ctrlS)
+	contains(t, p.screen(), "x cancel")
+	works(t, agent, 2)
+	p.press(letter('x'))
+	p.press(letter('y'))
+	p.run(answer)
+	contains(t, p.screen(), youCancelled, "your message is still there")
+	lacks(t, p.screen(), "x cancel")
+	p.press(letter('x'))
+	lacks(t, p.screen(), asks)
+	p.press(enter)
+	contains(t, p.screen(), "┃ Only whole ones.")
+	p.press(ctrlS)
+	contains(t, p.screen(), canDecide)
+	lacks(t, p.screen(), agentWorks, cancelling)
+	if had := turns(t, agent); len(had) != 3 || had[2].Message != "Only whole ones." {
+		t.Errorf("the turns are %+v", had)
+	}
+	if !p.quits(letter('q')) {
+		t.Errorf("q does not end the app:\n%s", p.screen())
+	}
+}
+
+// A turn can end by itself while the question is on the screen. Then there is nothing to cancel.
+func TestTheQuestionGoesWithTheTurn(t *testing.T) {
+	project, _ := newFeature(t, testagent.Step{Asks: whole})
+	p := talks(t, project, sizes[1])
+	p.write(wish)
+	answer := p.begins(ctrlS)
+	p.press(letter('x'))
+	contains(t, p.screen(), asksForTheAgent)
+	for !strings.Contains(p.screen(), "Looking at the files") { // step by step until the turn is over
+		msg := answer()
+		p.app, answer = p.app.Update(msg)
+	}
+	lacks(t, p.screen(), asks)
+	if !p.quits(letter('q')) {
+		t.Errorf("q does not end the app while spl only looks at the files:\n%s", p.screen())
+	}
+	p.run(answer)
+	p.press(letter('y'))
+	contains(t, p.screen(), whole)
+	lacks(t, p.screen(), cancelling, "You cancelled")
+}
+
+// spl reads a lot before the session starts. A cancel in that time comes in time.
+func TestCancelBeforeTheAgentStarts(t *testing.T) {
+	project, agent := newFeature(t, testagent.Step{Asks: whole})
+	p := talks(t, project, sizes[1])
+	p.write(wish)
+	starts := p.start(ctrlS)
+	if p.quits(letter('q')) {
+		t.Fatal("the app ends without a question")
+	}
+	contains(t, p.screen(), asksForTheAgent)
+	p.press(letter('y'))
+	contains(t, p.screen(), cancelling)
+	p.run(starts)
+	contains(t, p.screen(), youCancelled, "┃ "+wish)
+	lacks(t, p.screen(), "Problem", cancelling)
+	if had := turns(t, agent); len(had) != 0 {
+		t.Errorf(manyTurns, len(had))
+	}
+	p.press(ctrlS)
+	contains(t, p.screen(), whole)
+}
+
+// What a person types about a decision stays, also if the agent that is cancelled works on something else.
+func TestCancelTheAgentDuringADecision(t *testing.T) {
+	project, agent := newFeature(t, testagent.Step{Hangs: true})
+	git(t, project, "checkout", "-q", "HEAD^", "--", tips)
+	write(t, project, requirementsFile, "# Requirements — tips\n\n- Status: PROPOSED\n\n## Request\n\n> Split a tip.\n")
+	commit(t, project, "docs: new requirements")
+	p := talks(t, project, sizes[0])
+	answer := p.begins(enter)
+	works(t, agent, 1)
+	p.press(escape, letter('f'), enter, enter)
+	contains(t, p.screen(), "R-001", "a approve")
+	before := p.screen()
+	if p.quits(letter('q')) {
+		t.Fatal("the app ends without a question")
+	}
+	stops := p.start(letter('y'))
+	contains(t, p.screen(), "R-001", cancelling)
+	p.run(stops)
+	p.run(answer)
+	if got := p.screen(); got != before {
+		t.Errorf("after the cancel the screen is\n%s\nwant\n%s", got, before)
+	}
+	p.press(escape)
+	contains(t, p.screen(), "R-001")
+	lacks(t, p.screen(), youCancelled) // that is on another screen
 }
 
 // Nobody knows if the agent has read the message, so it is there to send it again.

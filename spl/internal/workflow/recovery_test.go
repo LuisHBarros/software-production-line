@@ -203,6 +203,24 @@ func TestEveryReasonOfAStageHasARecoveryText(t *testing.T) {
 	}
 }
 
+// Nothing goes on after a commit of a session about the requirements or the plan until a person has one on top. These stages
+// are parts of a conversation, which has no loop and no stage to start again.
+func TestTheStepsAfterStages0And1(t *testing.T) {
+	for _, stage := range []string{workflow.Requirements, workflow.Plan} {
+		text := recovery(t, workflow.Ended{Feature: "docs/x", Stage: stage, Outcome: "FAILED", Reason: stage + " may not commit, but it made abc1234"})
+		contains(t, stage, text, "spl status names the commit", "git reset", "git commit --allow-empty", "conversation")
+		for _, wrong := range []string{"nothing stops", "Start the stage again", unexplained} {
+			if strings.Contains(text, wrong) {
+				t.Errorf("%s: the text has %q:\n%s", stage, wrong, text)
+			}
+		}
+		for _, outcome := range []string{"CANCELLED", "UNKNOWN"} {
+			text := recovery(t, workflow.Ended{Feature: "docs/x", Stage: stage, Outcome: outcome, Reason: "interrupted"})
+			contains(t, stage+" "+outcome, text, "conversation")
+		}
+	}
+}
+
 // commands are the ones in a step that a person can copy as they are.
 var commands = regexp.MustCompile(`git (revert --no-edit( [0-9a-f]{7,})+|commit --allow-empty -m \w+|stash --include-untracked|branch kept-[0-9a-f]{7,}|reset --keep [0-9a-f]{7,}|cherry-pick --allow-empty( [0-9a-f]{7,})+)`)
 

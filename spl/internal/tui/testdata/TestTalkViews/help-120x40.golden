@@ -10,11 +10,11 @@
 │ end or G       go to the end                                                                                         │
 │ tab            next message                                                                                          │
 │ shift+tab      message before                                                                                        │
-│ esc            leave the text, or go back. The agent goes on until you quit                                          │
+│ x              cancel the agent, after a question. y cancels it, and n or esc does not                               │
+│ esc            leave the text, or go back. The agent goes on                                                         │
 │ ?              open or close the help                                                                                │
-│ q or ctrl+c    quit                                                                                                  │
+│ q or ctrl+c    quit. If the agent works, spl asks first if it should be cancelled                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-
 
 
 
