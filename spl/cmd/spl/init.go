@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
@@ -63,7 +64,7 @@ func discover(stdout, stderr *os.File) error {
 
 // follow prints what the agent says. A signal stops the session, and spl goes on only after its end.
 func follow(stdout, stderr *os.File) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer stop()
 	spl, err := os.Executable()
 	if err != nil {
@@ -85,10 +86,18 @@ func follow(stdout, stderr *os.File) error {
 		}
 	}
 	if turn.Failed() != nil {
-		return errors.New("the session is not accepted, so there is nothing to approve. Look at git status, and delete what it left " +
-			"before you start spl init again")
+		return refused()
 	}
 	return context.Cause(ctx) // the signal came too late for the session
+}
+
+// refused says what the person has to look at after a session that is not accepted. What it committed is not in git status.
+func refused() error {
+	const why = "the session is not accepted, so there is nothing to approve"
+	if _, err := app.ReadOnboarding(context.Background(), "."); err != nil {
+		return fmt.Errorf("%s: %w", why, err)
+	}
+	return errors.New(why + ". Look at git status, and delete what it left before you start spl init again")
 }
 
 // tell prints what somebody says, and has the name of the tool that the agent uses after it. Often that is the same one many

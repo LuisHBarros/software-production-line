@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/route"
+	"github.com/LuisHBarros/software-production-line/spl/internal/session"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
 )
 
@@ -22,18 +24,37 @@ type Onboarding struct {
 	Decided bool   // a person has approved it, and it is as in the last commit
 }
 
-// ReadOnboarding looks at the project that has this directory.
+// ReadOnboarding looks at the project that has this directory. It is an error if nobody could approve its PROJECT.md now, so
+// that no session writes one for nothing.
 func ReadOnboarding(ctx context.Context, directory string) (Onboarding, error) {
 	root, err := rootOf(ctx, directory)
 	if err != nil {
 		return Onboarding{}, err
 	}
-	if there, err := (gitx.Repository{Root: root}).Exists("HEAD"); err != nil || !there {
+	repository := gitx.Repository{Root: root}
+	if there, err := repository.Exists("HEAD"); err != nil || !there {
 		return Onboarding{}, cmp.Or(err, errors.New("there is no commit yet, and PROJECT.md names the one that it is about. Make one first"))
 	}
+	if locked, err := repository.Locked(); err != nil || locked {
+		return Onboarding{}, cmp.Or(err, session.ErrBusy)
+	}
+	// An agent can have committed that file with an approval, or other files with it.
+	if _, err := nothingUnseen(ctx, root); err != nil {
+		return Onboarding{}, err
+	}
 	file, _ := sharedFiles(root)
-	service := workflow.Service{Root: root}
-	return Onboarding{File: file, Decided: service.HasDecidedProject()}, nil
+	if (&workflow.Service{Root: root}).HasDecidedProject() {
+		return Onboarding{File: file, Decided: true}, nil
+	}
+	var names []string
+	if file != "" {
+		names = []string{file}
+	}
+	isIt := func(name string) bool { return name == file || file == "" && path.Base(name) == projectName }
+	if err := takesADecision(repository, names, isIt); err != nil {
+		return Onboarding{}, err
+	}
+	return Onboarding{File: file}, nil
 }
 
 // StartDiscovery starts the session that writes PROJECT.md, with the route that PreviewRoute shows for it. A person follows

@@ -85,13 +85,13 @@ func TestNoLoopAfterACommitOfTheAgent(t *testing.T) {
 
 // A stage without a conversation may not commit either, and nothing goes on from what it says there.
 func TestACommitOfAStageThatMayNotMakeOne(t *testing.T) {
-	for _, stage := range []string{workflow.Review, workflow.Verification} {
+	for _, stage := range []string{workflow.Review, workflow.Learn} {
 		t.Run(stage, func(t *testing.T) {
-			a := newAlone(t, testagent.Step{Commits: true})
+			a := newAlone(t, testagent.Step{Commits: true, Writes: map[string]string{"new.go": "package bill\n"}})
 			atTerminal(t)
 			start := a.says("rev-parse", "HEAD")
-			if end := a.runs(stage); end.Failed == nil {
-				t.Fatal("the stage is accepted")
+			if end := a.runs(stage); end.Failed == nil || a.says("rev-parse", "HEAD") == start {
+				t.Fatalf("the end is %+v", end)
 			}
 			a.blocked(true)
 			a.asksNothing(goPlan)

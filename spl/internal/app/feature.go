@@ -103,6 +103,14 @@ func (n *NewFeature) Make(ctx context.Context, slug string) (*MadeFeature, error
 	if err := repository.CanCommit([]string{path.Join(made.Directory, requirementsName)}); err != nil {
 		return nil, err
 	}
+	elsewhere, err := repository.OnlyElsewhere(made.Branch)
+	if err != nil {
+		return nil, err
+	}
+	if len(elsewhere) > 0 {
+		return nil, fmt.Errorf("there is %s already, from somebody else or from another clone. Choose another name, or go on with it: "+
+			"git switch --track %s", strings.Join(elsewhere, " and "), elsewhere[0])
+	}
 	isNew, err := makeDirectory(n.root, made.Directory)
 	if err != nil {
 		return nil, err

@@ -100,9 +100,7 @@ func (r *reader) canCommit(files []string) error {
 			return fmt.Errorf("there is a %s, so another commit is not complete yet. End it first", other)
 		}
 	}
-	// A file that Git tracks is not in this list, whatever .gitignore says.
-	ignored := strings.Split(r.run(strings.Join(files, "\x00")+"\x00", true, "check-ignore", "--stdin", "-z"), "\x00")
-	if ignored = ignored[:len(ignored)-1]; len(ignored) > 0 {
+	if ignored := r.ignored(files); len(ignored) > 0 {
 		return fmt.Errorf("Git ignores %s, so spl does not commit that. "+
 			"Change .gitignore, or run git add --force for it", strings.Join(ignored, ", "))
 	}
@@ -110,6 +108,15 @@ func (r *reader) canCommit(files []string) error {
 		r.fail(waitFor(lock))
 	}
 	return errors.Join(r.err, r.canRunHooks())
+}
+
+// ignored are the ones of these files that Git ignores. One that it tracks is not in this list, whatever .gitignore says.
+func (r *reader) ignored(files []string) []string {
+	if len(files) == 0 {
+		return nil
+	}
+	found := strings.Split(r.run(strings.Join(files, "\x00")+"\x00", true, "check-ignore", "--stdin", "-z"), "\x00")
+	return found[:len(found)-1]
 }
 
 // lockOfTheIndex is the file that a program makes while it changes the index.
@@ -391,5 +398,25 @@ func (r Repository) Locked() (bool, error) {
 	return git.locked(filepath.Join(directory, "production-line.lock")), git.err
 }
 
-// OnlyElsewhere is not written yet.
-func (r Repository) OnlyElsewhere(string) ([]string, error) { return nil, nil }
+// OnlyElsewhere has the branches with this name that Git knows from other repositories, like origin/feature/x, if there is
+// none of that name here.
+func (r Repository) OnlyElsewhere(name string) ([]string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	here := "refs/heads/" + name
+	var found []string
+	for _, one := range strings.Fields(git.run("", false, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")) {
+		if one == here {
+			return nil, nil
+		}
+		// The name of a remote has no slash, or nearly never one.
+		if short := strings.TrimPrefix(one, "refs/remotes/"); short != one {
+			if _, branch, _ := strings.Cut(short, "/"); branch == name {
+				found = append(found, short)
+			}
+		}
+	}
+	return found, git.err
+}

@@ -14,8 +14,9 @@ import (
 type stopMsg struct{ signal os.Signal }
 
 // Run shows the app until it ends, and returns the last decision or an empty text. If spl is writing a decision when a
-// signal comes, or when the terminal is gone, it takes that back first. A new feature is made completely. The error says why spl ended, why nothing was
-// decided, or what is left to do after the decision.
+// signal comes, or when the terminal is gone, it takes that back first. A
+// new feature is made completely. The error says why spl ended, why nothing was decided, what is left to do after the
+// decision, or that there is a new feature that nobody has seen.
 func Run(app tea.Model) (decided string, err error) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
@@ -37,11 +38,10 @@ func Run(app tea.Model) (decided string, err error) {
 	}
 	m = m.settle()
 	m.talk.stop()
-	m.begin.wait()
 	if m.stopped != nil { // what the terminal says after that is no news
 		err = fmt.Errorf("stopped by a signal: %s", m.stopped)
 	}
-	return m.decided.text, errors.Join(err, m.left())
+	return m.decided.text, errors.Join(err, m.left(), m.begin.wait())
 }
 
 // settle waits for the end of a decision that the app has left behind, because it ends at once without a terminal.

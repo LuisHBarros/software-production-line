@@ -368,6 +368,9 @@ press `enter` again. The screen begins with `Check`, `Test report`, `Allowed com
   again after your approval. Read them first, because the sessions run them.
 - If you leave without a decision, `spl init` shows the same file again, without another session. If the session fails, or you
   stop it with Ctrl+C, there is nothing to approve: look at `git status`, and delete what it left before you start again.
+- The session may not commit. If it does, `spl` does not go by that `PROJECT.md`, whatever its `Status` says, until
+  [you have looked at the commit](#planning).
+- Without a branch, with other files staged or in the middle of a merge you could not approve the file, so then no session starts.
 - If `PROJECT.md` is approved already, `spl init` does nothing. For a refresh, use the skill as above, and approve the new
   version in the app.
 
@@ -377,7 +380,7 @@ A name has small letters, digits and hyphens.
 
 It starts from the branch where you are, and says so if that is not the base branch. It changes nothing and names the reason if
 that is a protected branch, if files in Git have changes that are not committed, if `PROJECT.md` or a script of the loop is not
-approved and committed, or if a session is running. New files that Git does not know are no reason. They stay where they are.
+approved and committed, if a session is running, or if the branch is there already, also if Git knows it only from `origin`. New files that Git does not know are no reason. They stay where they are.
 
 ### Planning
 
@@ -400,7 +403,8 @@ on to the next stage. After a commit, or a change of the branch or the settings 
 looked at that: take it back, or make a commit on top.
 
 As long as a commit of such a session is the last one, it is also a blocker of the next action (`unseen`). Until you have
-looked at it, you can decide nothing, and `spl loop` does not start. This holds for each of its commits, so also if you take
+looked at it, you can decide nothing, and neither `spl loop`, another session nor a new feature starts. The same is true for a
+commit of [`spl init`](#starting-a-project-and-a-feature) or of any other stage outside the loop, except stage 9. This holds for each of its commits, so also if you take
 back only some of them, go to another branch, or move them with `git rebase` or `git cherry-pick`. The message names the
 commit to go back to. If nothing is wrong, `git commit --allow-empty -m "I have seen it"` is enough. `ralph.sh` alone does
 not know it, so look before you start that. `spl` does not see a commit that a session makes in another worktree.

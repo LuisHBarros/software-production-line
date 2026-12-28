@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textinput"
@@ -106,11 +107,17 @@ func (b beginning) make() (beginning, tea.Cmd) {
 	}
 }
 
-// wait waits until the project has the branch and the directory, or none of them.
-func (b beginning) wait() {
-	if b.making != nil {
-		<-b.making.done
+// wait waits until the project has the branch and the directory, or none of them. It says which, because the app has ended
+// before the person could see it, and is nil if spl makes no feature.
+func (b beginning) wait() error {
+	if b.making == nil {
+		return nil
 	}
+	<-b.making.done
+	if b.making.err != nil {
+		return fmt.Errorf("there is no new feature: %w", b.making.err)
+	}
+	return fmt.Errorf("the new feature is there: the branch %s, and the directory %s", b.making.made.Branch, b.making.made.Directory)
 }
 
 // openBeginning asks for the name of a new feature.
