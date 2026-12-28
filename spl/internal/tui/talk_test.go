@@ -17,6 +17,7 @@ import (
 
 const (
 	requirementsFile = tips + "/REQUIREMENTS.md"
+	runFile          = ".production-line/RUN.md"
 
 	wish  = "Split a tip."
 	whole = "Whole percent only?"
@@ -27,8 +28,9 @@ const (
 	stillOpen = "enter goes back to it"
 )
 
-// planned is the Go fixture with a new feature, and with an agent that plays these steps. The person sits at a terminal.
-func planned(t *testing.T, rules string, script testagent.Script) (project string, agent testagent.Agent) {
+// framework gives spl a framework whose adapters are those of an agent that plays this script, and no settings of the
+// person who runs the tests.
+func framework(t *testing.T, script testagent.Script) testagent.Agent {
 	t.Helper()
 	clone, err := filepath.Abs("../../..")
 	if err != nil {
@@ -38,25 +40,40 @@ func planned(t *testing.T, rules string, script testagent.Script) (project strin
 	if out, err := exec.Command("go", "build", "-o", program, "../../cmd/spl-fake-agent").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	script.Fixture, script.Limit = "go", 60
-	project, agent = testrepo.New(t, "go"), testagent.Install(t, program, script)
-	framework := t.TempDir()
+	script.Limit = 60
+	agent, directory := testagent.Install(t, program, script), t.TempDir()
 	for _, part := range []string{"scripts", "prompts", "skills", "templates", "production-line.md"} {
-		if err := os.Symlink(filepath.Join(clone, part), filepath.Join(framework, part)); err != nil {
+		if err := os.Symlink(filepath.Join(clone, part), filepath.Join(directory, part)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(filepath.Dir(agent.Adapter(t, "first")), filepath.Join(framework, "adapters")); err != nil {
+	agent.Adapter(t, "second")
+	if err := os.Symlink(filepath.Dir(agent.Adapter(t, "first")), filepath.Join(directory, "adapters")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SPL_FRAMEWORK_DIR", framework)
+	t.Setenv("SPL_FRAMEWORK_DIR", directory)
 	t.Setenv("HOME", t.TempDir()) // the person who runs the tests can have a default route
+	return agent
+}
+
+// planned is the Go fixture with a new feature, and with an agent that plays these steps. The person sits at a terminal.
+func planned(t *testing.T, rules string, script testagent.Script) (project string, agent testagent.Agent) {
+	t.Helper()
+	script.Fixture = "go"
+	return plannedFor(t, tips, rules, script)
+}
+
+// plannedFor is the same for the fixture of the script, where the feature has this directory.
+func plannedFor(t *testing.T, feature, rules string, script testagent.Script) (project string, agent testagent.Agent) {
+	t.Helper()
+	project = testrepo.New(t, script.Fixture)
+	agent = framework(t, script)
 	atTerminal(t)
-	git(t, project, "switch", "-q", "-c", "feature/tips")
-	write(t, project, ".production-line/RUN.md", "# Run\n\n## Routing\n\n"+rules)
-	git(t, project, "rm", "-qr", tips)
+	git(t, project, "switch", "-q", "-c", "feature/"+filepath.Base(feature))
+	write(t, project, runFile, "# Run\n\n## Routing\n\n"+rules)
+	git(t, project, "rm", "-qr", feature)
 	commit(t, project, "docs: a new feature")
-	if err := os.MkdirAll(filepath.Join(project, tips), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(project, feature), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return project, agent

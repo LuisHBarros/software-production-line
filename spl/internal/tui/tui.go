@@ -54,6 +54,9 @@ type model struct {
 // New is the app for the project that has this directory.
 func New(directory string) tea.Model { return model{directory: directory} }
 
+// Continue is the app that goes to the next action of a feature at once.
+func Continue(directory, feature string) tea.Model { return New(directory) }
+
 func (m model) Init() tea.Cmd {
 	if m.alone {
 		return m.decision.request()
