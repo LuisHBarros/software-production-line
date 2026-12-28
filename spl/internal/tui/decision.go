@@ -449,7 +449,7 @@ func (d decision) hints(overflows bool) []key.Binding {
 	case d.writing != nil:
 		return []key.Binding{hint("ctrl+c", "take it back and quit")}
 	case d.typing():
-		return []key.Binding{hint("ctrl+s", "commit"), hint("enter", "new line"), hint("esc", "back")}
+		return []key.Binding{hint(sendKeys, "commit"), hint("enter", "new line"), hint("esc", "back")}
 	case !d.ready():
 		return append(scrollHint(overflows), back, helpHint, quitHint)
 	case d.unseen:

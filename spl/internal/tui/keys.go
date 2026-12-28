@@ -24,7 +24,7 @@ var (
 	metricsKey  = bind("m")
 	againKey    = bind("r")
 	filterKey   = bind("f")      // on the screen with the metrics
-	commitKey   = bind("ctrl+s") // while a person types why, or a message
+	commitKey   = bind(sendKeys) // while a person types why, or a message
 	writeKey    = bind("w")      // in a conversation
 
 	pageUpKey    = bind("pgup", "b")
@@ -54,6 +54,7 @@ const (
 	startKeys    = "home or g"
 	endKeys      = "end or G"
 	lastPartKeys = "shift+tab"
+	sendKeys     = "ctrl+s"
 
 	oneLineUp   = "scroll up"
 	oneLineDown = "scroll down"
@@ -96,7 +97,7 @@ var decisionHelp = [][2]string{
 	{endKeys, toTheEnd},
 	{"tab", "next file"},
 	{lastPartKeys, "file before"},
-	{"ctrl+s", "commit with the text that you typed"},
+	{sendKeys, "commit with the text that you typed"},
 	{"esc", "leave the text, or go back. It decides nothing"},
 	helpOfHelp, helpOfQuit,
 }
@@ -105,7 +106,7 @@ var decisionHelp = [][2]string{
 var talkHelp = [][2]string{
 	{"enter", "go on: write the request or an answer, let the agent start, or open the decision"},
 	{"w", "write to the agent, also before you decide"},
-	{"ctrl+s", "send what you typed"},
+	{sendKeys, "send what you typed"},
 	{upKeys, oneLineUp},
 	{downKeys, oneLineDown},
 	{pageUpKeys, onePageUp},

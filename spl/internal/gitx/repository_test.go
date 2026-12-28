@@ -99,7 +99,7 @@ func TestTheLastCommitOfAFile(t *testing.T) {
 	write(t, root, "ab.txt", "")
 	git(t, root, "add", "-A")
 	second := commit(t, root, "two\n\nWhy: so")
-	git(t, root, "rm", "-q", "a*.txt")
+	git(t, root, "rm", "-q", ":(literal)a*.txt") // or it is a pattern for the other one too
 	third := commit(t, root, "three")
 	write(t, root, "new.txt", "")
 	for name, test := range map[string]struct {

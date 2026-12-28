@@ -419,7 +419,7 @@ func (t talk) hints(overflows bool) []key.Binding {
 	back := hint("esc", "back")
 	switch {
 	case t.typing():
-		return []key.Binding{hint("ctrl+s", "send"), hint("enter", "new line"), back}
+		return []key.Binding{hint(sendKeys, "send"), hint("enter", "new line"), back}
 	case !t.ready():
 		return append(scrollHint(overflows), back, helpHint, quitHint)
 	}

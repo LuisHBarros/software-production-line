@@ -101,13 +101,9 @@ func TestWhatATurnMayLeave(t *testing.T) {
 
 			left, whole := r.turned(test.stage, test.do)
 
-			if len(left.Problems) != len(test.problems) || left.Missing != "" {
-				t.Fatalf("the problems are %q, want %q, and %q is missing", left.Problems, test.problems, left.Missing)
-			}
-			for i, want := range test.problems {
-				if !strings.Contains(left.Problems[i], want) {
-					t.Errorf("the problem is %q, want %q", left.Problems[i], want)
-				}
+			same := slices.EqualFunc(left.Problems, test.problems, strings.Contains)
+			if !same || left.Missing != "" {
+				t.Errorf("the problems are %q, want %q, and %q is missing", left.Problems, test.problems, left.Missing)
 			}
 			if whole != test.whole || left.History != test.history {
 				t.Errorf("whole %t, history %t", whole, left.History)
