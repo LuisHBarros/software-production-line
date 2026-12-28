@@ -3,6 +3,7 @@ package gitx_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
@@ -191,4 +192,86 @@ func TestTheHooksOfTheProject(t *testing.T) {
 		t.Errorf("the settings changed: %t with the hook in Git, %t with the other one", first.Settings, second.Settings)
 	}
 	expectFiles(t, "all files", second.Files(), []string{"hooks/pre-commit", "hooks/pre-push"})
+}
+
+// What a session committed is known wherever it goes after that, and what was there before is not taken for it.
+func TestTheCommitsOfASession(t *testing.T) {
+	for name, test := range map[string]struct {
+		does string // the commands of Git
+		want int    // so many of the commits have the subject "agent"
+	}{
+		"nothing":                    {"", 0},
+		"two":                        {"commit -qm agent --allow-empty;commit -qm agent --allow-empty", 2},
+		"one, taken back":            {"commit -qm agent --allow-empty;reset -q --hard HEAD~", 1},
+		"one, on a branch it leaves": {"switch -qc new;commit -qm agent --allow-empty;switch -q -", 1},
+		"one in place of another":    {"commit -q --amend -m agent", 1},
+		"another branch":             {"switch -q other", 0},
+		"another branch in this one": {"merge -q --ff-only other", 0},
+		"without a record of HEAD":   {"config core.logAllRefUpdates false;commit -qm agent --allow-empty", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := testrepo.New(t, "go")
+			git(t, root, "switch", "-qc", "other")
+			git(t, root, "commit", "-qm", "person", "--allow-empty")
+			git(t, root, "switch", "-q", "-")
+			repository := gitx.Repository{Root: root}
+			before, err := repository.Snapshot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for command := range strings.SplitSeq(test.does, ";") {
+				if command != "" {
+					git(t, root, strings.Fields(command)...)
+				}
+			}
+			found, err := repository.ChangesSince(before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(found.Made) != test.want {
+				t.Errorf("the commits are %q, want %d", found.Made, test.want)
+			}
+			for _, commit := range found.Made {
+				if subject := git(t, root, "log", "-1", "--format=%s", commit); subject != "agent" {
+					t.Errorf("%s is %q", commit, subject)
+				}
+			}
+		})
+	}
+}
+
+// Git gives a commit another ID when it moves it. One that a person changes is theirs.
+func TestACopyOfACommit(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, root, "new.txt", "x")
+	git(t, root, "add", "new.txt")
+	git(t, root, "commit", "-qm", "a file\n\nWith a text.")
+	commits := []string{git(t, root, "rev-parse", "HEAD"), strings.Repeat("0", 40)} // Git has removed the second one
+	for _, test := range []struct {
+		does string
+		want bool
+	}{
+		{"commit -q --amend -m mine", false},
+		{"reset -q --hard " + commits[0] + "~", false},
+		{"cherry-pick " + commits[0], true},                                // on the same commit as before
+		{"commit -q --amend --no-edit --date=2001-01-01T00:00:00Z", false}, // written at another time
+		{"commit -q --amend -C HEAD~ --date=now", false},
+		{"reset -q --hard " + commits[0] + "~", false},
+		{"commit -q --allow-empty -m other", false},
+		{"cherry-pick " + commits[0], true},
+	} {
+		git(t, root, strings.Fields(test.does)...)
+		if copied, err := (gitx.Repository{Root: root}).IsCopy(commits); err != nil || copied != test.want {
+			t.Errorf("after %q: %t, %v", test.does, copied, err)
+		}
+	}
+	git(t, root, "reset", "-q", "--hard", commits[0])
+	write(t, root, "new.txt", "of the person")
+	git(t, root, "commit", "-qa", "--amend", "--no-edit")
+	if copied, err := (gitx.Repository{Root: root}).IsCopy(commits); err != nil || copied {
+		t.Errorf("with another file: %t, %v", copied, err)
+	}
+	if copied, err := (gitx.Repository{Root: root}).IsCopy(nil); err != nil || copied {
+		t.Errorf("of nothing: %t, %v", copied, err)
+	}
 }

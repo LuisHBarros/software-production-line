@@ -26,7 +26,7 @@ func TestThePlanThatTheAgentApproves(t *testing.T) {
 		why     string
 	}{
 		"in the file": {false, "the Status is APPROVED, but not in the last commit"},
-		"in a commit": {true, "A commit on top says that you have seen it"},
+		"in a commit": {true, "git commit --allow-empty"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			project, agent := newFeature(t, testagent.Step{}, testagent.Step{Commits: test.commits, Writes: map[string]string{
@@ -62,7 +62,7 @@ func TestADecisionAfterACommitOfTheAgent(t *testing.T) {
 	p.says(wish)
 	before := message(t, project)
 
-	const why = "A commit on top says that you have seen it"
+	const why = "git commit --allow-empty"
 	p = use(t, project, sizes[1])
 	contains(t, p.screen(), "unseen: ", why)
 	p.press(enter)

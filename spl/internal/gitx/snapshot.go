@@ -164,6 +164,7 @@ func (r *reader) hooks() string {
 // Changes are what is not as it was in a snapshot.
 type Changes struct {
 	Commits   []string // the SHA of those that are new, the oldest first
+	Made      []string // the ones that HEAD was at, also if it is not there any more
 	Committed []string // the files that differ between the last commit of then and the one of now
 	Loose     []string // the files with another change that is not in a commit. Both lists are sorted
 	Earlier   []string // the committed files with a change that was there before: it is not of the session
@@ -214,3 +215,6 @@ func (r Repository) ChangesSince(before *Snapshot) (*Changes, error) {
 	slices.Sort(found.Loose)
 	return found, git.err
 }
+
+// IsCopy says if the last commit is one of these that Git has moved.
+func (r Repository) IsCopy(commits []string) (bool, error) { return false, nil }
