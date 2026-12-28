@@ -9,17 +9,24 @@ import (
 	"time"
 )
 
+const goesOn = "continue"
+
 // AC-03 and AC-04, as a person does it: each session of the task gets the route that was on the screen.
 func TestContinueInATerminal(t *testing.T) {
 	program := build(t)
 	project, agent := twoTools(t)
 
-	w := inWindow(t, project, program, "continue", tips)
+	w := inWindow(t, project, program, goesOn, tips)
 	w.waitFor("Next: T01 2-test")
 	w.waitFor("first (stage 2-test), large (stage 2-test), high (stage 2-test)")
 	w.waitFor("second (stage 3-build)")
 	w.waitFor("y start it")
 	w.types("y")
+	for sessions := 1; sessions <= 2; sessions++ { // each of them can take long
+		for late := time.Now().Add(patience); len(sessionsOf(t, agent)) < sessions && time.Now().Before(late); {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	w.waitFor("What to do now")
 	w.types("\x1b")
 	w.waitFor("Next action")
@@ -35,7 +42,7 @@ func TestContinueInATerminal(t *testing.T) {
 }
 
 func TestContinueWithoutTheFeature(t *testing.T) {
-	out, code := inTerminal(t, quick(t), build(t), "", nil, "continue", "docs/nowhere")
+	out, code := inTerminal(t, quick(t), build(t), "", nil, goesOn, "docs/nowhere")
 	if code != 1 || !strings.Contains(out, "spl: there is no directory docs/nowhere") {
 		t.Errorf("exit code %d, it prints %q", code, out)
 	}
@@ -54,7 +61,7 @@ fi
 [[ -z ${PL_DRY_RUN:-} ]] ||`, 1)
 			lineWith(t, map[string]string{"slow": slow})
 			project := quickRoutes(t, "- Stage 2-test: slow, -, -\n- Stage 3-build: slow, -, -\n")
-			w := inWindow(t, project, program, "continue", tips)
+			w := inWindow(t, project, program, goesOn, tips)
 			w.waitFor("y start it")
 			w.types("y")
 			waitFor(t, file+".late")

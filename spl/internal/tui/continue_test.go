@@ -21,6 +21,17 @@ const (
 	continues = "enter goes on with it"
 	afterEnd  = "What to do now"
 	firstTask = "T01 2-test"
+
+	nextAction     = "Next action"
+	canApprove     = "a approve"
+	canCancel      = "x cancel"
+	nothingStarted = "Nothing was started"
+
+	stage4      = "4-review"
+	reviewRuns  = stage4 + " is running"
+	cancelledIt = "CANCELLED " + stage4
+
+	agentVariable = "PRODUCTION_LINE_AGENT"
 )
 
 // proceeds is a feature whose plan is approved, with an agent that plays these steps and a person at a terminal. The loop
@@ -29,7 +40,7 @@ func proceeds(t *testing.T, rules string, steps ...testagent.Step) (project stri
 	t.Helper()
 	project = ready(t)
 	agent = framework(t, testagent.Script{Fixture: "go", Steps: steps})
-	t.Setenv("PRODUCTION_LINE_AGENT", "first")
+	t.Setenv(agentVariable, "first")
 	atTerminal(t)
 	write(t, project, runFile, "# Run\n\n## Routing\n\n"+rules)
 	commit(t, project, "docs: routes")
@@ -72,14 +83,14 @@ func (w *watcher) finishes(outcome string) {
 	w.until(afterEnd)
 	contains(w.T, w.screen(), outcome)
 	w.send(escape)
-	w.until("Next action")
+	w.until(nextAction)
 }
 
 // approves opens the decision that is next, and approves it.
 func (w *watcher) approves(what string) {
 	w.Helper()
 	w.send(enter)
-	w.until("a approve")
+	w.until(canApprove)
 	contains(w.T, w.screen(), what)
 	w.send(letter('a'))
 }
@@ -96,7 +107,7 @@ func TestContinueUntilNothingIsLeft(t *testing.T) {
 				t.Setenv(name, strings.TrimSpace(string(cache)))
 			}
 			project, agent := plannedFor(t, feature, toTheAgent+"- Stage 4-review: second, small, low\n- Stage 7-verification: second, -, -\n", testagent.Script{Fixture: stack})
-			t.Setenv("PRODUCTION_LINE_AGENT", "first")
+			t.Setenv(agentVariable, "first")
 			w := opens(t, tui.New(project), sizes[1])
 
 			w.until(toTalk)
@@ -113,7 +124,7 @@ func TestContinueUntilNothingIsLeft(t *testing.T) {
 
 			w.starts(firstTask)
 			w.finishes("DONE")
-			w.starts("4-review")
+			w.starts(stage4)
 			w.finishes("DONE: 4-review")
 			w.approves("R-001")
 			w.starts("5-fix-planning")
@@ -198,10 +209,10 @@ func TestOnlyOneKeyStartsASession(t *testing.T) {
 		contains(t, p.screen(), canStart)
 	}
 	p.press(letter('n'))
-	contains(t, p.screen(), "Next action")
+	contains(t, p.screen(), nextAction)
 	p.press(letter('y'))
 	p.press(enter, escape)
-	contains(t, p.screen(), "Next action")
+	contains(t, p.screen(), nextAction)
 	if had := turns(t, agent); len(had) != 0 {
 		t.Errorf(manyTurns, len(had))
 	}
@@ -239,14 +250,14 @@ func TestAStepThatChangesOnTheScreen(t *testing.T) {
 	replace(t, project, runFile, "second, small", "second, huge-1")
 	commit(t, project, "docs: another model")
 	p.press(letter('y'), letter('y'), letter('y'))
-	contains(t, p.screen(), "Nothing was started", "huge-1 (stage 4-review)", "enter go on with this one")
+	contains(t, p.screen(), nothingStarted, "huge-1 (stage 4-review)", "enter go on with this one")
 	lacks(t, p.screen(), canStart)
 	if had := turns(t, agent); len(had) != 0 {
 		t.Fatalf(manyTurns, len(had))
 	}
 	p.press(enter)
 	contains(t, p.screen(), canStart)
-	lacks(t, p.screen(), "Nothing was started")
+	lacks(t, p.screen(), nothingStarted)
 	answer := p.start(letter('y'))
 	started := answer()
 	works(t, agent, 1)
@@ -256,17 +267,17 @@ func TestAStepThatChangesOnTheScreen(t *testing.T) {
 	p.app, answer = p.app.Update(started)
 	p.press(letter('x'), letter('y'))
 	p.run(answer)
-	contains(t, p.screen(), "CANCELLED 4-review")
+	contains(t, p.screen(), cancelledIt)
 }
 
 // If somebody else did the next action in the meantime, Continue does the one after it.
 func TestTheHomeScreenWasOld(t *testing.T) {
 	project, _ := reviews(t)
 	p := use(t, project, sizes[1])
-	contains(t, p.screen(), "4-review")
+	contains(t, p.screen(), stage4)
 	decide(t, project, "PENDING")
 	p.press(enter)
-	contains(t, p.screen(), "a approve", "R-001")
+	contains(t, p.screen(), canApprove, "R-001")
 	p.press(escape)
 	decide(t, project, "REJECTED")
 	p.press(enter)
@@ -298,7 +309,7 @@ func TestCancelWhileASessionStarts(t *testing.T) {
 			}
 			contains(t, p.screen(), "Cancelling")
 			p.run(starts)
-			contains(t, p.screen(), "Nothing was started", "cancelled before it started")
+			contains(t, p.screen(), nothingStarted, "cancelled before it started")
 			if had := turns(t, agent); len(had) != 0 {
 				t.Errorf(manyTurns, len(had))
 			}
@@ -323,7 +334,7 @@ func TestTheQuestionStaysWhenTheSessionStarts(t *testing.T) {
 	contains(t, w.screen(), "Cancel 4-review? "+asks)
 	works(t, agent, 1)
 	w.send(letter('y'))
-	w.until("CANCELLED 4-review")
+	w.until(cancelledIt)
 	w.until(afterEnd)
 	expectFree(t, project)
 	if got := outcomes(t, project); got != "CANCELLED cancelled" {
@@ -342,9 +353,9 @@ func TestContinueWhileASessionRuns(t *testing.T) {
 	w.until("a loop is running")
 	lacks(t, w.screen(), continues)
 	w.send(enter)
-	contains(t, w.screen(), "x cancel")
+	contains(t, w.screen(), canCancel)
 	w.goesOnFor(500 * time.Millisecond)
-	contains(t, w.screen(), "x cancel")
+	contains(t, w.screen(), canCancel)
 	w.send(letter('x'))
 	w.send(letter('y'))
 	w.until("CANCELLED T01 2-test")
@@ -358,7 +369,7 @@ func TestMessagesOfAnEarlierSession(t *testing.T) {
 	project, agent := reviews(t, testagent.Step{Cause: "quota"}, testagent.Step{Hangs: true})
 	w := opens(t, tui.New(project), sizes[1])
 	var old []tea.Msg
-	w.starts("4-review")
+	w.starts(stage4)
 	for late := time.After(patience); !strings.Contains(w.screen(), afterEnd); {
 		select {
 		case msg := <-w.answers:
@@ -372,8 +383,8 @@ func TestMessagesOfAnEarlierSession(t *testing.T) {
 	}
 	contains(t, w.screen(), "FAILED 4-review", "The quota is used up")
 	w.send(escape)
-	w.starts("4-review")
-	w.until("4-review is running")
+	w.starts(stage4)
+	w.until(reviewRuns)
 	works(t, agent, 2)
 	w.goesOnFor(500 * time.Millisecond)
 	before := w.screen()
@@ -389,15 +400,15 @@ func TestMessagesOfAnEarlierSession(t *testing.T) {
 	lacks(t, before, "The quota is used up")
 	w.send(letter('x'))
 	w.send(letter('y'))
-	w.until("CANCELLED 4-review")
+	w.until(cancelledIt)
 }
 
 // The answer to a cancel can come after the end of that session, and then another one can run already.
 func TestALateAnswerToACancel(t *testing.T) {
 	project, agent := reviews(t, testagent.Step{Hangs: true}, testagent.Step{Hangs: true})
 	w := opens(t, tui.New(project), sizes[1])
-	w.starts("4-review")
-	w.until("4-review is running")
+	w.starts(stage4)
+	w.until(reviewRuns)
 	works(t, agent, 1)
 	w.send(letter('x'))
 	w.send(letter('y'))
@@ -411,14 +422,14 @@ func TestALateAnswerToACancel(t *testing.T) {
 		w.send(msg)
 	}
 	w.send(escape)
-	w.starts("4-review")
-	w.until("4-review is running")
+	w.starts(stage4)
+	w.until(reviewRuns)
 	works(t, agent, 2)
 	w.send(late)
-	contains(t, w.screen(), "x cancel", "4-review is running")
+	contains(t, w.screen(), canCancel, reviewRuns)
 	w.send(letter('x'))
 	w.send(letter('y'))
-	w.until("CANCELLED 4-review")
+	w.until(cancelledIt)
 }
 
 // After a stage that committed, Continue starts nothing and opens no decision until the person has looked, also after a new
@@ -426,14 +437,14 @@ func TestALateAnswerToACancel(t *testing.T) {
 func TestContinueStopsAfterACommitOfTheAgent(t *testing.T) {
 	project, agent := reviews(t, testagent.Step{Commits: true})
 	w := opens(t, tui.New(project), sizes[1])
-	w.starts("4-review")
+	w.starts(stage4)
 	w.finishes("may not commit")
 	for range 2 {
 		w.until("unseen: the last commit")
 		w.send(enter)
 		w.goesOnFor(time.Second)
 		contains(t, w.screen(), "git commit --allow-empty")
-		lacks(t, w.screen(), "a approve", canStart)
+		lacks(t, w.screen(), canApprove, canStart)
 		w.send(letter('a'))
 		w.send(letter('y'))
 		w = opens(t, tui.New(project), sizes[1])
@@ -459,13 +470,13 @@ func TestTheAppThatContinues(t *testing.T) {
 		w.send(escape)
 		w.until(continues)
 		w.goesOnFor(300 * time.Millisecond)
-		contains(t, w.screen(), "Next action")
+		contains(t, w.screen(), nextAction)
 		if had := turns(t, agent); len(had) != 0 {
 			t.Errorf(manyTurns, len(had))
 		}
 	})
 	t.Run("a decision", func(t *testing.T) {
-		opens(t, tui.Continue(proposed(t), ""), sizes[0]).until("a approve")
+		opens(t, tui.Continue(proposed(t), ""), sizes[0]).until(canApprove)
 	})
 	t.Run("a conversation", func(t *testing.T) {
 		project, _ := newFeature(t)
@@ -488,7 +499,7 @@ func TestTheAppThatContinues(t *testing.T) {
 func TestContinueInANewProject(t *testing.T) {
 	project := testrepo.New(t, "go")
 	agent := framework(t, testagent.Script{Fixture: "go"})
-	t.Setenv("PRODUCTION_LINE_AGENT", "first")
+	t.Setenv(agentVariable, "first")
 	atTerminal(t)
 	git(t, project, "rm", "-q", filepath.Join(".production-line", "PROJECT.md"))
 	commit(t, project, "a new project")
@@ -523,5 +534,5 @@ func TestTheNextStepBelowTheHelp(t *testing.T) {
 	p.press(help)
 	contains(t, p.screen(), "Next: decide", "enter go on with this one")
 	p.press(enter)
-	contains(t, p.screen(), "a approve", "R-001")
+	contains(t, p.screen(), canApprove, "R-001")
 }

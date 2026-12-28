@@ -67,8 +67,8 @@ func (a alone) nextIs(stage string, sessions ...string) *app.NextStep {
 	return step
 }
 
-// goesOn lets Continue go on, and waits for the end of that.
-func (a alone) goesOn(step *app.NextStep) *app.Ending {
+// continues lets Continue go on, and waits for the end of that.
+func (a alone) continues(step *app.NextStep) *app.Ending {
 	a.Helper()
 	one, err := step.Start(a.Context(), "")
 	if err != nil {
@@ -84,6 +84,15 @@ func (a alone) goesOn(step *app.NextStep) *app.Ending {
 }
 
 const (
+	firstOfT01 = "2-test T01"
+	isApproved = "- Status: APPROVED"
+	isProposed = "- Status: PROPOSED"
+
+	theStep    = "the step is %+v"
+	theEnding  = "the ending is %+v"
+	theError   = "the error is %v"
+	theWarning = "the warning"
+
 	testRoute  = "T01 2-test: first (stage 2-test), large (stage 2-test), high (stage 2-test); second (stage 2-test), the tool decides, the tool decides"
 	buildRoute = "T01 3-build: second (stage 3-build), the tool decides, low (stage 3-build)"
 	fixRoute   = "FIX-001 6-fix-execution: second (stage 6-fix-execution), the tool decides, the tool decides"
@@ -93,9 +102,9 @@ const (
 // One start of the loop does one task, so the preview has all sessions of that task that are still to come.
 func TestTheSessionsOfTheNextStep(t *testing.T) {
 	a := goingOn(t)
-	step := a.nextIs("2-test T01", testRoute, buildRoute)
+	step := a.nextIs(firstOfT01, testRoute, buildRoute)
 	if !step.Status.Next.IsSession() || step.Sessions[0].Command != "first --model large --effort high" {
-		t.Errorf("the step is %+v", step)
+		t.Errorf(theStep, step)
 	}
 	a.write("bill_test.go", text(t, filepath.Join(a.root, "bill_test.go"))+"\n// A test.\n")
 	a.git("commit", "-qam", "test: T01\n\nProduction-Line: tips/T01 test")
@@ -104,7 +113,7 @@ func TestTheSessionsOfTheNextStep(t *testing.T) {
 	a.git("commit", "-qam", "T01 is done")
 	a.nextIs("6-fix-execution FIX-001", fixRoute)
 	a.built()
-	a.nextIs("4-review", viewRoute)
+	a.nextIs(workflow.Review, viewRoute)
 	if turns := a.turns(); len(turns) > 0 {
 		t.Errorf("the preview had %d sessions", len(turns))
 	}
@@ -119,16 +128,16 @@ func (a alone) replacesIn(file, old, changed string) {
 // What is no session of its own has no preview: a person decides, talks with the agent, or has nothing left to do.
 func TestNextStepsWithoutASession(t *testing.T) {
 	a := goingOn(t)
-	a.replacesIn(goPlan, "- Status: APPROVED", "- Status: PROPOSED")
+	a.replacesIn(goPlan, isApproved, isProposed)
 	a.git("commit", "-qam", "another plan")
 	if step := a.nextIs("decide"); step.Status.Next.IsSession() || step.Status.Next.File != goPlan {
-		t.Errorf("the step is %+v", step.Status.Next)
+		t.Errorf(theStep, step.Status.Next)
 	}
 	a.git("rm", "-q", goPlan, goTasks, goReview)
 	a.git("commit", "-qm", "a new feature")
 	a.write(goAsked, "# Requirements\n\n- Status: PROPOSED\n\n## Request\n\n> Split it.\n")
 	if step := a.nextIs("0-requirements"); step.Status.Next.IsSession() {
-		t.Errorf("the step is %+v", step.Status.Next)
+		t.Errorf(theStep, step.Status.Next)
 	}
 	step, err := app.PlanNext(t.Context(), a.root, "")
 	if err != nil || step.Status.Next != nil || len(step.Sessions) > 0 {
@@ -153,8 +162,8 @@ func TestTheNextStepOfANewProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, sessionsOf(step), []string{"project-discovery: second (user default), small (user default), low (user default)"})
-	if ending := a.goesOn(step); ending.Outcome != "DONE" {
-		t.Errorf("the ending is %+v", ending)
+	if ending := a.continues(step); ending.Outcome != "DONE" {
+		t.Errorf(theEnding, ending)
 	}
 	same(t, a.changes(), "?? "+projectFile)
 }
@@ -162,12 +171,12 @@ func TestTheNextStepOfANewProject(t *testing.T) {
 func TestTheNextStepIsBlocked(t *testing.T) {
 	a := goingOn(t)
 	a.write("bill.go", "package bill\n")
-	step := a.nextIs("2-test T01")
+	step := a.nextIs(firstOfT01)
 	if len(step.Status.Next.Blockers) != 1 {
 		t.Errorf("the blockers are %+v", step.Status.Next.Blockers)
 	}
 	if _, err := step.Start(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "uncommitted changes: bill.go") {
-		t.Errorf("the error is %v", err)
+		t.Errorf(theError, err)
 	}
 	same(t, len(a.turns()), 0)
 }
@@ -178,7 +187,7 @@ func TestTheNextStepWithoutARoute(t *testing.T) {
 	a.replacesIn(".production-line/RUN.md", "3-build: second, -, low", "3-build: third, -, low")
 	a.git("commit", "-qam", "another tool")
 	if _, err := app.PlanNext(t.Context(), a.root, goTips); err == nil || !strings.Contains(err.Error(), "there is no adapter third") {
-		t.Errorf("the error is %v", err)
+		t.Errorf(theError, err)
 	}
 }
 
@@ -192,7 +201,7 @@ func TestAStepThatIsNotAsItWasShown(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := goingOn(t).built()
-			step := a.nextIs("4-review", viewRoute)
+			step := a.nextIs(workflow.Review, viewRoute)
 			change(a)
 			if name != "another action" {
 				a.git("add", "-A")
@@ -209,10 +218,10 @@ func TestAStepThatIsNotAsItWasShown(t *testing.T) {
 // An agent has a terminal if it makes one, but its session is known.
 func TestOnlyAPersonContinues(t *testing.T) {
 	a := goingOn(t)
-	step := a.nextIs("2-test T01", testRoute, buildRoute)
+	step := a.nextIs(firstOfT01, testRoute, buildRoute)
 	t.Setenv("PL_STAGE", workflow.Build)
 	if _, err := step.Start(t.Context(), ""); err == nil || !strings.Contains(err.Error(), "PL_STAGE is set") {
-		t.Errorf("the error is %v", err)
+		t.Errorf(theError, err)
 	}
 	same(t, len(a.turns()), 0)
 }
@@ -244,7 +253,7 @@ func TestNothingGoesOnFromACommitOfAStage(t *testing.T) {
 		}
 		if stage == workflow.ApplyLearning {
 			a.write(goLearnings, text(t, "../testagent/testdata/go/8-learn/LEARNINGS.md"))
-			a.decide(goLearnings, "- Status: PROPOSED", "- Status: APPROVED")
+			a.decide(goLearnings, isProposed, isApproved)
 		}
 		k := &talk{alone: a}
 		goes := k.afterItsCommit("git commit -q --allow-empty -m 'a second commit'")
@@ -290,10 +299,10 @@ func TestContinueAfterStage9(t *testing.T) {
 	review := text(t, "../testagent/testdata/go/4-review/REVIEW.md")
 	a.write(goReview, strings.Replace(review, "- Decision: PENDING", "- Decision: APPROVED\n- Leads to: learning", 1))
 	a.write(goLearnings, strings.ReplaceAll(text(t, "../testagent/testdata/go/8-learn/LEARNINGS.md"), "@FEATURE@", "tips"))
-	a.decide(goLearnings, "- Status: PROPOSED", "- Status: APPROVED")
+	a.decide(goLearnings, isProposed, isApproved)
 	step := a.nextIs("9-apply-learnings", "9-apply-learnings: second (stage 9-apply-learnings), the tool decides, the tool decides")
-	if ending := a.goesOn(step); ending.Outcome != "DONE" {
-		t.Fatalf("the ending is %+v", ending)
+	if ending := a.continues(step); ending.Outcome != "DONE" {
+		t.Fatalf(theEnding, ending)
 	}
 	a.blocked(false)
 	same(t, a.plans().Status.Next.Stage, "")
@@ -302,16 +311,16 @@ func TestContinueAfterStage9(t *testing.T) {
 // Files that a session left look like those of any other, so Continue says what became of it.
 func TestContinueAfterASessionThatIsNotAccepted(t *testing.T) {
 	a := goingOn(t, testagent.Step{Stage: workflow.Review, Halfway: true, Cause: "outage"}).built()
-	step := a.nextIs("4-review", viewRoute)
+	step := a.nextIs(workflow.Review, viewRoute)
 	same(t, len(step.Warnings), 0)
-	if ending := a.goesOn(step); ending.Outcome != "FAILED" {
-		t.Fatalf("the ending is %+v", ending)
+	if ending := a.continues(step); ending.Outcome != "FAILED" {
+		t.Fatalf(theEnding, ending)
 	}
 	if err := os.Remove(filepath.Join(a.root, goReview)); err != nil {
 		t.Fatal(err)
 	}
 	warnings := strings.Join(a.plans().Warnings, "\n")
-	has(t, "the warning", warnings, "4-review", "not accepted", "the session failed (exit 1)")
+	has(t, theWarning, warnings, workflow.Review, "not accepted", "the session failed (exit 1)")
 	a.git("commit", "-q", "--allow-empty", "-m", "seen")
 	same(t, len(a.plans().Warnings), 0)
 }
@@ -319,8 +328,8 @@ func TestContinueAfterASessionThatIsNotAccepted(t *testing.T) {
 // If spl was killed, nobody has checked what the session left.
 func TestContinueAfterSplWasKilled(t *testing.T) {
 	a := goingOn(t).built()
-	if ending := a.goesOn(a.plans()); ending.Outcome != "DONE" {
-		t.Fatalf("the ending is %+v", ending)
+	if ending := a.continues(a.plans()); ending.Outcome != "DONE" {
+		t.Fatalf(theEnding, ending)
 	}
 	if err := os.Remove(filepath.Join(a.root, goReview)); err != nil {
 		t.Fatal(err)
@@ -344,7 +353,7 @@ func TestContinueAfterSplWasKilled(t *testing.T) {
 	if err := errors.Join(db.UpdateRun(t.Context(), run), db.UpdateAttempt(t.Context(), attempt)); err != nil {
 		t.Fatal(err)
 	}
-	has(t, "the warning", strings.Join(a.plans().Warnings, "\n"), "4-review", "nobody checked", "git log")
+	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), workflow.Review, "nobody checked", "git log")
 }
 
 // spl commits no report, and a second one would stop the loop then.
@@ -352,7 +361,7 @@ func TestContinueBesideAReportThatIsNotCommitted(t *testing.T) {
 	a := goingOn(t)
 	report := goTips + "/VERIFICATION.md"
 	a.write(report, "# Verification\n")
-	has(t, "the warning", strings.Join(a.plans().Warnings, "\n"), report, "commit it yourself")
+	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), report, "commit it yourself")
 	a.git("add", "-A")
 	a.git("commit", "-qm", "docs: verify")
 	same(t, len(a.plans().Warnings), 0)
@@ -361,10 +370,10 @@ func TestContinueBesideAReportThatIsNotCommitted(t *testing.T) {
 // Without the database nobody knows if an agent made the last commit.
 func TestContinueWithoutTheDatabase(t *testing.T) {
 	a := goingOn(t).built()
-	a.goesOn(a.plans())
+	a.continues(a.plans())
 	if err := errors.Join(os.Remove(filepath.Join(a.root, goReview)),
 		os.WriteFile(filepath.Join(a.root, ".git", "spl", "spl.db"), []byte("no database at all, only a text"), 0o600)); err != nil {
 		t.Fatal(err)
 	}
-	has(t, "the warning", strings.Join(a.plans().Warnings, "\n"), "spl cannot say if an earlier session made a commit")
+	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), "spl cannot say if an earlier session made a commit")
 }
