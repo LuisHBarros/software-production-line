@@ -92,6 +92,7 @@ var verbs = map[string]string{
 
 // The files with the decisions about a feature. artifacts.Decisions knows the same.
 const (
+	projectName      = "PROJECT.md" // for all of them
 	requirementsName = "REQUIREMENTS.md"
 	planName         = "PLAN.md"
 	tasksName        = "TASKS.md"
@@ -167,6 +168,9 @@ func (q *Question) read(file string) error {
 	}
 	if path.Base(file) == requirementsName {
 		q.aboutThePlan()
+	}
+	if q.What == projectName {
+		return q.aboutTheProject()
 	}
 	return nil
 }
@@ -253,7 +257,7 @@ func (q *Question) about(file string) (names []string, err error) {
 	projectFile, learnings := sharedFiles(q.root)
 	switch file {
 	case projectFile:
-		q.What, q.Choices = "PROJECT.md", []Choice{{Approved, false}}
+		q.What, q.Choices = projectName, []Choice{{Approved, false}}
 		return []string{file}, nil
 	case learnings:
 		q.What, q.Choices = q.of, each
@@ -348,6 +352,8 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	decided := &Decided{What: what, Value: value, SHA: sha}
 	if err != nil {
 		decided.Problem = err.Error()
+	} else if q.What == projectName {
+		decided.Problem = q.leftToCommit()
 	}
 	return decided, nil
 }

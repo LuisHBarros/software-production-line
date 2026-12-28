@@ -154,7 +154,7 @@ func (d decision) home() decision {
 		return d
 	}
 	d.offset = 0
-	if d.notice == "" && d.question.Note == "" && d.problem() == "" {
+	if d.notice == "" && d.question.Note == "" && d.problem() == "" && len(d.question.Settings) == 0 {
 		d.offset = d.start
 		if !d.small {
 			d.offset = min(d.offset, d.sheet.lastTop(d.rows()))
@@ -194,6 +194,9 @@ func (d decision) arrange() decision {
 	return d
 }
 
+// settingNames is the width of the longest name of a setting that is shown first, with a space.
+const settingNames = len("Allowed commands ")
+
 func (d decision) newSheet() (s *sheet, start, end int) {
 	s = &sheet{width: max(d.width, narrowest)}
 	width := inner(s.width)
@@ -202,6 +205,13 @@ func (d decision) newSheet() (s *sheet, start, end int) {
 	}
 	if problem := d.problem(); problem != "" {
 		s.box("Decided", func() { s.lines(entry(bad, "✗ ", problem, width)...) })
+	}
+	if len(d.question.Settings) > 0 {
+		s.box("What the sessions may run, and may not change", func() {
+			for _, one := range d.question.Settings {
+				s.lines(entry(bold, fmt.Sprintf("%-*s", settingNames, one.Name), cmp.Or(one.Value, "missing"), width)...)
+			}
+		})
 	}
 	if d.question.Note != "" {
 		s.box("Before you approve", func() { s.lines(app.Wrap(d.question.Note, width)...) })

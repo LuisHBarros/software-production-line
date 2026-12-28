@@ -346,6 +346,20 @@ func named(args []string) string {
 	return args[0]
 }
 
+// StartBranch makes a branch at the last commit and goes there. All files stay as they are.
+func (r Repository) StartBranch(ctx context.Context, name string) error {
+	git, err := r.reader()
+	if err != nil {
+		return err
+	}
+	before := git.branch()
+	_, err = git.write(ctx, nil, "", "switch", "--quiet", "--no-track", "--create", name)
+	if err != nil && before != name && git.branch() == name { // only its hook failed, and Git does not go back then
+		return git.err
+	}
+	return err
+}
+
 // Staged has the files that git commit would take.
 func (r Repository) Staged() ([]string, error) {
 	git, err := r.reader()
@@ -376,6 +390,3 @@ func (r Repository) Locked() (bool, error) {
 	directory := git.line(revParse, "--absolute-git-dir")
 	return git.locked(filepath.Join(directory, "production-line.lock")), git.err
 }
-
-// StartBranch makes a branch at the last commit and goes there. All files stay as they are.
-func (r Repository) StartBranch(ctx context.Context, name string) error { return nil }

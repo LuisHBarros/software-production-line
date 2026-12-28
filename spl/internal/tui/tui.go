@@ -14,7 +14,8 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen, and the findings, the metrics, the diff, the conversation and the decision that can be over it.
+// model is the home screen, and the findings, the metrics, the diff, the conversation, the decision and the name of a new
+// feature that can be over it.
 type model struct {
 	directory     string
 	width, height int
@@ -43,6 +44,9 @@ type model struct {
 	decision  decision
 	alone     bool // there is only that one, and the app ends after it
 	decided   done // the last decision, until the person goes on
+	beginning bool // the screen asks for the name of a new feature
+	begin     beginning
+	first     tea.Cmd // what the app does at its start beside reading the status, or nil
 
 	stopped os.Signal // what ends the app, or nil
 }
@@ -54,7 +58,7 @@ func (m model) Init() tea.Cmd {
 	if m.alone {
 		return m.decision.request()
 	}
-	return m.request()
+	return tea.Batch(m.request(), m.first)
 }
 
 type statusMsg struct {
@@ -148,6 +152,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.setDecided(msg)
 	case talkMsg:
 		return m.setTalk(msg)
+	case planMsg:
+		m.begin = m.begin.set(msg)
+	case madeMsg:
+		return m.setMade(msg)
 	case stopMsg:
 		m.stopped = msg.signal
 		return m.quit()
@@ -163,6 +171,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.talk, cmd = m.talk.typed(msg)
 			return m, cmd
 		}
+		if m.beginning {
+			m.begin, cmd = m.begin.typed(msg)
+			return m, cmd
+		}
 		m.diff, cmd = m.diff.update(msg)
 		return m, cmd
 	}
@@ -171,11 +183,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	typing := m.comparing && m.diff.search.typing || m.deciding && m.decision.typing() ||
-		m.talking && !m.deciding && m.talk.typing()
+		m.talking && !m.deciding && m.talk.typing() || m.beginning && m.begin.typing()
 	switch {
 	case key.Matches(msg, stopKey):
 		return m.quit()
-	case m.decision.writing != nil: // no other key does something now
+	case m.decision.writing != nil, m.begin.making != nil: // no other key does something now
 		return m, nil
 	case key.Matches(msg, quitKey) && !typing:
 		return m, tea.Quit
@@ -195,7 +207,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // isCovered says if another screen is over the home screen.
 func (m model) isCovered() bool {
-	return m.comparing || m.reviewing || m.measuring || m.deciding || m.talking
+	return m.comparing || m.reviewing || m.measuring || m.deciding || m.talking || m.beginning
 }
 
 // pressCover handles a key on the screen that is over the home screen. The way back reads the status
@@ -224,6 +236,10 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		return m, cmd
 	case m.talking:
 		return m.pressTalk(msg)
+	case m.beginning:
+		var cmd tea.Cmd
+		m.begin, cmd, m.beginning = m.begin.press(msg)
+		return m, cmd
 	case m.comparing:
 		return m.pressDiff(msg)
 	case m.reviewing:
@@ -246,6 +262,8 @@ func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.read(feature)
 	case key.Matches(msg, againKey):
 		return m.read(m.wanted)
+	case key.Matches(msg, newKey) && m.canBegin():
+		return m.openBeginning()
 	case key.Matches(msg, diffKey) && m.canCompare():
 		m.comparing, m.offset = true, 0
 		m.diff, cmd = m.diff.open(m.directory, m.status.Feature)
@@ -353,6 +371,8 @@ func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
 		err = m.decision.err
 	case m.talking:
 		err = m.talk.err
+	case m.beginning:
+		err = m.begin.err
 	case m.comparing && m.diff.picker == nil:
 		err = m.diff.err
 	case m.comparing:

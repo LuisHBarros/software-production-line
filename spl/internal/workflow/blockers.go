@@ -20,7 +20,7 @@ func (f *facts) blockers(next NextAction) []Blocker {
 		return nil
 	}
 	if f.git.Locked {
-		return []Blocker{{Locked, f.shown(f.loopFile("production-line.lock")) + ": a loop is running, or a session that outlived it"}}
+		return []Blocker{{Locked, f.running()}}
 	}
 	var found []Blocker
 	add := func(kind BlockerKind, reason string) { found = append(found, Blocker{kind, reason}) }
@@ -28,7 +28,7 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	loop := slices.Contains([]string{Test, Build, FixExecution}, next.Stage)
 	commits := loop || next.Stage == ApplyLearning
 	if commits && f.git.Branch == "" {
-		add(Detached, "HEAD is on no branch. Go back to one first")
+		add(Detached, detached)
 	}
 	var missing []string
 	if loop {
@@ -53,6 +53,12 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	return found
 }
 
+const detached = "HEAD is on no branch. Go back to one first"
+
+func (f *facts) running() string {
+	return f.shown(f.loopFile("production-line.lock")) + ": a loop is running, or a session that outlived it"
+}
+
 type adder func(kind BlockerKind, reason string)
 
 // protected is require_feature_branch in scripts/loop/start.sh.
@@ -65,6 +71,11 @@ func (f *facts) protected(add adder) {
 		add(Protected, at(f.setting("Base branch").Source, "%s is the base branch", name))
 		return
 	}
+	f.protectedToo(name, add)
+}
+
+// protectedToo is about the branches that nobody works on beside the base branch.
+func (f *facts) protectedToo(name string, add adder) {
 	protected := f.setting("Protected branches")
 	for _, pattern := range project.Items(protected.Text) {
 		if matches(pattern, name) {

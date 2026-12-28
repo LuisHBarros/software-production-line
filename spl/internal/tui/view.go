@@ -84,6 +84,8 @@ func (m model) body() (lines []string, chosen int) {
 		return m.decision.body(width), 0
 	case m.talking:
 		return m.talk.body(width), 0
+	case m.beginning:
+		return m.begin.body(width)
 	case m.comparing:
 		return m.diff.body(width)
 	case m.reviewing:
@@ -101,21 +103,28 @@ func (m model) body() (lines []string, chosen int) {
 			chosen = line
 			return panel
 		})
-		return lines, start + chosen
+		// Before them, because the list can be longer than the screen.
+		decided := m.decidedPanel(width)
+		return append(decided, lines...), len(decided) + start + chosen
 	}
 	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next, m.goesBack()))
 	lines = append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...)
 	if m.goesBack() {
 		lines = append(lines, m.talk.panel(inner(width)).draw(width)...)
 	}
-	if m.decided.text != "" {
-		text := app.Wrap(m.decided.text, inner(width))
-		if m.decided.problem != "" {
-			text = append(text, entry(bad, "✗ ", m.decided.problem, inner(width))...)
-		}
-		lines = append(lines, panel{"Decided", text}.draw(width)...)
+	return append(lines, m.decidedPanel(width)...), 0
+}
+
+// decidedPanel has the last decision, if there is one.
+func (m model) decidedPanel(width int) []string {
+	if m.decided.text == "" {
+		return nil
 	}
-	return lines, 0
+	text := app.Wrap(m.decided.text, inner(width))
+	if m.decided.problem != "" {
+		text = append(text, entry(bad, "✗ ", m.decided.problem, inner(width))...)
+	}
+	return panel{"Decided", text}.draw(width)
 }
 
 // keys is the help of the screen.
@@ -125,6 +134,8 @@ func (m model) keys() [][2]string {
 		return decisionHelp
 	case m.talking:
 		return talkHelp
+	case m.beginning:
+		return beginningHelp
 	case m.comparing && m.diff.finding != nil:
 		return findingHelp
 	case m.comparing:
