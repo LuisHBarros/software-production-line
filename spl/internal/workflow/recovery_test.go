@@ -397,79 +397,95 @@ func TestTheStepsAfterASecondFailure(t *testing.T) {
 	}
 }
 
+// withMerge is a session that makes a merge, and what a person does before and after it.
+type withMerge struct {
+	agent  string
+	before func(r repo) // the next session, if there is one
+	after  func(r repo)
+	reason string // of the next run
+	next   string
+}
+
+// fails runs the session, and says how the loop ended last.
+func (m withMerge) fails(r repo) workflow.Ended {
+	r.Helper()
+	last := r.ralph(m.agent)
+	if m.before != nil {
+		m.before(r)
+		last = r.ralph(m.agent)
+	}
+	ended := endedAs(r.T, last)
+	contains(r.T, "the reason", ended.Reason, "a merge was committed")
+	if m.after != nil {
+		m.after(r)
+	}
+	if m.reason != "" {
+		_, last = r.starts()
+		ended = endedAs(r.T, last)
+		contains(r.T, "the next reason", ended.Reason, m.reason)
+	}
+	return ended
+}
+
+// expect follows the steps. They bring what a person committed back, and lead to the next session.
+func (m withMerge) expect(r repo) {
+	r.Helper()
+	r.quick()
+	ended := m.fails(r)
+	if text := strings.Join((&workflow.Service{Root: r.root}).Recovery(r.Context(), ended), "\n"); strings.Contains(text, "Commit the ones") {
+		r.Errorf("a commit would be on top of the merge:\n%s", text)
+	}
+	head := r.git("rev-parse", "HEAD")
+	r.follow(ended, "Take the commits of the session")
+	r.startsWith(m.next)
+	if got := r.read("mine.txt"); got != "mine" {
+		r.Errorf("mine.txt has %q", got)
+	}
+	if files := r.git("ls-files", "other.txt"); files != "" {
+		r.Errorf("%s is back", files)
+	}
+	if kept := r.git("rev-parse", "kept-"+head[:7]); kept != head {
+		r.Errorf("the branch keeps %s, want %s", kept, head)
+	}
+}
+
 // What a person has committed stays, whenever that was, and what goes out of the branch is kept in another one.
 func TestAMergeAndTheCommitsOfAPerson(t *testing.T) {
 	const (
 		// The loop reads the commits by their date, so this one is the first or the second.
-		side   = `git switch -qc side; echo "// more" >>bill.go; GIT_COMMITTER_DATE="${date:-2040}-01-01T00:00:00Z" git commit -qam untagged; git switch -q feature/x; git merge -q --no-ff -m merge side; `
-		build  = `[[ -f tests/T01 ]] || { ` + goodTest + `exit 3; }; `
-		noTest = "T01 " + workflow.Test
+		side      = `git switch -qc side; echo "// more" >>bill.go; GIT_COMMITTER_DATE="${date:-2040}-01-01T00:00:00Z" git commit -qam untagged; git switch -q feature/x; git merge -q --no-ff -m merge side; `
+		build     = `[[ -f tests/T01 ]] || { ` + goodTest + `exit 3; }; `
+		noTest    = "T01 " + workflow.Test
+		noTrailer = "does not have the trailer of stage 2"
 	)
 	mine := func(r repo) {
 		r.write("mine.txt", "mine")
 		r.save("")
 	}
-	for name, test := range map[string]struct {
-		agent  string
-		before func(r repo) // the next session, if there is one
-		after  func(r repo)
-		reason string // of the next run
-		next   string
-	}{
+	for name, test := range map[string]withMerge{
 		"before the session":        {build + side, mine, nil, "", "T01 " + workflow.Build},
 		"with a file of the person": {build + side, func(repo) {}, func(r repo) { mine(r); r.write("bill.go", "package bill\n") }, "", "T01 " + workflow.Build},
-		"on top":                    {goodTest + side, nil, mine, "does not have the trailer of stage 2", noTest},
+		"on top":                    {goodTest + side, nil, mine, noTrailer, noTest},
 		"on top of an older commit": {goodTest + `date=2020; ` + side, nil, mine, "tests fail before the change", noTest},
-		"on top, and a revert":      {goodTest + side, nil, func(r repo) { mine(r); r.git("revert", "--no-edit", "-m", "1", "HEAD^") }, "does not have the trailer of stage 2", noTest},
+		"on top, and a revert":      {goodTest + side, nil, func(r repo) { mine(r); r.git("revert", "--no-edit", "-m", "1", "HEAD^") }, noTrailer, noTest},
 		"on top, and a revert of that": {goodTest + side, nil, func(r repo) {
 			mine(r)
 			r.write("other.txt", "")
 			r.save("")
 			r.git("revert", "--no-edit", "HEAD")
-		}, "does not have the trailer of stage 2", noTest},
+		}, noTrailer, noTest},
 		"on top, and a revert of a revert": {goodTest + side, nil, func(r repo) {
 			mine(r)
 			r.git("revert", "--no-edit", "-m", "1", "HEAD^")
 			r.git("revert", "--no-edit", "HEAD")
-		}, "does not have the trailer of stage 2", noTest},
+		}, noTrailer, noTest},
 		"a change that is not committed": {goodTest + side, nil, func(r repo) { mine(r); r.write("bill.go", "package bill\n\n// mine\n") },
 			"", noTest},
 	} {
 		r := newRepo(t)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := repo{t, r.root}
-			r.quick()
-			last := r.ralph(test.agent)
-			if test.before != nil {
-				test.before(r)
-				last = r.ralph(test.agent)
-			}
-			ended := endedAs(t, last)
-			contains(t, name, ended.Reason, "a merge was committed")
-			if test.after != nil {
-				test.after(r)
-			}
-			if test.reason != "" {
-				_, last = r.starts()
-				ended = endedAs(t, last)
-				contains(t, name, ended.Reason, test.reason)
-			}
-			if text := strings.Join((&workflow.Service{Root: r.root}).Recovery(t.Context(), ended), "\n"); strings.Contains(text, "Commit the ones") {
-				t.Errorf("a commit would be on top of the merge:\n%s", text)
-			}
-			head := r.git("rev-parse", "HEAD")
-			r.follow(ended, "Take the commits of the session")
-			r.startsWith(test.next)
-			if got := r.read("mine.txt"); got != "mine" {
-				t.Errorf("mine.txt has %q", got)
-			}
-			if files := r.git("ls-files", "other.txt"); files != "" {
-				t.Errorf("%s is back", files)
-			}
-			if kept := r.git("rev-parse", "kept-"+head[:7]); kept != head {
-				t.Errorf("the branch keeps %s, want %s", kept, head)
-			}
+			test.expect(repo{t, r.root})
 		})
 	}
 }
