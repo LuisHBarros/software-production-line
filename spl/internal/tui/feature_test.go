@@ -1,0 +1,179 @@
+package tui_test
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/exp/golden"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/testagent"
+	"github.com/LuisHBarros/software-production-line/spl/internal/testrepo"
+	"github.com/LuisHBarros/software-production-line/spl/internal/tui"
+)
+
+const (
+	projectFile = ".production-line/PROJECT.md"
+	checkFile   = ".production-line/check.sh"
+	billsPlace  = ".production-line/features/split-a-bill"
+
+	forTheRequest = "What should be built?"
+)
+
+// names opens the screen that asks for the name of a new feature.
+func names(t *testing.T, project string, size size) *person {
+	t.Helper()
+	p := use(t, project, size)
+	p.press(letter('n'))
+	contains(t, p.screen(), "New feature")
+	return p
+}
+
+func onMain(t *testing.T) string {
+	t.Helper()
+	project := testrepo.New(t, "go")
+	git(t, project, "switch", "-q", "main")
+	return project
+}
+
+func TestNewFeatureViews(t *testing.T) {
+	for name, test := range map[string]struct {
+		project func(t *testing.T) string
+		keys    []tea.KeyPressMsg
+	}{
+		"empty":   {onMain, nil},
+		"typed":   {ready, typed("split-a-bill")},
+		"refused": {onMain, append(typed("tips"), enter)},
+		"error": {func(t *testing.T) string {
+			project := onMain(t)
+			write(t, project, "bill.go", "package bill\n")
+			return project
+		}, nil},
+		"help": {func(t *testing.T) string {
+			project := onMain(t)
+			write(t, project, "bill.go", "package bill\n")
+			return project
+		}, []tea.KeyPressMsg{help}},
+	} {
+		for _, size := range sizes {
+			t.Run(name+"-"+size.String(), func(t *testing.T) {
+				p := use(t, test.project(t), size)
+				p.press(letter('n'))
+				p.press(test.keys...)
+				golden.RequireEqual(t, p.screen()+"\n")
+			})
+		}
+	}
+}
+
+// AC-02, and the request with which the conversation starts.
+func TestANewFeatureGoesOnWithItsRequest(t *testing.T) {
+	project, agent := newFeature(t, testagent.Step{Asks: whole})
+	p := use(t, project, sizes[0])
+	contains(t, p.screen(), toTalk)
+	p.press(letter('n'))
+	p.write("split-a-bilq")
+	p.press(tea.KeyPressMsg{Code: tea.KeyBackspace}, letter('l'), enter)
+	contains(t, p.screen(), "split-a-bill · 0-requirements · first", forTheRequest)
+	p.says("Split a bill.")
+	contains(t, p.screen(), whole)
+	contains(t, text(t, project, billsPlace+"/REQUIREMENTS.md"), "> Split a bill.\n")
+	if had := turns(t, agent); len(had) != 1 || had[0].Feature != billsPlace {
+		t.Errorf("the turns are %+v", had)
+	}
+	p.press(escape)
+	contains(t, p.screen(), "Branch  feature/split-a-bill", "Feature "+billsPlace, stillOpen)
+}
+
+// spl feature new opens the app like this.
+func TestTheAppOpensInANewFeature(t *testing.T) {
+	project, _ := newFeature(t)
+	p := &person{t, tui.NewIn(project, tips), sizes[0]}
+	p.send(tea.WindowSizeMsg{Width: p.size.width, Height: p.size.height})
+	p.run(p.app.Init())
+	contains(t, p.screen(), "tips · 0-requirements · first", forTheRequest)
+	p.press(escape, escape) // it leaves the text first
+	contains(t, p.screen(), "Next action", stillOpen)
+}
+
+func TestLeavingTheNameOfAFeature(t *testing.T) {
+	project := onMain(t)
+	p := names(t, project, sizes[0])
+	p.write("quit?")
+	contains(t, p.screen(), "Name: quit?")
+	p.press(escape)
+	contains(t, p.screen(), "Features", "press n")
+	p.press(letter('n'))
+	lacks(t, p.screen(), "quit?")
+	if _, err := os.Stat(filepath.Join(project, billsPlace)); err == nil {
+		t.Error("there is a directory")
+	}
+}
+
+// The answer of an earlier screen can come late.
+func TestALateAnswerAboutANewFeature(t *testing.T) {
+	project := onMain(t)
+	write(t, project, "bill.go", "package bill\n")
+	p := use(t, project, sizes[0])
+	late := p.start(letter('n'))
+	p.press(escape)
+	git(t, project, "checkout", "--", "bill.go")
+	p.press(letter('n'))
+	p.run(late)
+	contains(t, p.screen(), "Name: ")
+	lacks(t, p.screen(), "uncommitted changes")
+}
+
+// Only one agent can work, and it goes by the branch of its feature.
+func TestNoNewFeatureWhileAnAgentWorks(t *testing.T) {
+	project, _ := newFeature(t, testagent.Step{Asks: whole})
+	p := talks(t, project, sizes[0])
+	p.write(wish)
+	answer := p.begins(ctrlS)
+	p.press(escape, letter('n'))
+	contains(t, p.screen(), "an agent works on "+tips)
+	p.press(escape)
+	p.run(answer)
+	contains(t, p.screen(), stillOpen)
+}
+
+// A PROJECT.md starts with what the sessions may run. AC-01.
+func TestApproveAProject(t *testing.T) {
+	for _, size := range sizes {
+		t.Run(size.String(), func(t *testing.T) {
+			project := onMain(t)
+			atTerminal(t)
+			replace(t, project, projectFile, "- Status: APPROVED", "- Status: PROPOSED")
+			git(t, project, "rm", "-q", "--cached", checkFile)
+			git(t, project, "commit", "-qam", "docs: propose")
+			p := use(t, project, size)
+			p.press(enter)
+			discovered := regexp.MustCompile("[0-9a-f]{40}")
+			golden.RequireEqual(t, discovered.ReplaceAllString(p.screen(), strings.Repeat("0", 40))+"\n")
+			p.press(letter('a'))
+			contains(t, message(t, project), "docs: approve PROJECT.md")
+			contains(t, strings.Join(strings.Fields(strings.ReplaceAll(p.screen(), "│", " ")), " "), "the loop also runs "+checkFile+". spl commits no scripts")
+		})
+	}
+}
+
+func TestHomeWithoutAProject(t *testing.T) {
+	project := onMain(t)
+	git(t, project, "rm", "-qr", ".production-line")
+	git(t, project, "commit", "-qm", "a new project")
+	p := use(t, project, sizes[0])
+	contains(t, p.screen(), "project-discovery", "spl init on the command line does that")
+	p.press(letter('n'))
+	contains(t, p.screen(), "Next action")
+}
+
+func TestAProjectWithoutFeatures(t *testing.T) {
+	project := onMain(t)
+	git(t, project, "rm", "-qr", tips)
+	git(t, project, "commit", "-qm", "no feature")
+	p := use(t, project, sizes[0])
+	contains(t, p.screen(), "There is no feature yet", "n starts one", "n new")
+}

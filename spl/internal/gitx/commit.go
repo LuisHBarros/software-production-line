@@ -376,3 +376,6 @@ func (r Repository) Locked() (bool, error) {
 	directory := git.line(revParse, "--absolute-git-dir")
 	return git.locked(filepath.Join(directory, "production-line.lock")), git.err
 }
+
+// StartBranch makes a branch at the last commit and goes there. All files stay as they are.
+func (r Repository) StartBranch(ctx context.Context, name string) error { return nil }

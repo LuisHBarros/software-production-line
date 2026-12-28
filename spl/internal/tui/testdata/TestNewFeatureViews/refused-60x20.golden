@@ -1,0 +1,20 @@
+╭─ New feature ────────────────────────────────────────────╮
+│ Name: tips                                               │
+│                                                          │
+│ spl makes                                                │
+│ the branch    feature/tips                               │
+│ the directory .production-line/features/tips             │
+│ from          main                                       │
+│                                                          │
+│ Then it asks for your request.                           │
+│ ✗ there is .production-line/features/tips already.       │
+│   Choose another name, or go to the branch of that       │
+│   feature                                                │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+enter make it and go on • esc back

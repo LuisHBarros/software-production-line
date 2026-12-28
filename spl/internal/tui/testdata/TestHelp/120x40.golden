@@ -5,12 +5,12 @@
 │ d            show what the feature changes                                                                           │
 │ f            show what the review found                                                                              │
 │ m            show the metrics of the feature, or of the project                                                      │
+│ n            start a new feature: its branch, its directory and your request                                         │
 │ r            read the status again                                                                                   │
 │ esc          close the help, or go back to the features                                                              │
 │ ?            open or close the help                                                                                  │
 │ q or ctrl+c  quit                                                                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-
 
 
 

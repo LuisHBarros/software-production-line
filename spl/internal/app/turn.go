@@ -125,3 +125,6 @@ func (t *Turn) OnScreen() {
 	}()
 	t.session.Wait()
 }
+
+// Failed is why spl does not accept what the agent left, or nil. It waits for the end of the turn.
+func (t *Turn) Failed() error { return nil }

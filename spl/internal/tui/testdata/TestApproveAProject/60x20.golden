@@ -1,0 +1,20 @@
+PROJECT.md · now PROPOSED
+╭─ What the sessions may run, and may not change ──────────╮
+│ Check            .production-line/check.sh               │
+│ Test report      bash .production-line/test-report.sh    │
+│ Allowed commands go                                      │
+│ Test paths       *_test.go                               │
+│ Gate paths       go.mod, .production-line/check.sh       │
+╰──────────────────────────────────────────────────────────╯
+╭─ Before you approve ─────────────────────────────────────╮
+│ Your approval commits only .production-line/PROJECT.md.  │
+│ The loop also runs .production-line/check.sh, and starts │
+│ only once that is in Git too. spl commits no scripts:    │
+│ read what they do now, and commit them yourself          │
+│ afterwards                                               │
+╰──────────────────────────────────────────────────────────╯
+╭─ .production-line/PROJECT.md ────────────────────────────╮
+│ # Project — bill                                         │
+│                                                          │
+│ - Status: PROPOSED                                       │
+a approve • esc back • ? help • q quit

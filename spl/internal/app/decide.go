@@ -31,6 +31,8 @@ type Question struct {
 	Title   string // of the finding or the learning
 	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
 	Changes []Hunk
+	// Settings are the ones of PROJECT.md that a person looks at first, or nil if it is about another file.
+	Settings []Setting
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
