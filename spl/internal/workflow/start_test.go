@@ -50,6 +50,14 @@ func TestTheBranchesOfANewFeature(t *testing.T) {
 	}
 }
 
+// set gives a setting of PROJECT.md another value.
+func (r repo) set(setting, value string) {
+	r.Helper()
+	before, rest, _ := strings.Cut(r.read(projectFile), "\n"+setting)
+	_, after, _ := strings.Cut(rest, "\n")
+	r.write(projectFile, before+"\n"+setting+value+"\n"+after)
+}
+
 // The loop refuses to start without them in Git. It also runs what no file of the project is.
 func TestTheScriptsThatAreNotInGit(t *testing.T) {
 	r := newRepo(t)
@@ -67,16 +75,8 @@ func TestTheScriptsThatAreNotInGit(t *testing.T) {
 		"a directory, a missing one and one of the machine": {"make -C .production-line all", "/bin/sh missing.sh ../x", ""},
 		"no value": {"<one command>", "", ""},
 	} {
-		text := strings.Split(r.read(projectFile), "\n")
-		for i, line := range text {
-			if strings.HasPrefix(line, "- Check:") {
-				text[i] = "- Check: " + one.check
-			}
-			if strings.HasPrefix(line, "- Test report:") {
-				text[i] = "- Test report: " + one.report
-			}
-		}
-		r.write(projectFile, strings.Join(text, "\n"))
+		r.set("- Check: ", one.check)
+		r.set("- Test report: ", one.report)
 		service := workflow.Service{Root: r.root}
 		got, err := service.LooseScripts()
 		if err != nil || strings.Join(got, " ") != one.want {

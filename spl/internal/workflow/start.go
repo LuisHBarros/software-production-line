@@ -98,23 +98,30 @@ func (s *Service) LooseScripts() ([]string, error) {
 // leads to.
 func (f *facts) looseScripts() []string {
 	var found []string
-	for _, key := range []string{"Check", "Test report"} {
-		for i, word := range strings.Fields(f.setting(key).Text) {
-			if i == 0 && !strings.Contains(word, "/") {
-				continue // PATH says which program that is
-			}
-			name, ok := f.inProject(word)
-			if !ok || slices.Contains(found, name) {
-				continue
-			}
-			if info, err := os.Stat(filepath.Join(f.repository.Root, name)); err != nil || !info.Mode().IsRegular() {
-				continue
-			}
-			loose, err := f.repository.Differ([]string{name})
-			if f.keep(err); loose {
-				found = append(found, name)
-			}
+	for _, name := range append(f.filesIn("Check"), f.filesIn("Test report")...) {
+		if slices.Contains(found, name) {
+			continue
+		}
+		loose, err := f.repository.Differ([]string{name})
+		if f.keep(err); loose {
+			found = append(found, name)
 		}
 	}
 	return found
+}
+
+// filesIn are the files of the project in the command of a setting.
+func (f *facts) filesIn(setting string) []string {
+	words := strings.Fields(f.setting(setting).Text)
+	if len(words) > 0 && !strings.Contains(words[0], "/") {
+		words = words[1:] // PATH says which program that is
+	}
+	var files []string
+	for _, word := range words {
+		name, ok := f.inProject(word)
+		if info, err := os.Stat(filepath.Join(f.repository.Root, name)); ok && err == nil && info.Mode().IsRegular() {
+			files = append(files, name)
+		}
+	}
+	return files
 }
