@@ -69,6 +69,7 @@ fi
 			if err := w.cmd.Process.Signal(signal); err != nil {
 				t.Fatal(err)
 			}
+			w.waitFor("the session was cancelled before it started")
 			if err := w.ends(); err == nil {
 				t.Error("spl does not say that a signal ended it")
 			}

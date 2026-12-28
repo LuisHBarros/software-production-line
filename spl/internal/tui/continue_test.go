@@ -554,6 +554,26 @@ func TestContinueInATinyTerminal(t *testing.T) {
 	}
 }
 
+// Who goes back before the answer is there stays on the home screen, and sees what is next then the time after.
+func TestAnAnswerAboutAnEarlierStep(t *testing.T) {
+	project, _ := reviews(t)
+	p := use(t, project, sizes[1])
+	late := p.start(enter)
+	p.press(escape)
+	p.run(late)
+	contains(t, p.screen(), nextAction, continues)
+	late = p.start(enter)
+	old := late()
+	p.press(escape)
+	replace(t, project, runFile, "second, small", "second, huge-1")
+	commit(t, project, "docs: another model")
+	now := p.start(enter)
+	p.send(old)
+	lacks(t, p.screen(), canStart)
+	p.run(now)
+	contains(t, p.screen(), canStart, "huge-1 (stage 4-review)")
+}
+
 // The answer can come while the help is open, and what is next then waits below it.
 func TestTheNextStepBelowTheHelp(t *testing.T) {
 	project, _ := reviews(t)
