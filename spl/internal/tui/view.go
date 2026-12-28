@@ -103,9 +103,9 @@ func (m model) body() (lines []string, chosen int) {
 		})
 		return lines, start + chosen
 	}
-	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next))
+	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next, m.goesBack()))
 	lines = append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...)
-	if m.talk.works() {
+	if m.goesBack() {
 		lines = append(lines, m.talk.panel(inner(width)).draw(width)...)
 	}
 	if m.decided.text != "" {

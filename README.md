@@ -365,16 +365,27 @@ Before the first session starts, the screen shows the tool, the model and the ef
 
 **Nothing that you or the agent write in the conversation is an approval.** Only the key on the screen of the decision is
 one. If a session sets the `Status` itself, changes your request or other files, or commits, `spl` says so and does not go
-on to the next stage. After a commit it starts no turn until you have looked at it: take it back, or make a commit on top.
+on to the next stage. After a commit, or a change of the branch or the settings of Git, it starts no turn until you have
+looked at that: take it back, or make a commit on top. A commit is also a blocker of the next action (`unseen`), and `spl`
+still knows it after a new start. `spl loop` and `ralph.sh` do not look for it, so look at it before you start them.
 
 If a version is missing or not complete, the next action stays where it is, and the screen says what is missing. The agent
-goes on when you leave the screen with `esc`, and stops when you quit `spl`. If a session fails, nobody knows if it has read
+goes on when you leave the screen with `esc`, and stops when you quit `spl`. As long as the conversation is open, `enter` on
+the home screen leads back to it, also for a decision. If a session fails, nobody knows if it has read
 your message, so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
 files have. `spl` records every turn as a session of its stage.
 
+After a new start, `spl` knows only the files and the commits:
+
+- If a session changed your request and you quit before your next message, the changed words count as yours. So read the
+  request again before you approve the requirements.
+- If you approved new requirements and quit before the new plan was there, an old plan that is `APPROVED` counts again.
+  Send it back with `spl decide <PLAN.md> Status PROPOSED`. Then the conversation goes on with stage 1.
+
 An adapter whose agent cannot go on with a conversation turn by turn gets the whole terminal, and `spl` says that before.
 You talk with the agent on its own screen, and are back in `spl` once you leave it. Then you decide there as above, and the
-next stage is a new session. If the adapter can do neither, `spl` names it and starts nothing. `RUN.md` or
+next stage is a new session. The `Stage timeout` does not end an agent while it has the terminal, because you would lose
+the conversation while you write. If the adapter can do neither, `spl` names it and starts nothing. `RUN.md` or
 [your own default](#which-agent-runs-a-session) can choose another tool for `Planning`.
 
 ### Deciding

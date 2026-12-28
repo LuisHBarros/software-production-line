@@ -367,6 +367,9 @@ func (t talk) standing() []string {
 		text = "What should be built? Your words get into REQUIREMENTS.md, and no agent may change them."
 	case t.now.File != "":
 		text = path.Base(t.now.File) + " is there. Read it and decide, or write what is missing."
+		if t.about.Screen { // there is nowhere to write
+			text = path.Base(t.now.File) + " is there. Read it and decide. You can also ask for changes there."
+		}
 	}
 	lines := app.Wrap(text, width)
 	if len(lines) > most {
@@ -409,9 +412,13 @@ func (t talk) body(width int) []string {
 	return []string{faint.Render(cmp.Or(t.busy, "There is no conversation"))}
 }
 
-// panel tells on the home screen that the agent works.
+// panel tells on the home screen that the agent works, or waits for the person.
 func (t talk) panel(width int) panel {
-	return panel{"Conversation", app.Wrap("The agent works on "+t.about.Feature+". enter shows it.", width)}
+	text := "The agent works on " + t.about.Feature + ". enter shows it."
+	if !t.works() {
+		text = "The one about " + t.about.Feature + " is still open. enter goes back to it."
+	}
+	return panel{"Conversation", app.Wrap(text, width)}
 }
 
 // hints fit in 60 columns with those for the help and to quit.
@@ -451,9 +458,20 @@ func (t talk) goesOn() string {
 	return "answer"
 }
 
-// canTalk says if an agent works out the next thing with the person, or is at it.
+// isOpen says if there is a conversation about this feature that is not over, whatever comes next for the feature.
+func (t talk) isOpen(feature string) bool {
+	return t.works() || t.ready() && t.about.Feature == feature
+}
+
+// goesBack says if enter on the home screen leads back to the conversation. What is to decide is decided there, because
+// only the conversation knows what the agent did to the files.
+func (m model) goesBack() bool {
+	return !m.help && m.err == nil && m.status != nil && m.status.Next != nil && m.talk.isOpen(m.status.Feature)
+}
+
+// canTalk says if an agent works out the next thing with the person.
 func (m model) canTalk() bool {
-	return !m.help && m.err == nil && m.status != nil && m.status.Next != nil && (m.talk.works() || m.status.Next.IsConversation())
+	return !m.help && m.err == nil && m.status != nil && m.status.Next != nil && m.status.Next.IsConversation()
 }
 
 // openTalk shows the conversation about the feature, or starts one. One in which the agent works comes first, because only

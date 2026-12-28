@@ -236,9 +236,9 @@ func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.decided = done{}
 	switch {
-	case key.Matches(msg, openKey) && m.canDecide() && !m.talk.works():
+	case key.Matches(msg, openKey) && m.canDecide() && !m.goesBack():
 		return m.openDecision()
-	case key.Matches(msg, openKey) && m.canTalk():
+	case key.Matches(msg, openKey) && (m.goesBack() || m.canTalk()):
 		return m.openTalk()
 	case key.Matches(msg, openKey) && m.choosing():
 		feature := m.status.Features[m.cursor]

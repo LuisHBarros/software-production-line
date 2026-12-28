@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,11 +49,15 @@ type Conversation struct {
 	request string  // what the person asked for, as artifacts.RequestIn has it
 	forged  *string // what a turn made of that, until the next one
 	planned string  // the last commit of the plan when stage 0 began, or empty
-	stuck   place   // where a turn left the branch that may not touch it, or empty
+	last    string  // the stage of the last turn
+	stuck   *stuck  // what a turn did with Git until a person has looked at it, or nil
 }
 
-// place is where HEAD is.
-type place struct{ branch, sha string }
+// stuck is a turn that committed, or changed the branch or the settings of Git.
+type stuck struct {
+	at     place             // where it left HEAD
+	before *workflow.Outside // knows how it was before the turn, or nil if that was before this start of spl
+}
 
 // AboutConversation is what a person sees before the first session starts. It does not change.
 type AboutConversation struct {
@@ -80,7 +85,6 @@ type Standing struct {
 }
 
 const (
-	noAnswer   = "the tool did not say which conversation this is, so it cannot go on with it"
 	directions = "\n---\n\nThe person adds:\n\n"
 )
 
@@ -110,8 +114,9 @@ func (c *Conversation) open(ctx context.Context, start ConversationStart) (err e
 	if err != nil {
 		return err
 	}
+	warnings := c.remember(ctx)
 	if standing.Stage == "" {
-		return errors.New(standing.Missing)
+		return cmp.Or(c.isStuck(), errors.New(standing.Missing))
 	}
 	c.question.Stage = standing.Stage
 	if err := isFree(ctx, workflow.Service{Root: c.root}, c.question); err != nil && !errors.Is(err, session.ErrBusy) {
@@ -126,11 +131,27 @@ func (c *Conversation) open(ctx context.Context, start ConversationStart) (err e
 		return err
 	}
 	c.about = AboutConversation{Feature: c.feature, Tool: c.secrets.Text(c.first.Tool), Route: c.secrets.Text(RouteText(c.first)),
-		Warnings: preview.Warnings, Screen: c.stage.Screen}
+		Warnings: append(preview.Warnings, warnings...), Screen: c.stage.Screen}
 	for _, one := range preview.Candidates[1:] {
 		c.about.Fallbacks = append(c.about.Fallbacks, c.secrets.Text(RouteText(one)))
 	}
 	c.request = standing.Request
+	return nil
+}
+
+// remember looks if an earlier conversation left a commit that nobody has looked at. The warning says that nobody knows it.
+func (c *Conversation) remember(ctx context.Context) (warnings []string) {
+	at, err := headOf(c.root)
+	left := false
+	if err == nil {
+		left, err = unseen(ctx, c.root, c.feature)
+	}
+	if err != nil {
+		return []string{c.secrets.Text("spl cannot say if an earlier session made a commit: " + err.Error())}
+	}
+	if left {
+		c.stuck = &stuck{at: at}
+	}
 	return nil
 }
 
@@ -147,7 +168,10 @@ func (c *Conversation) Look(ctx context.Context) (Standing, error) {
 		return standing, withoutSecrets(err, c.secrets)
 	}
 	if err := c.isStuck(); err != nil {
-		standing.File, standing.Of, standing.Missing = "", "", err.Error()
+		standing.File, standing.Of, standing.Missing, standing.Due = "", "", err.Error(), false
+		if standing.Stage == "" { // the plan is approved, but maybe not by a person
+			standing.Stage = c.last
+		}
 	}
 	return standing, nil
 }
@@ -159,6 +183,7 @@ func (c *Conversation) learn() {
 		return
 	}
 	c.turn = nil
+	c.last = turn.stage
 	end := turn.session.Wait()
 	if id := turn.session.ID(); id != "" {
 		c.id = id
@@ -171,8 +196,8 @@ func (c *Conversation) learn() {
 		return
 	}
 	if left.History {
-		branch, _, _ := gitx.Repository{Root: c.root}.Head() // an error comes again with the next question to Git
-		c.stuck = place{branch, left.Head}
+		at, _ := headOf(c.root) // an error comes again with the next question to Git
+		c.stuck = &stuck{place{at.branch, left.Head}, turn.watcher.outside}
 	}
 	if turn.stage == workflow.Requirements && left.Request != c.request {
 		c.forged = &left.Request
@@ -287,19 +312,27 @@ func (c *Conversation) news(file artifact) string {
 
 // isStuck is an error if the last turn did something with Git and nobody has looked at that. The loop has the same rule.
 func (c *Conversation) isStuck() error {
-	if c.stuck == (place{}) {
+	if c.stuck == nil {
 		return nil
 	}
-	branch, sha, err := gitx.Repository{Root: c.root}.Head()
+	now, err := headOf(c.root)
 	if err != nil {
 		return err
 	}
-	if c.stuck != (place{branch, sha}) {
-		c.stuck = place{}
-		return nil
+	if c.stuck.at == now && !c.stuck.isTakenBack() {
+		return errors.New("the last turn made a commit, or changed the branch or the settings of Git, which it may not do. " + lookAtIt)
 	}
-	return errors.New("the last turn made a commit, or changed the branch or the settings of Git, which it may not do. Look at that " +
-		"and take back what is wrong. A commit on top says that you have seen it")
+	c.stuck = nil
+	return nil
+}
+
+// isTakenBack says if Git is as it was before the turn.
+func (s *stuck) isTakenBack() bool {
+	if s.before == nil {
+		return false
+	}
+	left, err := s.before.Left()
+	return err == nil && !left.History
 }
 
 // Send starts the next turn with what the person wrote. The first message for a new feature is its request, which gets into
@@ -339,6 +372,13 @@ func (c *Conversation) send(ctx context.Context, text string) (*Turn, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.stage.Screen {
+		timeout.Duration = 0 // it would end the agent while the person writes. They can leave it at any time
+	}
+	next := c.stage
+	if next.Commands, err = allowedCommands(c.framework, c.root, standing.Stage); err != nil { // of the PROJECT.md of now
+		return nil, err
+	}
 	if standing.Stage == workflow.Requirements {
 		err = c.keepRequest(standing.Request)
 	}
@@ -360,7 +400,6 @@ func (c *Conversation) send(ctx context.Context, text string) (*Turn, error) {
 	}
 	outside.Request = c.request
 	turn.watcher = newStageWatcher(outside, timeout, c.framework, question, c.root, c.first, c.secrets)
-	next := c.stage
 	next.Stage, next.Message, next.Timeout, next.Watcher = standing.Stage, turn.message, timeout.Duration, turn.watcher
 	if next.Resume = c.id; next.Screen {
 		next.Resume = ""
@@ -438,7 +477,8 @@ func (c *Conversation) message(ctx context.Context, question RouteQuestion, text
 		}
 		parts = append(parts, stage)
 	} else if c.id == "" {
-		return errors.New(noAnswer)
+		return fmt.Errorf("the adapter %s did not say which conversation this is, so nothing can go on with it. Start spl again for "+
+			"a new one, and tell it all that it has to know", c.about.Tool)
 	}
 	turn.tells = file.last.SHA
 	if c.news(file) != "" {
