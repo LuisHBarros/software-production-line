@@ -126,6 +126,7 @@ func TestASettingThatIsTakenBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	k.waits()
 	k.git("config", "user.nickname", "x")
 	turn.Stop()
 	has(t, "the turn", heard(t, turn), "the Git configuration or a hook changed")

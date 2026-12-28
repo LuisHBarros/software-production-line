@@ -94,6 +94,16 @@ func heard(t *testing.T, turn *app.Turn) string {
 	}
 }
 
+// waits is over when the first session has its step. If it is stopped before that, the next one takes the step.
+func (k *talk) waits() {
+	k.Helper()
+	for end := time.Now().Add(30 * time.Second); len(k.turns()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			k.Fatal("the agent did not start")
+		}
+	}
+}
+
 // refusesToSend expects an error, and that no session starts.
 func (k *talk) refusesToSend(text, want string) {
 	k.Helper()
@@ -519,9 +529,7 @@ func TestAConversationThatCannotStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { turn.Stop() })
-	for len(k.turns()) == 0 { // or the next line would count it as one of the other conversation
-		time.Sleep(10 * time.Millisecond)
-	}
+	k.waits() // or the next line would count it as one of the other conversation
 	other.refusesToSend("Something else.", "another session is still running in this worktree")
 	has(t, "the file", a.read(goAsked), "> Split a tip.")
 	turn.Stop()
