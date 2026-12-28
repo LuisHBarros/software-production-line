@@ -25,6 +25,9 @@ func TestStartABranch(t *testing.T) {
 	if left := git(t, root, "status", "--porcelain"); left != "?? new.txt" {
 		t.Errorf("the changes are %q", left)
 	}
+	if followed := git(t, root, "for-each-ref", "--format=%(upstream)", "refs/heads/feature/one"); followed != "" {
+		t.Errorf("it follows %s", followed)
+	}
 	for _, name := range []string{"feature/one", "feature/one/two", "a..b"} {
 		if err := starts(name); err == nil || !strings.Contains(err.Error(), "git switch: ") {
 			t.Errorf("%s: the error is %v", name, err)

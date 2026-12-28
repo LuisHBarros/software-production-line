@@ -88,3 +88,12 @@ func TestADiscoveryThatApprovesItself(t *testing.T) {
 	}
 	same(t, a.onboarding(), app.Onboarding{File: projectFile})
 }
+
+// PROJECT.md names the commit that it describes, so a session in an empty repository would be for nothing.
+func TestOnboardWithoutACommit(t *testing.T) {
+	r := repo{t, t.TempDir()}
+	r.git("init", "-q")
+	if _, err := app.ReadOnboarding(t.Context(), r.root); err == nil || !strings.Contains(err.Error(), "there is no commit yet") {
+		t.Errorf("the error is %v", err)
+	}
+}

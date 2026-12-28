@@ -133,7 +133,7 @@ func TestWhenNoFeatureCanStart(t *testing.T) {
 		before func(r repo)
 		want   string
 	}{
-		"no PROJECT.md": {func(r repo) { r.git("rm", "-q", projectFile) }, "no PROJECT.md in"},
+		"no PROJECT.md": {func(r repo) { r.git("rm", "-q", projectFile) }, "run project-discovery first. spl init does that"},
 		"a PROJECT.md that nobody approved": {func(r repo) { r.edit("- Status: APPROVED", "- Status: PROPOSED") },
 			projectFile + ":3: the Status is PROPOSED, not APPROVED"},
 		"an approval that is not in Git": {func(r repo) { r.edit("## Settings", "## Settings\n") }, projectFile + ": not as in the last commit"},

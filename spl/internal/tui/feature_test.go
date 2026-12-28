@@ -88,6 +88,17 @@ func TestANewFeatureGoesOnWithItsRequest(t *testing.T) {
 	contains(t, p.screen(), "Branch  feature/split-a-bill", "Feature "+billsPlace, stillOpen)
 }
 
+// The new branch names the feature, whichever one the person has chosen before.
+func TestANewFeatureAfterAnother(t *testing.T) {
+	p := use(t, onMain(t), sizes[0])
+	p.press(enter)
+	contains(t, p.screen(), "Feature "+tips)
+	p.press(letter('n'))
+	p.write("split-a-bill")
+	p.press(enter, escape, escape)
+	contains(t, p.screen(), "Branch  feature/split-a-bill", "Feature "+billsPlace)
+}
+
 // spl feature new opens the app like this.
 func TestTheAppOpensInANewFeature(t *testing.T) {
 	project, _ := newFeature(t)
@@ -118,11 +129,11 @@ func TestALateAnswerAboutANewFeature(t *testing.T) {
 	project := onMain(t)
 	write(t, project, "bill.go", "package bill\n")
 	p := use(t, project, sizes[0])
-	late := p.start(letter('n'))
+	late := p.start(letter('n'))()
 	p.press(escape)
 	git(t, project, "checkout", "--", "bill.go")
 	p.press(letter('n'))
-	p.run(late)
+	p.send(late)
 	contains(t, p.screen(), "Name: ")
 	lacks(t, p.screen(), "uncommitted changes")
 }
@@ -158,6 +169,17 @@ func TestApproveAProject(t *testing.T) {
 			contains(t, strings.Join(strings.Fields(strings.ReplaceAll(p.screen(), "│", " ")), " "), "the loop also runs "+checkFile+". spl commits no scripts")
 		})
 	}
+}
+
+// The settings are first also if there is nothing else to know.
+func TestTheDecisionAboutAProjectStartsWithItsSettings(t *testing.T) {
+	project := onMain(t)
+	replace(t, project, projectFile, "- Status: APPROVED", "- Status: PROPOSED")
+	commit(t, project, "docs: propose")
+	p := use(t, project, sizes[0])
+	p.press(enter)
+	p.expectRow(1, "╭─ What the sessions may run, and may not change")
+	lacks(t, p.screen(), "Before you approve")
 }
 
 func TestHomeWithoutAProject(t *testing.T) {
