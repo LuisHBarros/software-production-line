@@ -161,6 +161,56 @@ func TestAPrintedLineIsOfItsSession(t *testing.T) {
 	}
 }
 
+// printed are the last lines of the loop that are events.
+func (w watched) printed(last int) string {
+	var lines []string
+	for _, event := range w.session.events {
+		if event.Printed != nil {
+			lines = append(lines, event.Stage+": "+*event.Printed)
+		}
+	}
+	return strings.Join(lines[max(len(lines)-last, 0):], "|")
+}
+
+// An adapter can print without an end, and faster than spl reads. The lines after a gap could be the rest of a private key.
+func TestTooManyLines(t *testing.T) {
+	w := newWatched(t, true)
+	w.says(loop.Session, "2-test")
+	const fit = most/(aboutALine+1) - 2
+	for range fit {
+		w.prints("x")
+	}
+	w.prints("-----BEGIN PRIVATE KEY-----")
+	for range 10 {
+		w.prints("the rest of it")
+	}
+	if len(w.lines) > fit+3 {
+		t.Errorf("%d lines wait, want at most %d", len(w.lines), fit+3)
+	}
+	w.passes()
+	w.prints("the rest of it, later")
+	w.passes()
+	if text := w.printed(5); strings.Contains(text, "the rest of it") || !strings.Contains(text, "2-test: "+tooFast) {
+		t.Errorf("the last lines are %s", text)
+	}
+	w.says(loop.Session, "3-build")
+	w.prints("another one")
+	w.passes()
+	w.passes()
+	if got, want := w.printed(2), "2-test: [11 lines are left out]|3-build: another one"; got != want {
+		t.Errorf("the last lines are %s, want %s", got, want)
+	}
+
+	for range fit + 5 {
+		w.prints("x")
+	}
+	go w.run()
+	w.finish()
+	if got, want := w.printed(2), "3-build: "+tooFast+"|3-build: [3 lines are left out]"; got != want {
+		t.Errorf("at the end the last lines are %s, want %s", got, want)
+	}
+}
+
 // Whoever comes too late for the first events learns how many are gone.
 func TestASessionKeepsOnlySoManyEvents(t *testing.T) {
 	one := newSession(&Stage{}, redact.New(nil))

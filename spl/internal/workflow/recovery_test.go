@@ -203,22 +203,27 @@ func TestEveryReasonOfAStageHasARecoveryText(t *testing.T) {
 	}
 }
 
-// step is the first text that has these words, and follow does what its command says, if it has one.
+// commands are the ones in a step that a person can copy as they are.
+var commands = regexp.MustCompile(`git (revert --no-edit( [0-9a-f]{7,})+|commit --allow-empty -m \w+|stash --include-untracked|branch kept-[0-9a-f]{7,}|reset --keep [0-9a-f]{7,}|cherry-pick --allow-empty( [0-9a-f]{7,})+)`)
+
+// follow does what the commands of the first step with these words say, and before that what an earlier step says about files.
 func (r repo) follow(ended workflow.Ended, words string) {
 	r.Helper()
-	service := workflow.Service{Root: r.root}
-	for _, step := range service.Recovery(r.Context(), ended) {
-		if !strings.Contains(step, words) {
-			continue
-		}
-		command := regexp.MustCompile(`git (revert --no-edit( [0-9a-f]{7,})+|commit --allow-empty -m \S+|stash --include-untracked|reset --keep [0-9a-f]{7,}\^?)`).FindString(step)
-		if command == "" {
-			r.Fatalf("there is no command in %q", step)
-		}
-		r.git(strings.Fields(command)[1:]...)
-		return
+	steps := (&workflow.Service{Root: r.root}).Recovery(r.Context(), ended)
+	at := slices.IndexFunc(steps, func(step string) bool { return strings.Contains(step, words) })
+	if at < 0 {
+		r.Fatalf("no step has %q: %q", words, steps)
 	}
-	r.Fatalf("no step has %q: %q", words, service.Recovery(r.Context(), ended))
+	found := commands.FindAllString(steps[at], -1)
+	if len(found) == 0 {
+		r.Fatalf("there is no command in %q", steps[at])
+	}
+	if files := slices.IndexFunc(steps[:at], func(step string) bool { return strings.Contains(step, "git stash") }); files >= 0 {
+		found = append(commands.FindAllString(steps[files], -1), found...)
+	}
+	for _, command := range found {
+		r.git(strings.Fields(command)[1:]...)
+	}
 }
 
 // startsWith fails if the next session of the loop is another one.
@@ -330,7 +335,7 @@ func TestTheStepsLeadToTheNextSession(t *testing.T) {
 		"a merge of somebody else's work": {`git switch -qc side; echo >side.txt; git add -A; git commit -qm side; ` + merges + `; ` + goodTest,
 			"git reset", "T01 " + workflow.Test},
 		"a merge after an earlier test": {`[[ -f tests/T01 ]] || { ` + goodTest + `exit 3; }; git switch -qc side; echo >src/T01; commit build; ` + merges,
-			"git reset", "T01 " + workflow.Test},
+			"git reset", "T01 " + workflow.Build},
 		"a fix that is not committed": {`echo test >tests/FIX-001; commit test; echo >src/FIX-001; exit 3`, stash, "FIX-001 " + workflow.FixExecution},
 		"a fix without a test that fails": {`: >tests/FIX-001; commit test; echo >src/FIX-001; tick; commit fix`,
 			"Revert the commits", "FIX-001 " + workflow.FixExecution},
@@ -392,17 +397,130 @@ func TestTheStepsAfterASecondFailure(t *testing.T) {
 	}
 }
 
-// To go back before a merge would also take away what a person has committed since.
-func TestAMergeWithACommitOnTop(t *testing.T) {
+// What a person has committed stays, whenever that was, and what goes out of the branch is kept in another one.
+func TestAMergeAndTheCommitsOfAPerson(t *testing.T) {
+	const (
+		// The loop reads the commits by their date, so this one is the first or the second.
+		side   = `git switch -qc side; echo "// more" >>bill.go; GIT_COMMITTER_DATE="${date:-2040}-01-01T00:00:00Z" git commit -qam untagged; git switch -q feature/x; git merge -q --no-ff -m merge side; `
+		build  = `[[ -f tests/T01 ]] || { ` + goodTest + `exit 3; }; `
+		noTest = "T01 " + workflow.Test
+	)
+	mine := func(r repo) {
+		r.write("mine.txt", "mine")
+		r.save("")
+	}
+	for name, test := range map[string]struct {
+		agent  string
+		before func(r repo) // the next session, if there is one
+		after  func(r repo)
+		reason string // of the next run
+		next   string
+	}{
+		"before the session":        {build + side, mine, nil, "", "T01 " + workflow.Build},
+		"with a file of the person": {build + side, func(repo) {}, func(r repo) { mine(r); r.write("bill.go", "package bill\n") }, "", "T01 " + workflow.Build},
+		"on top":                    {goodTest + side, nil, mine, "does not have the trailer of stage 2", noTest},
+		"on top of an older commit": {goodTest + `date=2020; ` + side, nil, mine, "tests fail before the change", noTest},
+		"on top, and a revert":      {goodTest + side, nil, func(r repo) { mine(r); r.git("revert", "--no-edit", "-m", "1", "HEAD^") }, "does not have the trailer of stage 2", noTest},
+		"on top, and a revert of that": {goodTest + side, nil, func(r repo) {
+			mine(r)
+			r.write("other.txt", "")
+			r.save("")
+			r.git("revert", "--no-edit", "HEAD")
+		}, "does not have the trailer of stage 2", noTest},
+		"on top, and a revert of a revert": {goodTest + side, nil, func(r repo) {
+			mine(r)
+			r.git("revert", "--no-edit", "-m", "1", "HEAD^")
+			r.git("revert", "--no-edit", "HEAD")
+		}, "does not have the trailer of stage 2", noTest},
+		"a change that is not committed": {goodTest + side, nil, func(r repo) { mine(r); r.write("bill.go", "package bill\n\n// mine\n") },
+			"", noTest},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			last := r.ralph(test.agent)
+			if test.before != nil {
+				test.before(r)
+				last = r.ralph(test.agent)
+			}
+			ended := endedAs(t, last)
+			contains(t, name, ended.Reason, "a merge was committed")
+			if test.after != nil {
+				test.after(r)
+			}
+			if test.reason != "" {
+				_, last = r.starts()
+				ended = endedAs(t, last)
+				contains(t, name, ended.Reason, test.reason)
+			}
+			if text := strings.Join((&workflow.Service{Root: r.root}).Recovery(t.Context(), ended), "\n"); strings.Contains(text, "Commit the ones") {
+				t.Errorf("a commit would be on top of the merge:\n%s", text)
+			}
+			head := r.git("rev-parse", "HEAD")
+			r.follow(ended, "Take the commits of the session")
+			r.startsWith(test.next)
+			if got := r.read("mine.txt"); got != "mine" {
+				t.Errorf("mine.txt has %q", got)
+			}
+			if files := r.git("ls-files", "other.txt"); files != "" {
+				t.Errorf("%s is back", files)
+			}
+			if kept := r.git("rev-parse", "kept-"+head[:7]); kept != head {
+				t.Errorf("the branch keeps %s, want %s", kept, head)
+			}
+		})
+	}
+}
+
+// Git takes no merge without -m, so nothing says to copy one.
+func TestTwoMerges(t *testing.T) {
 	r := newRepo(t)
 	r.quick()
 	ended := endedAs(t, r.ralph(`git switch -qc side; `+goodTest+`git switch -q feature/x; git merge -q --no-ff -m merge side`))
-	r.git("commit", "-q", "--allow-empty", "-m", "mine")
+	r.git("switch", "-qc", "mine", "HEAD^")
+	r.write("mine.txt", "mine")
+	r.save("")
+	r.git("switch", "-q", "feature/x")
+	r.git("merge", "-q", "--no-ff", "-m", "mine", "mine")
 	text := strings.Join((&workflow.Service{Root: r.root}).Recovery(t.Context(), ended), "\n")
-	contains(t, "with a commit", text, "git revert needs -m 1")
-	if strings.Contains(text, "git reset") {
-		t.Errorf("the text takes away a commit of the person:\n%s", text)
+	contains(t, "two merges", text, "merge again", r.git("rev-parse", "--short=7", "HEAD"))
+	if strings.Contains(text, "git cherry-pick --allow-empty") {
+		t.Errorf("the text copies a merge:\n%s", text)
 	}
+}
+
+// After a kill nobody knows whose the last commits are, so the text names them.
+func TestAMergeBeforeAKill(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.ralph(goodTest + `git switch -qc side; echo >side.txt; git add -A; git commit -qm side; git switch -q feature/x; git merge -q --no-ff -m merge side; kill_loop`)
+	r.write("mine.txt", "mine")
+	mine := r.save("")[:7]
+	_, last := r.starts()
+	ended := endedAs(t, last)
+	text := strings.Join((&workflow.Service{Root: r.root}).Recovery(t.Context(), ended), "\n")
+	contains(t, "after a kill", text, "killed", mine, "git cherry-pick")
+	if tests := r.git("log", "--format=%h", "--abbrev=7", "--grep=^Production-Line: .*/T01 test", "-1"); tests == "" || strings.Contains(text, tests) {
+		t.Errorf("the text takes a commit of the session, %q, for one of the person:\n%s", tests, text)
+	}
+	if strings.Contains(text, "git cherry-pick --allow-empty") {
+		t.Errorf("the text says which one is of the person:\n%s", text)
+	}
+	again := repo{t, filepath.Join(t.TempDir(), "again")}
+	if err := os.CopyFS(again.root, os.DirFS(r.root)); err != nil {
+		t.Fatal(err)
+	}
+	again.git("status") // the copies have other times
+	again.git("reset", "-q", "--keep", regexp.MustCompile(`git reset --keep ([0-9a-f]+)`).FindStringSubmatch(text)[1])
+	again.startsWith("T01 " + workflow.Test) // without the commit of the person
+
+	r.follow(ended, "Take the commits of the session")
+	r.git("reset", "-q", "--keep", "HEAD^") // the commit on top belongs after the next one
+	r.git("cherry-pick", mine)
+	r.git("commit", "-q", "--allow-empty", "-m", "seen")
+	r.startsWith("T01 " + workflow.Test)
 }
 
 // After a kill the loop takes a commit of a person for one of the session, until there is another one on top.

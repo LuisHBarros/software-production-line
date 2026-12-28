@@ -260,7 +260,7 @@ says() { printf '{"v":1,"event":"%s","task":"T01","stage":"%s","text":"%s"}\n' "
 does() { printf '{"v":1,"event":"%s","task":"T01","stage":"%s","sha":"'"$(git rev-parse HEAD)"'"}\n' "$@" >>"$PL_EVENTS_FILE"; }
 echo '{"v":1,"event":"start"}' >>"$PL_EVENTS_FILE"; does session 2-test; echo "== T01 2-test"
 says output 2-test "I write it"; sleep 0.5; does accepted 2-test; echo "one test"
-does session 3-build; sleep 0.5; echo "another test"; echo "== T01 3-build"; echo "an old adapter"; sleep 2; echo "the last word"; exit 3
+does session 3-build; sleep 0.5; echo "another test"; echo "== T01 3-build"; echo "an old adapter"; echo "== T01 3-build"; sleep 2; echo "the last word"; exit 3
 `)
 	if err := os.Chmod(filepath.Join(framework, "scripts", "ralph.sh"), 0o755); err != nil {
 		t.Fatal(err)
@@ -271,7 +271,7 @@ does session 3-build; sleep 0.5; echo "another test"; echo "== T01 3-build"; ech
 		t.Fatal(err)
 	}
 	log, _ := follows(t, root, goTips, one)
-	hasAll(t, log, "2-test output: I write it", "3-build printed: an old adapter", "3-build printed: the last word")
+	hasAll(t, log, "2-test output: I write it", "3-build printed: an old adapter", "3-build printed: == T01 3-build", "3-build printed: the last word")
 	if strings.Contains(log, " test\n") {
 		t.Errorf("the log has what the checks print:\n%s", log)
 	}
