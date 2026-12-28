@@ -3,6 +3,7 @@ package gitx_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -219,22 +220,19 @@ func TestTheCommitsOfASession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for command := range strings.SplitSeq(test.does, ";") {
-				if command != "" {
-					git(t, root, strings.Fields(command)...)
-				}
+			for command := range strings.FieldsFuncSeq(test.does, func(r rune) bool { return r == ';' }) {
+				git(t, root, strings.Fields(command)...)
 			}
 			found, err := repository.ChangesSince(before)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(found.Made) != test.want {
-				t.Errorf("the commits are %q, want %d", found.Made, test.want)
-			}
+			var subjects []string
 			for _, commit := range found.Made {
-				if subject := git(t, root, "log", "-1", "--format=%s", commit); subject != "agent" {
-					t.Errorf("%s is %q", commit, subject)
-				}
+				subjects = append(subjects, git(t, root, "log", "-1", "--format=%s", commit))
+			}
+			if want := slices.Repeat([]string{"agent"}, test.want); !slices.Equal(subjects, want) {
+				t.Errorf("the commits are %q, want %q", subjects, want)
 			}
 		})
 	}

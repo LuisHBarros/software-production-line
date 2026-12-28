@@ -163,7 +163,7 @@ func (k *talk) isUnseen(want bool) {
 	if err != nil {
 		k.Fatal(err)
 	}
-	if found := strings.Contains(now.Missing, seen); found != want {
+	if strings.Contains(now.Missing, seen) != want {
 		k.Errorf("the conversation stands at %+v, want an unseen commit: %t", now, want)
 	}
 	if !want {
