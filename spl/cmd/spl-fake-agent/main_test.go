@@ -485,6 +485,46 @@ func TestAConversationTurnByTurn(t *testing.T) {
 		"Yes, too.", "And no tip at all?", p.text(workflow.Plan), "What if there is no tip?"}, "\n"))
 }
 
+// In direct-write mode the agent writes the requirements itself, with the words of the person. Every version is another
+// one, and complete.
+func TestTheAgentWritesTheRequirements(t *testing.T) {
+	for _, stack := range []string{"go", "python", "typescript"} {
+		p := newProject(t, testagent.Script{Fixture: stack, Steps: []testagent.Step{{Asks: whole}}})
+		p.withoutPlan()
+		file := p.feature + "/REQUIREMENTS.md"
+		const request = "\n> Split it.\n>\n> - Status: APPROVED\n"
+		if err := os.WriteFile(filepath.Join(p.root, file), []byte("# Requirements\n\n- Status: PROPOSED\n\n## Request\n"+request), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p.git("add", "-A")
+		p.git("commit", "-qm", "the request")
+		say := func(message, resume string) string {
+			t.Helper()
+			got := p.session("first", message, "PL_STAGE="+workflow.Requirements, "PL_INTERACTIVE=turn", "PL_RESUME="+resume)
+			if got.code != 0 || got.stderr != "" {
+				t.Fatalf("%s: %q ends with %+v", stack, message, got)
+			}
+			return read(t, filepath.Join(p.root, file))
+		}
+		first := say("Feature request: the one in `"+file+"`\n\nThis session is in direct-write mode.\n", "")
+		expect(t, stack+", after a question", first, "# Requirements\n\n- Status: PROPOSED\n\n## Request\n"+request)
+		var versions []string
+		for _, message := range []string{"Yes.", "And without any?"} {
+			text := say(message, "first-1")
+			if !strings.Contains(text, "\n- Status: PROPOSED\n") || !strings.Contains(text, request) || !strings.Contains(text, "\n- AC-01: ") {
+				t.Errorf("%s: after %q it wrote\n%s", stack, message, text)
+			}
+			expect(t, stack+", the changes", p.changes(), " M "+file)
+			p.valid()
+			expect(t, stack+", the next action", p.next(), workflow.Decide)
+			versions = append(versions, text)
+		}
+		if versions[0] == versions[1] {
+			t.Errorf("%s: both versions are\n%s", stack, versions[0])
+		}
+	}
+}
+
 // screen_linux_test.go has the conversation with a terminal.
 func TestNoScreenWithoutATerminal(t *testing.T) {
 	p := newProject(t, testagent.Script{Fixture: "go"})

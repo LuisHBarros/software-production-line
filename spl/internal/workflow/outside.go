@@ -29,6 +29,9 @@ type Outside struct {
 	decided    []string // files that it changes and that can have decisions of a person
 	features   string   // the directory of all features, or empty
 
+	// Request is what the person asked for, as artifacts.RequestIn has it. No turn of stage 0 may change that.
+	Request string
+
 	before *gitx.Snapshot
 	texts  map[string]string // the ones of the files with decisions
 }
@@ -40,6 +43,8 @@ type Left struct {
 	Problems []string
 	Files    []string // all that changed
 	Missing  string   // what the session had to leave and did not, or empty
+	History  bool     // it changed the commits, the branch or the settings of Git
+	Request  string   // what a turn of stage 0 left of the request
 }
 
 // ofAFeature has the artifacts of a feature.
@@ -93,6 +98,12 @@ func (s *Service) Outside(feature, stage string) (*Outside, error) {
 	}
 	return o, nil
 }
+
+// Turn has what one turn of stage 0 or 1 may leave. The feature is its directory from the root.
+func (s *Service) Turn(feature, stage string) (*Outside, error) { return nil, errors.ErrUnsupported }
+
+// IsWhole says if the session left a result that can be checked. A turn can end before that, with a question.
+func (o *Outside) IsWhole(left *Left) bool { return false }
 
 // artifacts are the files that the next stage goes by: each PROJECT.md that the scripts would find, the file that says
 // which agent the next session gets, and those of the feature.

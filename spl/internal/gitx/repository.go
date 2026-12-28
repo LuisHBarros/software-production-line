@@ -265,3 +265,8 @@ func RecordedAll(file, key string) ([]string, error) {
 	}
 	return values, r.err
 }
+
+// Last is the last commit of HEAD that changed one of these files, and false if there is none.
+func (r Repository) Last(files ...string) (Entry, bool, error) {
+	return Entry{}, false, errors.ErrUnsupported
+}
