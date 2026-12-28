@@ -2,7 +2,6 @@ package tui_test
 
 import (
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,13 +98,6 @@ func (w *watcher) approves(what string) {
 func TestContinueUntilNothingIsLeft(t *testing.T) {
 	for stack, feature := range map[string]string{"go": tips, "python": "docs/unique-slugs", "typescript": ".production-line/features/format-duration"} {
 		t.Run(stack, func(t *testing.T) {
-			for _, name := range []string{"GOCACHE", "GOMODCACHE"} { // which Go would look for in the new home
-				cache, err := exec.Command("go", "env", name).Output()
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv(name, strings.TrimSpace(string(cache)))
-			}
 			project, agent := plannedFor(t, feature, toTheAgent+"- Stage 4-review: second, small, low\n- Stage 7-verification: second, -, -\n", testagent.Script{Fixture: stack})
 			t.Setenv(agentVariable, "first")
 			w := opens(t, tui.New(project), sizes[1])

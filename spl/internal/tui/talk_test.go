@@ -56,6 +56,13 @@ func framework(t *testing.T, script testagent.Script) testagent.Agent {
 		t.Fatal(err)
 	}
 	t.Setenv("SPL_FRAMEWORK_DIR", directory)
+	for _, name := range []string{"GOCACHE", "GOMODCACHE"} { // which Go would look for in the new home
+		cache, err := exec.Command("go", "env", name).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(name, strings.TrimSpace(string(cache)))
+	}
 	t.Setenv("HOME", t.TempDir()) // the person who runs the tests can have a default route
 	return agent
 }
@@ -120,6 +127,9 @@ func (p *person) begins(key tea.KeyPressMsg) (answer tea.Cmd) {
 	}
 	return answer
 }
+
+// letsGo is how long a person takes to press a key anew. A key that comes again earlier is held down, and lets no agent start.
+func letsGo() { time.Sleep(time.Second) }
 
 func turns(t *testing.T, agent testagent.Agent) []testagent.Turn {
 	t.Helper()
@@ -450,6 +460,7 @@ func TestCancelTheAgentDuringADecision(t *testing.T) {
 	write(t, project, requirementsFile, "# Requirements — tips\n\n- Status: PROPOSED\n\n## Request\n\n> Split a tip.\n")
 	commit(t, project, "docs: new requirements")
 	p := talks(t, project, sizes[0])
+	letsGo()
 	answer := p.begins(enter)
 	works(t, agent, 1)
 	p.press(escape, letter('f'), enter, enter)
