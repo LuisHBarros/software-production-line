@@ -279,6 +279,38 @@ func (p *person) quits(key tea.KeyPressMsg) bool {
 	return ends
 }
 
+// asksAfter fails if the app does not ask about the agent after a key.
+func (p *person) asksAfter(key tea.KeyPressMsg) {
+	p.Helper()
+	if p.quits(key) {
+		p.Fatal("the app ends without a question")
+	}
+	contains(p.T, p.screen(), asksForTheAgent)
+}
+
+// goesOnAfterNo presses a key that asks if the agent should be cancelled, and says no.
+func (p *person) goesOnAfterNo(key tea.KeyPressMsg, before string) {
+	p.Helper()
+	p.asksAfter(key)
+	p.press(letter('q'), enter) // no answer
+	contains(p.T, p.screen(), asksForTheAgent)
+	p.press(letter('n'))
+	if got := p.screen(); got != before {
+		p.Errorf("after no the screen is\n%s\nwant\n%s", got, before)
+	}
+}
+
+// waitsForTheCancel presses the keys that could ask or end the app.
+func (p *person) waitsForTheCancel() {
+	p.Helper()
+	for _, key := range []tea.KeyPressMsg{ctrlC, letter('q'), letter('x')} {
+		if p.quits(key) {
+			p.Errorf("%s ends the app while the agent is cancelled", key)
+		}
+		lacks(p.T, p.screen(), asks)
+	}
+}
+
 // While the agent works no key ends the app or the turn without a question, and leaving the screen ends nothing.
 func TestTheAgentIsCancelledAfterAQuestion(t *testing.T) {
 	for name, test := range map[string]struct {
@@ -298,27 +330,12 @@ func TestTheAgentIsCancelledAfterAQuestion(t *testing.T) {
 			p.press(test.before...)
 			before := p.screen()
 			lacks(t, before, asks)
-			for range 2 { // it stays, and asks again
-				if p.quits(test.key) {
-					t.Fatal("the app ends without a question")
-				}
-				contains(t, p.screen(), asksForTheAgent)
-				p.press(letter('q'), enter) // no answer
-				contains(t, p.screen(), asksForTheAgent)
-				p.press(letter('n'))
-				if got := p.screen(); got != before {
-					t.Errorf("after no the screen is\n%s\nwant\n%s", got, before)
-				}
-			}
+			p.goesOnAfterNo(test.key, before)
+			p.goesOnAfterNo(test.key, before) // it asks again
 			p.press(test.key)
 			stops := p.start(letter('y'))
 			contains(t, p.screen(), "tips · 0-requirements · first", cancelling)
-			for _, key := range []tea.KeyPressMsg{ctrlC, letter('q'), letter('x')} {
-				if p.quits(key) {
-					t.Errorf("%s ends the app while the agent is cancelled", key)
-				}
-				lacks(t, p.screen(), asks)
-			}
+			p.waitsForTheCancel()
 			p.run(stops)
 			p.run(answer)
 			contains(t, p.screen(), youCancelled, "press enter") // the request is in its file
@@ -392,10 +409,7 @@ func TestCancelBeforeTheAgentStarts(t *testing.T) {
 	p := talks(t, project, sizes[1])
 	p.write(wish)
 	starts := p.start(ctrlS)
-	if p.quits(letter('q')) {
-		t.Fatal("the app ends without a question")
-	}
-	contains(t, p.screen(), asksForTheAgent)
+	p.asksAfter(letter('q'))
 	p.press(letter('y'))
 	contains(t, p.screen(), cancelling)
 	p.run(starts)
@@ -420,9 +434,7 @@ func TestCancelTheAgentDuringADecision(t *testing.T) {
 	p.press(escape, letter('f'), enter, enter)
 	contains(t, p.screen(), "R-001", "a approve")
 	before := p.screen()
-	if p.quits(letter('q')) {
-		t.Fatal("the app ends without a question")
-	}
+	p.asksAfter(letter('q'))
 	stops := p.start(letter('y'))
 	contains(t, p.screen(), "R-001", cancelling)
 	p.run(stops)
