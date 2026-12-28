@@ -91,16 +91,20 @@ func (f *facts) missing(task string, add adder) []string {
 	if strings.HasPrefix(task, "FIX-") {
 		names = append(names, f.name("REVIEW.md"))
 	}
-	names = append(names, f.scripts()...)
+	scripts := f.scripts()
 	var missing []string
-	for _, name := range names {
+	for i, name := range slices.Concat(names, scripts) {
 		if !f.ok() {
 			return nil
 		}
 		_, committed, err := f.repository.File("HEAD", name)
 		f.keep(err)
 		if !committed {
-			add(Uncommitted, name+": not committed")
+			reason := name + ": not committed"
+			if i >= len(names) {
+				reason += ". The loop runs it, so read it and commit it yourself"
+			}
+			add(Uncommitted, reason)
 			missing = append(missing, name)
 		}
 	}

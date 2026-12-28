@@ -2,6 +2,7 @@ package tui_test
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -503,6 +504,45 @@ func TestContinueInANewProject(t *testing.T) {
 	if had := turns(t, agent); len(had) != 1 || had[0].Tool != "first" {
 		t.Errorf("the turns are %+v", had)
 	}
+}
+
+// A session can also write the scripts of the checks. The person commits them after the approval, and Continue says so and
+// goes on then. As the skill says, a new script is no source of the PROJECT.md.
+func TestContinueAfterTheScriptsOfANewProject(t *testing.T) {
+	const script = ".production-line/check.sh"
+	project := ready(t)
+	checks := text(t, project, script)
+	git(t, project, "rm", "-q", projectFile, script)
+	commit(t, project, "a new project")
+	settings, err := os.ReadFile("../testagent/testdata/go/project-discovery/PROJECT.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := strings.NewReplacer("README.md, "+script, "README.md", "@HEAD@", head(t, project)).Replace(string(settings))
+	framework(t, testagent.Script{Fixture: "go", Steps: []testagent.Step{{Writes: map[string]string{projectFile: written, script: checks}}}})
+	t.Setenv(agentVariable, "first")
+	atTerminal(t)
+	w := opens(t, tui.New(project), sizes[1])
+	w.starts("project-discovery")
+	w.finishes("DONE: project-discovery")
+	w.approves("PROJECT.md")
+	w.until(script + ": not committed. The loop runs it, so read it and commit it yourself")
+	w.send(enter)
+	w.until("r refresh")
+	contains(t, w.row(0), "Next: "+firstTask)
+	contains(t, w.screen(), script+": not committed. The loop runs it, so read it and commit it yourself")
+	if err := os.Chmod(filepath.Join(project, script), 0o755); err != nil { // the simulated agent writes only texts
+		t.Fatal(err)
+	}
+	git(t, project, "add", script)
+	commit(t, project, "chore: the checks")
+	w.send(letter('r'))
+	w.until(canStart)
+	w.send(letter('y'))
+	w.until(firstTask + " is running")
+	w.send(letter('x'))
+	w.send(letter('y'))
+	w.until("CANCELLED")
 }
 
 func TestContinueInATinyTerminal(t *testing.T) {

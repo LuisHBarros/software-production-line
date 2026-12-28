@@ -165,7 +165,7 @@ func TestNextHasTheBlockersOfTheLoop(t *testing.T) {
 			r.describe()
 			r.git("rm", "-q", "--cached", "new.sh")
 			r.git("commit", "-qm", "without it")
-			return []blocker{{workflow.Uncommitted, "new.sh: not committed"}}
+			return []blocker{{workflow.Uncommitted, "new.sh: not committed. The loop runs it, so read it and commit it yourself"}}
 		},
 		"the base branch": func(r repo) []blocker {
 			r.git("branch", "-f", "main", "HEAD")
