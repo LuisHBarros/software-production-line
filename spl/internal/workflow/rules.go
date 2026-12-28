@@ -303,7 +303,7 @@ func (f *facts) learning() (NextAction, bool) {
 		}
 	}
 	for _, learning := range f.Learnings {
-		if !slices.Contains([]string{approved, rejected, deferred, "ENFORCED"}, learning.Status.Text) {
+		if !slices.Contains([]string{approved, rejected, deferred, enforced}, learning.Status.Text) {
 			return decide(learning.Status.Source, learning.ID, at(learning.Status.Source,
 				"the Status of %s is %s", learning.ID, orMissing(learning.Status.Text)))
 		}

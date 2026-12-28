@@ -20,11 +20,11 @@ import (
 const refused = name + "FAILED before the first session: another loop or its session is still running"
 
 // restartOf is the failed run that this one starts again, or nil. That is the last one that ended before it
-// for the same feature.
+// for the same feature. A stage outside the loop starts no loop again, and the other way round.
 func restartOf(run store.Run, runs []store.Run) *store.Run {
 	var last *store.Run
 	for i, one := range runs {
-		if one.ID < run.ID && one.Feature == run.Feature && related(one, run) && startsSessions(one) &&
+		if one.ID < run.ID && one.Feature == run.Feature && one.Kind == run.Kind && related(one, run) && startsSessions(one) &&
 			one.EndedAt != nil && !one.EndedAt.After(run.StartedAt) && (last == nil || !one.EndedAt.Before(*last.EndedAt)) {
 			last = &runs[i]
 		}

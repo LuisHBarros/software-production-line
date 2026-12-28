@@ -59,6 +59,11 @@ type Step struct {
 	Leaves bool `json:"leaves,omitzero"`
 	// Cause lets the session fail with one of Causes. Without Halfway it has not changed anything before.
 	Cause string `json:"cause,omitzero"`
+	// Writes are files with their whole text that the session also writes at the end of its work, whatever its stage may
+	// change. The names are from the root of the project.
+	Writes map[string]string `json:"writes,omitzero"`
+	// Commits lets the session commit all changes of the worktree after that.
+	Commits bool `json:"commits,omitzero"`
 }
 
 // Causes are those that a session can fail with, and what the agent says then.

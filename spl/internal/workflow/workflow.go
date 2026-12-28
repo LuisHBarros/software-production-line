@@ -64,7 +64,8 @@ type BlockerKind string
 const (
 	Locked      BlockerKind = "locked"      // a loop is running
 	Detached    BlockerKind = "detached"    // HEAD is on no branch
-	Uncommitted BlockerKind = "uncommitted" // an artifact is not in Git
+	Uncommitted BlockerKind = "uncommitted" // an artifact is not in Git, or not as there
+	Decided     BlockerKind = "decided"     // the stage would write over decisions
 	Protected   BlockerKind = "protected"   // the base branch or a protected one
 	Changed     BlockerKind = "changed"     // tracked files have changes
 	Sources     BlockerKind = "sources"     // PROJECT.md describes an older project
@@ -82,11 +83,10 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 	if err != nil {
 		return NextAction{Stage: Discovery, Reason: err.Error()}, ctx.Err()
 	}
-	file, text, err := found.Text()
+	f, err := s.facts(found)
 	if err != nil {
 		return NextAction{}, err
 	}
-	f := &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}
 	if status := f.setting(theStatus); status.Text != approved {
 		next, _ := decide(status.Source, theStatus, notApproved(status))
 		return next, ctx.Err()
@@ -108,6 +108,7 @@ const (
 	approved = "APPROVED"
 	rejected = "REJECTED"
 	deferred = "DEFERRED"
+	enforced = "ENFORCED" // of an approved learning, by stage 9
 )
 
 // theStatus is what a person decides about a whole file.
@@ -126,6 +127,11 @@ type facts struct {
 	base      string // the base branch
 	git       *gitx.State
 	*artifacts.Feature
+}
+
+func (s *Service) facts(found *project.Project) (*facts, error) {
+	file, text, err := found.Text()
+	return &facts{repository: gitx.Repository{Root: s.Root}, projectFile: file, project: text}, err
 }
 
 func (f *facts) ok() bool { return f.err == nil }

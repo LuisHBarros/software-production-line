@@ -1,0 +1,15 @@
+diff --git a/test/signs.test.ts b/test/signs.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/signs.test.ts
+@@ -0,0 +1,10 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++
++import { parse } from '../src/duration.ts';
++
++test('parse refuses a sign anywhere', () => {
++  for (const text of ['-1h30m', '1h 30m', '1h30m!']) {
++    assert.throws(() => parse(text), new RegExp('not a duration'));
++  }
++});

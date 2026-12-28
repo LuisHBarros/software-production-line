@@ -1,0 +1,16 @@
+diff --git a/tests/test_signs.py b/tests/test_signs.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_signs.py
+@@ -0,0 +1,11 @@
++import string
++import unittest
++
++from slugs import slugify
++
++
++class SignsTest(unittest.TestCase):
++    def test_has_only_the_word_between_signs(self):
++        for sign in string.punctuation:
++            with self.subTest(sign=sign):
++                self.assertEqual(slugify(f"{sign}word{sign}"), "word")

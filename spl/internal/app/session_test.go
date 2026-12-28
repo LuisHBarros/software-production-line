@@ -31,12 +31,13 @@ func simulated(t *testing.T, rules string, script testagent.Script) (root string
 	script.Fixture = "go"
 	root, agent = testrepo.New(t, "go"), testagent.Install(t, program, script)
 	framework := filepath.Join(t.TempDir(), "line")
-	for _, part := range []string{"scripts", "prompts"} {
+	for _, part := range []string{"scripts", "prompts", "skills", "templates"} {
 		if err := os.CopyFS(filepath.Join(framework, part), os.DirFS(filepath.Join(clone, part))); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r := repo{t, framework}
+	r.write("production-line.md", text(t, filepath.Join(clone, "production-line.md")))
 	for _, tool := range []string{"first", "second"} {
 		r.write("adapters/"+tool+".sh", text(t, agent.Adapter(t, tool)))
 	}
@@ -157,13 +158,8 @@ func TestALoopWithoutStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"adapters/route.sh", "production-line.md"} { // the loop needs them
-		path := filepath.Join(os.Getenv("SPL_FRAMEWORK_DIR"), name)
-		if err := os.WriteFile(path, []byte(text(t, filepath.Join(clone, name))), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.CopyFS(filepath.Join(os.Getenv("SPL_FRAMEWORK_DIR"), "skills"), os.DirFS(filepath.Join(clone, "skills"))); err != nil {
+	route := filepath.Join(os.Getenv("SPL_FRAMEWORK_DIR"), "adapters", "route.sh") // the loop needs it
+	if err := os.WriteFile(route, []byte(text(t, filepath.Join(clone, "adapters", "route.sh"))), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

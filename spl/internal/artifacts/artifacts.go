@@ -364,6 +364,9 @@ func (d *document) verified() []Verified {
 	return found
 }
 
+// LearningsIn has the learnings in the text of a file, for example of an older commit.
+func LearningsIn(file, text string) []Learning { return newDocument(file, text).learnings() }
+
 func (d *document) learnings() []Learning {
 	var found []Learning
 	for _, e := range d.entries(learningTitle) {

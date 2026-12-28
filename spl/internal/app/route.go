@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/route"
+	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
 )
 
 // Route is a tool with its model and effort, and the rules that chose them. See route.Route.
@@ -163,40 +163,17 @@ var (
 	errLinked       = errors.New(route.File + " is behind a link or in a submodule. It has to be a regular file of this repository")
 )
 
-// committedRules is an error if the RUN.md is not the one of the last commit: a regular file at that path, with the same
-// content. Git status would not say it, for example for a file behind a link or with a mark in the index.
+// committedRules is an error if the RUN.md is not the one of the last commit.
 func committedRules(root string) error {
-	committed, inHead, err := gitx.Repository{Root: root}.File("HEAD", route.File)
-	if err != nil {
+	same, err := gitx.Repository{Root: root}.AsCommitted(route.File)
+	if err != nil || same {
 		return err
 	}
 	path := filepath.Join(root, route.File)
-	info, err := os.Lstat(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist) && !inHead:
-		return nil
-	case errors.Is(err, fs.ErrNotExist):
-		return errNotCommitted
-	case err != nil:
-		return err
-	case !info.Mode().IsRegular() || isElsewhere(filepath.Dir(path)):
+	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || isElsewhere(filepath.Dir(path))) {
 		return errLinked
-	case !inHead:
-		return errNotCommitted
 	}
-	text, err := os.ReadFile(path)
-	if err != nil || string(text) == committed {
-		return err
-	}
-	// Git can write a file in another way than it has it, for example with other line ends.
-	found, err := git(root, "hash-object", "--path="+route.File, "--", route.File)
-	if err != nil {
-		return err
-	}
-	if want, err := git(root, "rev-parse", "HEAD:"+route.File); err != nil || found != want {
-		return cmp.Or(err, errNotCommitted)
-	}
-	return nil
+	return errNotCommitted
 }
 
 // isElsewhere says if what a directory of the project has is not in its commits: it is a link or another repository.
@@ -206,33 +183,45 @@ func isElsewhere(directory string) bool {
 	return err != nil || !info.IsDir() || other == nil
 }
 
+// featureOf is the directory of the feature from the root, which the question or the branch names. Only
+// project-discovery has none.
+func featureOf(root string, question RouteQuestion) (string, error) {
+	feature := question.Feature
+	if question.Stage == route.Discovery {
+		if feature != "" {
+			return "", fmt.Errorf("%s is about the whole project, and not about %s", question.Stage, feature)
+		}
+		return "", nil
+	}
+	if feature == "" {
+		found, err := project.Find(root)
+		if err != nil {
+			return "", err
+		}
+		branch, err := branchOf(root)
+		if err != nil {
+			return "", err
+		}
+		var features []string
+		if feature, features, err = choose(root, found, branch); err != nil {
+			return "", err
+		}
+		if feature == "" && len(features) == 0 {
+			return "", errors.New("there is no feature yet")
+		}
+		if feature == "" {
+			return "", fmt.Errorf("the branch names no feature. Add its directory: %s", strings.Join(features, ", "))
+		}
+	}
+	return inside(root, feature)
+}
+
 // tasksFor has the tasks of the feature. Before there is a PROJECT.md there is none.
 func tasksFor(root string, question RouteQuestion) ([]artifacts.Task, error) {
 	if question.Stage == route.Discovery {
 		return nil, nil
 	}
-	feature := question.Feature
-	if feature == "" {
-		found, err := project.Find(root)
-		if err != nil {
-			return nil, err
-		}
-		branch, err := branchOf(root)
-		if err != nil {
-			return nil, err
-		}
-		var features []string
-		if feature, features, err = choose(root, found, branch); err != nil {
-			return nil, err
-		}
-		if feature == "" && len(features) == 0 {
-			return nil, errors.New("there is no feature yet")
-		}
-		if feature == "" {
-			return nil, fmt.Errorf("the branch names no feature. Add its directory: %s", strings.Join(features, ", "))
-		}
-	}
-	feature, err := inside(root, feature)
+	feature, err := featureOf(root, question)
 	if err != nil {
 		return nil, err
 	}
@@ -244,8 +233,9 @@ func tasksFor(root string, question RouteQuestion) ([]artifacts.Task, error) {
 	return artifacts.TasksIn(file, string(text)), err
 }
 
-// allowedCommands is what allowed_commands in scripts/loop/prompt.sh gives a session. Only project-discovery can do
-// without the ones of the project, because it writes the PROJECT.md.
+// allowedCommands is what allowed_commands in scripts/loop/prompt.sh gives a session. The stages outside the loop also
+// check their own artifacts. Only project-discovery can do without the commands of the project, because it writes the
+// PROJECT.md, and then only those of an approved and committed one count.
 func allowedCommands(framework, root, stage string) (string, error) {
 	var commands []string
 	found, err := project.Find(root)
@@ -255,7 +245,15 @@ func allowedCommands(framework, root, stage string) (string, error) {
 	if err != nil && stage != route.Discovery {
 		return "", err
 	}
-	for _, script := range []string{"check.sh", "test-report.sh"} {
+	service := workflow.Service{Root: root}
+	if stage == route.Discovery && !service.HasDecidedProject() {
+		commands = nil
+	}
+	scripts := []string{"check.sh", "test-report.sh"}
+	if !slices.Contains([]string{workflow.Test, workflow.Build, workflow.FixExecution}, stage) {
+		scripts = append([]string{"artifacts.sh"}, scripts...)
+	}
+	for _, script := range scripts {
 		commands = append(commands, filepath.Join(framework, "scripts", script))
 	}
 	return strings.Join(commands, "\n"), nil
