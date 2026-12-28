@@ -73,6 +73,7 @@ func follow(stdout, stderr *os.File) error {
 	if err != nil {
 		return err
 	}
+	show(stdout, "The agent works. ctrl+c stops it\n") // some adapters say nothing before the end
 	ends := context.AfterFunc(ctx, func() { turn.Stop() })
 	defer ends()
 	tool := ""

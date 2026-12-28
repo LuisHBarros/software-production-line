@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/session"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
 )
@@ -48,6 +49,9 @@ func PlanFeature(ctx context.Context, directory string) (*NewFeature, error) {
 }
 
 func planFeature(ctx context.Context, root, branch string) (*NewFeature, error) {
+	if _, err := project.Find(root); err != nil {
+		return nil, fmt.Errorf("%w. spl init does that", err)
+	}
 	begin, err := (&workflow.Service{Root: root}).Beginning(ctx, branch)
 	if err != nil {
 		return nil, err

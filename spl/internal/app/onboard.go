@@ -1,10 +1,13 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/route"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
@@ -24,6 +27,9 @@ func ReadOnboarding(ctx context.Context, directory string) (Onboarding, error) {
 	root, err := rootOf(ctx, directory)
 	if err != nil {
 		return Onboarding{}, err
+	}
+	if there, err := (gitx.Repository{Root: root}).Exists("HEAD"); err != nil || !there {
+		return Onboarding{}, cmp.Or(err, errors.New("there is no commit yet, and PROJECT.md names the one that it is about. Make one first"))
 	}
 	file, _ := sharedFiles(root)
 	service := workflow.Service{Root: root}
