@@ -164,7 +164,11 @@ func TestWhatToDoAfterEachOutcome(t *testing.T) {
 		"stage 8 without a learning": {workflow.Ended{Stage: workflow.Learn, Outcome: "FAILED", Reason: "the session did not write docs/LEARNINGS.md"},
 			[]string{"The log shows", "Start the stage again"}},
 		"a commit of stage 4": {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "4-review may not commit, but it made abc1234, with changes in go.mod"},
-			[]string{"git revert", "before the next stage"}},
+			[]string{"spl status names the commit", "git reset", "git commit --allow-empty", "Start the stage again"}},
+		"a commit of project-discovery": {workflow.Ended{Stage: workflow.Discovery, Outcome: "FAILED", Reason: "project-discovery may not commit, but it made abc1234"},
+			[]string{"spl status names the commit", "git reset", "git commit --allow-empty"}},
+		"a commit of stage 9": {workflow.Ended{Stage: workflow.ApplyLearning, Outcome: "FAILED", Reason: "changed protected files: go.mod"},
+			[]string{"nothing stops the next stage", "git revert"}},
 		"a forged decision": {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "docs/x/REVIEW.md: only a person decides, but the session set R-001 APPROVED"},
 			[]string{"Take", "decision"}},
 	} {

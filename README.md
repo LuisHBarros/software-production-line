@@ -54,6 +54,8 @@ those commands without asking.**
 If a file under `Sources` changes later, the loop stops and names it. Ask for a refresh with the
 same skill, then approve again.
 
+In a terminal [`spl init`](#starting-a-project-and-a-feature) starts the first of these sessions, and you approve the file with a key.
+
 ## Manual use
 
 Start the agent at the root of your project, not in this folder. Claude Code needs `--add-dir`
@@ -293,6 +295,8 @@ export SPL_FRAMEWORK_DIR=~/software-production-line
 Run the commands in your project:
 
 - `spl` opens [the app](#the-screens), if you are in a terminal.
+- `spl init` gets a project ready that has no `PROJECT.md` yet. See [Starting a project and a feature](#starting-a-project-and-a-feature).
+- `spl feature new <slug>` makes the branch and the directory of a new feature. In a terminal the app then asks for your request.
 - `spl status [--json] [feature-dir]` prints the next stage or decision, and what blocks it. Without a
   directory, the name of the branch says which feature.
 - `spl diff <from> <to>` prints what changed between two points: `merge-base`, `reviewed` or `verified` (the
@@ -311,6 +315,8 @@ Run the commands in your project:
 - `spl version` prints the version and the directory of the framework.
 
 ```sh
+spl init
+spl feature new bookmarks
 spl status
 spl diff merge-base worktree
 spl decide .production-line/features/bookmarks/PLAN.md Status APPROVED
@@ -337,22 +343,50 @@ stage: read them, and revert what is wrong.
 | `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line, with the finding under it. See [Deciding](#deciding) |
 | `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
 | `enter` | Conversation | The one with the agent about the requirements and the plan, if that is the next step. See [Planning](#planning) |
+| `n` | New feature | Asks for its name, and goes on with [the conversation](#planning). See [Starting a project and a feature](#starting-a-project-and-a-feature) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
 | `l` | Log | What the session does that the app started. See [Following a session](#following-a-session) |
 
 `?` shows all keys of a screen, `esc` goes back and `q` quits. The home screen reads the status again when
 you come back to it, and when you press `r`.
 
-### Planning
-
-You can do stages 0 and 1 in one conversation with the agent, without leaving `spl`. For a new feature, make its branch and
-its directory, and press `enter` on the home screen:
+### Starting a project and a feature
 
 ```sh
-git switch -c feature/bookmarks
-mkdir -p .production-line/features/bookmarks
-spl
+spl init
+git add .production-line && git commit -m "chore: the scripts of the production line"
+spl feature new bookmarks
 ```
+
+**`spl init`** does [the project onboarding](#project-onboarding) in a terminal. It shows which tool, model and effort the
+session gets, which is [your own default](#which-agent-runs-a-session), and starts it when you press `enter`. The agent writes
+`PROJECT.md`, and the scripts for the checks and the test report if the project needs them. Read what it says at its end, and
+press `enter` again. The screen begins with `Check`, `Test report`, `Allowed commands`, `Test paths` and `Gate paths`, and `a`
+[approves the file](#deciding) and commits it.
+
+- **You commit the scripts.** `spl` commits only `PROJECT.md`, because that is the file with your decision. The loop also wants
+  the scripts in Git that `Check` and `Test report` run. The screen names those that are not there yet, and `spl` names them
+  again after your approval. Read them first, because the sessions run them.
+- If you leave without a decision, `spl init` shows the same file again, without another session. If the session fails, or you
+  stop it with Ctrl+C, there is nothing to approve: look at `git status`, and delete what it left before you start again.
+- The session may not commit. If it does, `spl` does not go by that `PROJECT.md`, whatever its `Status` says, until
+  [you have looked at the commit](#planning).
+- Without a branch, with other files staged or in the middle of a merge you could not approve the file, so then no session starts.
+- If `PROJECT.md` is approved already, `spl init` does nothing. For a refresh, use the skill as above, and approve the new
+  version in the app.
+
+**`spl feature new bookmarks`**, or `n` on the home screen, makes the branch `feature/bookmarks` and the directory `bookmarks`
+under `Features`, and opens [the conversation](#planning), which asks for your request. Without a terminal it only makes the two.
+A name has small letters, digits and hyphens.
+
+It starts from the branch where you are, and says so if that is not the base branch. It changes nothing and names the reason if
+that is a protected branch, if files in Git have changes that are not committed, if `PROJECT.md` or a script of the loop is not
+approved and committed, if a session is running, or if the branch is there already, also if Git knows it only from `origin`. New files that Git does not know are no reason. They stay where they are.
+
+### Planning
+
+You can do stages 0 and 1 in one conversation with the agent, without leaving `spl`. [`spl feature new`](#starting-a-project-and-a-feature)
+opens it for a new feature, and `enter` on the home screen goes on with it.
 
 Before the first session starts, the screen shows the tool, the model and the effort with
 [the rule for each](#which-agent-runs-a-session). They stay the same for the whole conversation.
@@ -370,7 +404,8 @@ on to the next stage. After a commit, or a change of the branch or the settings 
 looked at that: take it back, or make a commit on top.
 
 As long as a commit of such a session is the last one, it is also a blocker of the next action (`unseen`). Until you have
-looked at it, you can decide nothing, and `spl loop` does not start. This holds for each of its commits, so also if you take
+looked at it, you can decide nothing, and neither `spl loop`, another session nor a new feature starts. The same is true for a
+commit of [`spl init`](#starting-a-project-and-a-feature) or of any other stage outside the loop, except stage 9. This holds for each of its commits, so also if you take
 back only some of them, go to another branch, or move them with `git rebase` or `git cherry-pick`. The message names the
 commit to go back to. If nothing is wrong, `git commit --allow-empty -m "I have seen it"` is enough. `ralph.sh` alone does
 not know it, so look before you start that. `spl` does not see a commit that a session makes in another worktree.

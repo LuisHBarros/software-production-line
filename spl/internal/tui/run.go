@@ -17,8 +17,8 @@ type stopMsg struct{ signal os.Signal }
 
 // Run shows the app until it ends, and returns the last decision or an empty text. If spl is writing a decision when a
 // signal comes, or when the terminal is gone, it takes that back first. A session that still runs then is cancelled, because
-// nobody would see it any more. The error says why spl ended, why nothing was decided, or what is left to do after the
-// decision or the session.
+// nobody would see it any more, and a new feature is made completely. The error says why spl ended, why nothing was
+// decided, what is left to do after the decision or the session, or that there is a new feature that nobody has seen.
 func Run(app tea.Model) (decided string, err error) {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
@@ -40,7 +40,7 @@ func Run(app tea.Model) (decided string, err error) {
 	if m.stopped != nil { // what the terminal says after that is no news
 		err = fmt.Errorf("stopped by a signal: %s", m.stopped)
 	}
-	return m.decided.text, errors.Join(err, m.left(), m.talk.stop(), m.follow.stop())
+	return m.decided.text, errors.Join(err, m.left(), m.talk.stop(), m.follow.stop(), m.begin.wait())
 }
 
 // often is how long the app can go on without its terminal.

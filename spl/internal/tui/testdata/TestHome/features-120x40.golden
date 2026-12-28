@@ -1,7 +1,8 @@
 ╭─ Status ────────────────────────────────────────────────╮ ╭─ Features ───────────────────────────────────────────────╮
-│ Project slugs                                           │ │ None has the name of the branch. Choose one:             │
-│ Branch  feature/x                                       │ │                                                          │
-│ Feature none                                            │ │ > docs/archive                                           │
+│ Project slugs                                           │ │ None has the name of the branch. Choose one, or press n  │
+│ Branch  feature/x                                       │ │ for a new one:                                           │
+│ Feature none                                            │ │                                                          │
+│                                                         │ │ > docs/archive                                           │
 │                                                         │ │   docs/search                                            │
 │                                                         │ │   docs/unique-slugs                                      │
 ╰─────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────╯
@@ -36,5 +37,4 @@
 
 
 
-
-↑/↓ choose • enter open • m metrics • r refresh • ? help • q quit
+↑/↓ choose • enter open • m metrics • n new • r refresh • ? help • q quit

@@ -17,15 +17,24 @@ func decide(args []string, stdout, stderr *os.File) int {
 	if len(args) != 3 || slices.Contains(args, "") {
 		return usage(stderr)
 	}
-	file, of, value := args[0], args[1], args[2]
+	if err := canDecide(); err != nil {
+		return failed(stderr, err)
+	}
+	return decides(args[0], args[1], args[2], stdout, stderr)
+}
+
+// canDecide is an error unless a person can see the screen and press a key there.
+func canDecide() error {
 	err := app.MayDecide()
 	if err == nil && !inTerminal() {
 		err = errors.New("the output is no terminal, so nobody can see what they decide")
 	}
-	if err == nil {
-		err = app.CanDecide(context.Background(), ".", file, of, value)
-	}
-	if err != nil {
+	return err
+}
+
+// decides opens the screen, and prints the decision.
+func decides(file, of, value string, stdout, stderr *os.File) int {
+	if err := app.CanDecide(context.Background(), ".", file, of, value); err != nil {
 		return failed(stderr, err)
 	}
 	decided, err := tui.Run(tui.Decide(".", file, of, value))

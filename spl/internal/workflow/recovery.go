@@ -457,7 +457,10 @@ var afterAStage = []advice{
 	after(`^history was rewritten`, historyRewritten),
 	after(`^nothing was committed`, readTheLog),
 	after(`^changes that are not committed`, "Look at the files that the reason names. Commit what belongs to the work, and take back the rest: git restore <file>."),
-	after(`(^changed protected files|^committed changes that were there|may not commit, but it made)`,
+	after(` may not commit, but it made `, "Look at what the session committed. Until you have done that, spl takes no decision and starts nothing: "+
+		"spl status names the commit to go back to with git reset, which keeps the files. If nothing is wrong, a commit on top says that you have "+
+		"seen it: git commit --allow-empty -m seen"),
+	after(`(^changed protected files|^committed changes that were there)`,
 		"The commits of the session stay, and nothing stops the next stage. Take back what is wrong with git revert, before the next stage goes by it."),
 	after(`may write only `, "Take back the changes in the other files: git restore <file>, or remove a new file."),
 	after(`is no regular file any more$`, "Put a regular file in its place: git restore <file>."),
@@ -471,15 +474,7 @@ var afterAStage = []advice{
 // isTurn says if it is a part of the conversation about the requirements and the plan.
 func (e Ended) isTurn() bool { return e.Stage == Requirements || e.Stage == Plan }
 
-const (
-	talkAgain = "enter on the home screen of spl goes on with the conversation."
-
-	// aCommitOfATurn is in place of the step for the other stages, after whose commits nothing stops the next one.
-	aCommitOfATurn = "Look at what the session committed. Until you have done that, spl takes no decision and starts nothing: spl status names the " +
-		"commit to go back to with git reset, which keeps the files. If nothing is wrong, a commit on top says that you have seen it: git commit --allow-empty -m seen"
-)
-
-var notAllowedToCommit = regexp.MustCompile(` may not commit, but it made `)
+const talkAgain = "enter on the home screen of spl goes on with the conversation."
 
 func (e Ended) afterStage() []string {
 	again := stageAgain
@@ -509,9 +504,7 @@ func (e Ended) explain() []string {
 		if !ok {
 			continue // also a part of a name
 		}
-		if explained = true; e.isTurn() && notAllowedToCommit.MatchString(reason) {
-			found = []string{aCommitOfATurn}
-		}
+		explained = true
 		for _, step := range found {
 			if !slices.Contains(steps, step) {
 				steps = append(steps, step)

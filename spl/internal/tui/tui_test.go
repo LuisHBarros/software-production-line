@@ -719,7 +719,7 @@ func TestTheKeyToReadAgainInTheFooter(t *testing.T) {
 	p.press(enter)
 	lacks(t, p.screen(), "refresh")
 	p.resize(size{100, 7})
-	contains(t, p.screen(), "↑/↓ scroll • d diff • f findings • m metrics • r refresh • esc features • ? help • q quit")
+	contains(t, p.screen(), "↑/↓ scroll • d diff • f findings • m metrics • n new • r refresh • esc features • ? help • q quit")
 	hide(t, project)
 	p.press(letter('r'))
 	p.resize(sizes[0])
