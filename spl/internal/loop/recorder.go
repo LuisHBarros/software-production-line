@@ -1,12 +1,14 @@
 package loop
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -52,18 +54,20 @@ type Recorder struct {
 	reports     *usageFile  // of the tokens and costs, or nil
 	events      *eventsFile // or nil
 
-	mutex   sync.Mutex // the output has two streams
-	out     *writer
-	run     store.Run
-	current *session // the last one that the loop started
-	result  *Line    // the last one that looks like it
-	lost    bool     // a session may be missing
-	unknown error    // why something could not be read, or a session has no log
-	usage   string   // the problem with the arguments
-	begun   bool     // the loop took its arguments
-	source  source
-	logging *sessionLog   // of the session that prints now, or nil
-	stopped chan struct{} // closed when the run has ended
+	mutex     sync.Mutex // the output has two streams
+	out       *writer
+	run       store.Run
+	current   *session // the last one that the loop started
+	result    *Line    // the last one that looks like it
+	lost      bool     // a session may be missing
+	unknown   error    // why something could not be read, or a session has no log
+	usage     string   // the problem with the arguments
+	cancelled bool     // somebody stopped the loop, and it could not say so
+	begun     bool     // the loop took its arguments
+	source    source
+	logging   *sessionLog   // of the session that prints now, or nil
+	stopped   chan struct{} // closed when the run has ended
+	asked     atomic.Bool   // the loop got a signal to end
 
 	// heard gets each event that is stored, for whoever watches the loop. It can be nil.
 	heard func(at time.Time, line Line)
@@ -429,6 +433,7 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 	r.reads()
 	at := time.Now()
 	r.run.EndedAt, r.run.ExitCode = &at, &code
+	r.cancels(state)
 	if _, head, err := r.repository.Head(); err == nil {
 		r.run.EndSHA = &head
 	}
@@ -436,6 +441,11 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 	switch {
 	case r.usage != "":
 		outcome, r.run.ResultLine = store.RunUsage, &r.usage
+	case r.cancelled:
+		outcome, r.run.ResultLine = store.RunCancelled, unlessEmpty(r.result.Text)
+		said := *r.result
+		said.Text = cmp.Or(said.Text, interrupted)
+		r.adds(nil, said, at)
 	case state.Signaled():
 		r.result = nil // a loop that was killed did not get to its last line, so a session printed it
 	case r.contradicts(code):
@@ -470,6 +480,27 @@ func (r *Recorder) ended(state syscall.WaitStatus, code int) error {
 		return errors.New("the output was paused for so long that a session may be missing")
 	}
 	return nil
+}
+
+// unexpected is the reason of a loop that ended in the middle of something.
+const unexpected = "an unexpected error"
+
+// cancels gives a loop that somebody stopped the end of a cancelled one, if it could not say so itself: Bash can lose the
+// trap for a signal that comes during a command substitution, and a loop that does not end is killed.
+func (r *Recorder) cancels(state syscall.WaitStatus) {
+	lost := r.result != nil && r.result.Outcome == store.RunFailed && r.result.Reason == unexpected
+	if !r.asked.Load() || r.usage != "" || !state.Signaled() && !lost {
+		return
+	}
+	r.cancelled = true
+	line := Line{Kind: Result, Outcome: store.RunCancelled, Reason: interrupted}
+	switch {
+	case lost && !state.Signaled():
+		line.Task, line.Stage, line.Text = r.result.Task, r.result.Stage, r.result.Text
+	case r.current != nil && r.current.attempt.Outcome == nil:
+		line.Task, line.Stage = r.current.task, r.current.attempt.Stage
+	}
+	r.result = &line
 }
 
 // endsWith settles the last session by the result of the loop.

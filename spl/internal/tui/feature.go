@@ -124,12 +124,19 @@ func (b beginning) wait() error {
 func (m model) openBeginning() (model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.beginning, m.offset = true, 0
-	if m.begin, cmd = m.begin.open(m.directory); m.talk.works() { // spl may not have started that session yet
-		m.begin.asked++
-		m.begin.err = errors.New("an agent works on " + m.talk.about.Feature + ". A new feature needs another branch, so wait for its end")
-		return m, nil
+	m.begin, cmd = m.begin.open(m.directory)
+	what := ""
+	switch { // spl may not have started that session yet
+	case m.talk.works():
+		what = "an agent works on " + m.talk.about.Feature
+	case m.follow.runs():
+		what = m.follow.name() + " is still running"
+	default:
+		return m, cmd
 	}
-	return m, cmd
+	m.begin.asked++
+	m.begin.err = errors.New(what + ". A new feature needs another branch, so wait for its end")
+	return m, nil
 }
 
 // canBegin says if there is a project that can have features.

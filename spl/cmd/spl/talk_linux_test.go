@@ -219,12 +219,23 @@ func TestStopAnAgentWithTheWholeTerminal(t *testing.T) {
 	}
 }
 
-// Nobody would hear the agent after the end of spl, so it ends too, however spl ends and whatever is on the screen.
+// cancels answers the question of a key, and quits once the agent has ended.
+func (w *window) cancels(key string) {
+	w.Helper()
+	w.types(key)
+	w.waitFor("Cancel the agent?")
+	w.types("y")
+	w.waitFor("You cancelled the agent")
+	w.types(key)
+}
+
+// Nobody would hear the agent after the end of spl, so it ends too, however spl ends and whatever is on the screen. A key
+// only ends spl after a question.
 func TestTheEndStopsTheAgent(t *testing.T) {
 	for name, ends := range map[string]func(w *window){
-		"q":           func(w *window) { w.types("q") },
-		"ctrl+c":      func(w *window) { w.types(controlC) },
-		"q from home": func(w *window) { w.types("\x1b"); w.waitFor("The agent works on "); w.types("q") },
+		"q":           func(w *window) { w.cancels("q") },
+		"ctrl+c":      func(w *window) { w.cancels(controlC) },
+		"q from home": func(w *window) { w.types("\x1b"); w.waitFor("The agent works on "); w.cancels("q") },
 		"a signal": func(w *window) {
 			if err := w.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 				w.Error(err)

@@ -37,6 +37,7 @@ func New(t testing.TB, stack string) string {
 	git(t, directory, "init", "-q", "-b", "main")
 	git(t, directory, "config", "user.name", "test")
 	git(t, directory, "config", "user.email", "test@example.com")
+	git(t, directory, "config", "maintenance.auto", "false") // after a commit it can go on in the background, with files of its own
 	git(t, directory, "add", "-A")
 	git(t, directory, "commit", "-qm", "start")
 	nameCommit(t, directory, git(t, directory, "rev-parse", "HEAD"))

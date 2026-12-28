@@ -146,6 +146,10 @@ func TestNoNewFeatureWhileAnAgentWorks(t *testing.T) {
 	answer := p.begins(ctrlS)
 	p.press(escape, letter('n'))
 	contains(t, p.screen(), "an agent works on "+tips)
+	before := p.screen()
+	for _, key := range []tea.KeyPressMsg{letter('q'), ctrlC} {
+		p.goesOnAfterNo(key, before)
+	}
 	p.press(escape)
 	p.run(answer)
 	contains(t, p.screen(), stillOpen)
@@ -225,4 +229,51 @@ func TestPasteTheNameOfAFeature(t *testing.T) {
 	p := names(t, onMain(t), sizes[0])
 	p.send(tea.PasteMsg{Content: "split-a-bill"})
 	contains(t, p.screen(), "Name: split-a-bill", billsPlace)
+}
+
+// The loop has the branch of its feature, and goes on until somebody cancels it.
+func TestNoNewFeatureWhileTheLoopRuns(t *testing.T) {
+	project := ready(t)
+	s := follow(t, project, loops(t, project, simulated(t, testagent.Step{Halfway: true, Hangs: true}).Adapter(t, "first")), sizes[0], "edit")
+	s.press(escape)
+	s.waitFor("Next action")
+	s.press(letter('n'))
+	s.waitFor("T01 2-test is still running. A new feature needs")
+	s.press(letter('q'))
+	s.waitFor(asks)
+	s.leave()
+}
+
+// The agent of a feature that was just made is cancelled only after a question, also while it only starts.
+func TestLeavingANewFeatureWhileItsAgentWorks(t *testing.T) {
+	for name, opens := range map[string]func(t *testing.T, project string) *person{
+		"n": func(t *testing.T, project string) *person {
+			p := names(t, project, sizes[0])
+			p.write("split-a-bill")
+			p.press(enter)
+			return p
+		},
+		"spl feature new": func(t *testing.T, project string) *person {
+			p := &person{t, tui.NewIn(project, tips), sizes[0]}
+			p.send(tea.WindowSizeMsg{Width: p.size.width, Height: p.size.height})
+			p.run(p.app.Init())
+			return p
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project, _ := newFeature(t, testagent.Step{Asks: whole})
+			p := opens(t, project)
+			p.write(wish)
+			starts := p.start(ctrlS)
+			p.goesOnAfterNo(ctrlC, p.screen())
+			app, answer := p.app.Update(starts())
+			p.app = app
+			p.goesOnAfterNo(ctrlC, p.screen())
+			p.run(answer)
+			contains(t, p.screen(), whole)
+			if !p.quits(ctrlC) {
+				t.Error("the app does not end")
+			}
+		})
+	}
 }

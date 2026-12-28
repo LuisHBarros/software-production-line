@@ -10,11 +10,11 @@
 │ n            start a new feature: its branch, its        │
 │              directory and your request                  │
 │ r            read the status again                       │
+│ l            show the log of the session that spl        │
+│              started                                     │
 │ esc          close the help, or go back to the features  │
 │ ?            open or close the help                      │
 │ q or ctrl+c  quit                                        │
 ╰──────────────────────────────────────────────────────────╯
-
-
 
 ? close • q quit
