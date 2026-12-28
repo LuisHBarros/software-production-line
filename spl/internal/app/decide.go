@@ -300,6 +300,13 @@ func (q *Question) aboutThePlan() {
 	}
 }
 
+// InConversation says what a decision leads to while an agent waits for it.
+func (q *Question) InConversation() {
+	if q.Note != "" {
+		q.Note = q.feature + "/" + planName + " is still APPROVED. After your approval the agent plans again and replaces it"
+	}
+}
+
 // Decide writes the decision and commits the files of the question, if they are still as they were shown. Otherwise
 // nothing changes.
 func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, error) {
@@ -531,7 +538,11 @@ func checkArtifacts(ctx context.Context, framework, root, feature string) error 
 
 // write puts another text in the place of the file with the decision, all at once. It looks a last time before that.
 func (q *Question) write(text string, last func() error) error {
-	name := filepath.Join(q.root, q.Files[0].Name)
+	return replaceFile(filepath.Join(q.root, q.Files[0].Name), text, last)
+}
+
+// replaceFile gives a file another text, all at once.
+func replaceFile(name, text string, last func() error) error {
 	info, err := os.Lstat(name)
 	if err != nil {
 		return err

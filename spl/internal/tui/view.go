@@ -44,6 +44,8 @@ func (m model) cover() (text string, ok bool) {
 		if m.decision.ready() {
 			return m.decision.view(), true
 		}
+	case m.talking:
+		return m.talk.view(), m.talk.ready()
 	case m.comparing && m.diff.ready():
 		text = m.diff.view()
 		if m.diff.below() > 0 {
@@ -80,6 +82,8 @@ func (m model) body() (lines []string, chosen int) {
 		return keysPanel(m.keys(), inner(width)).draw(width), 0
 	case m.deciding:
 		return m.decision.body(width), 0
+	case m.talking:
+		return m.talk.body(width), 0
 	case m.comparing:
 		return m.diff.body(width)
 	case m.reviewing:
@@ -101,6 +105,9 @@ func (m model) body() (lines []string, chosen int) {
 	}
 	lines, _ = pair(width, projectPanel(m.status), nextPanel(m.status.Next))
 	lines = append(lines, blockersPanel(m.status.Next.Blockers, inner(width)).draw(width)...)
+	if m.talk.works() {
+		lines = append(lines, m.talk.panel(inner(width)).draw(width)...)
+	}
 	if m.decided.text != "" {
 		text := app.Wrap(m.decided.text, inner(width))
 		if m.decided.problem != "" {
@@ -116,6 +123,8 @@ func (m model) keys() [][2]string {
 	switch {
 	case m.deciding:
 		return decisionHelp
+	case m.talking:
+		return talkHelp
 	case m.comparing && m.diff.finding != nil:
 		return findingHelp
 	case m.comparing:

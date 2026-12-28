@@ -87,14 +87,20 @@ func outsideStage(ctx context.Context, directory string, start StageStart, secre
 	if err != nil {
 		return stage, err
 	}
-	asked := withArguments(first, start.Args)
 	stage.Timeout = timeout.Duration
-	stage.Watcher = &stageWatcher{outside: outside, secrets: secrets, timeout: timeout, framework: framework, about: loop.AboutStage{
-		Root: root, Feature: start.Feature, Framework: framework, Adapter: first.Tool, Args: start.Args,
-		Route: loop.SessionRoute{Stage: start.Stage, Tool: agents.Tool(first.Tool), Model: asked.Model, Effort: asked.Effort,
+	stage.Watcher = newStageWatcher(outside, timeout, framework, start.RouteQuestion, root, first, secrets)
+	return stage, nil
+}
+
+// newStageWatcher is the watcher of a session with this route.
+func newStageWatcher(outside *workflow.Outside, timeout limit, framework string, question RouteQuestion, root string, first Route,
+	secrets *redact.Secrets) *stageWatcher {
+	asked := withArguments(first, question.Args)
+	return &stageWatcher{outside: outside, secrets: secrets, timeout: timeout, framework: framework, about: loop.AboutStage{
+		Root: root, Feature: question.Feature, Framework: framework, Adapter: first.Tool, Args: question.Args,
+		Route: loop.SessionRoute{Stage: outside.Stage, Tool: agents.Tool(first.Tool), Model: asked.Model, Effort: asked.Effort,
 			Rule: first.Rule},
 		Terminal: term.IsTerminal(int(os.Stdin.Fd()))}}
-	return stage, nil
 }
 
 // isFree is an error if something blocks the stage.
@@ -116,7 +122,7 @@ func isFree(ctx context.Context, service workflow.Service, question RouteQuestio
 	return nil
 }
 
-// directWrite tells stage 4 to write its report itself. Its prompt says what that means.
+// directWrite tells stages 0 and 4 to write their results themselves. Their prompts say what that means.
 const directWrite = "\n---\n\nThis session is in direct-write mode.\n"
 
 // sessionText is what the script of the framework prints for the stage. Its paths are complete, because CDPATH could lead
@@ -137,7 +143,7 @@ func sessionText(ctx context.Context, framework, root string, question RouteQues
 		}
 		return "", fmt.Errorf("session-text.sh: %w", errors.Join(context.Cause(ctx), err))
 	}
-	if question.Stage == workflow.Review {
+	if question.Stage == workflow.Review || question.Stage == workflow.Requirements {
 		text.WriteString(directWrite)
 	}
 	return text.String(), nil
@@ -193,6 +199,7 @@ type stageWatcher struct {
 	recorder  *loop.StageRecorder // or nil
 	missed    error               // why there is none
 	lines     []loop.Line         // what is said at the start
+	left      *workflow.Left      // what the session left, once it is over. It is nil if nobody can say it
 }
 
 // Begin looks at the project. A session that cannot be recorded runs all the same, as in the loop.
@@ -250,8 +257,8 @@ func (w *stageWatcher) End(end session.End) ([]loop.Line, session.End) {
 	head := ""
 	left, err := w.outside.Left()
 	if err == nil {
-		head = left.Head
-		if end == (session.End{}) && len(left.Problems) == 0 && left.Missing == "" {
+		head, w.left = left.Head, left
+		if end == (session.End{}) && len(left.Problems) == 0 && left.Missing == "" && w.outside.IsWhole(left) {
 			left.Problems = w.invalid()
 		}
 	}

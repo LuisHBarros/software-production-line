@@ -33,6 +33,7 @@ type Stage struct {
 	Args          []string // for the agent
 
 	Conversation bool   // it is one turn, and Answer starts the next one
+	Screen       bool   // the agent uses the terminal of spl itself, and nobody hears what it does
 	Resume       string // the ID of the conversation that it goes on with, or empty
 
 	Spl string // the path of spl, which an adapter starts to read what its agent prints
@@ -43,8 +44,9 @@ type Stage struct {
 
 // stageProcess is the adapter of a stage, and all that it starts. They have a process group of their own.
 type stageProcess struct {
-	cmd  *exec.Cmd
-	mark mark
+	cmd    *exec.Cmd
+	mark   mark
+	screen *screen // that the agent has, or nil
 
 	mutex  sync.Mutex
 	reaped bool // the ID can belong to another process by now
@@ -165,6 +167,9 @@ func (p *stageProcess) start(stage Stage, variables []string, file *store.Privat
 	p.cmd.Env = append(p.cmd.Env, variables...)
 	p.cmd.ExtraFiles = []*os.File{locked}
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if stage.Screen {
+		return nil, p.startOnScreen()
+	}
 	var ours, theirs []*os.File
 	defer func() { closeAll(theirs) }()
 	for _, stream := range []*io.Writer{&p.cmd.Stdout, &p.cmd.Stderr} {
@@ -227,13 +232,16 @@ func (s Stage) environment(from []string) []string {
 			variables = append(variables, entry)
 		}
 	}
-	turn := ""
-	if s.Conversation {
-		turn = "turn"
+	interactive := ""
+	switch {
+	case s.Screen:
+		interactive = "screen"
+	case s.Conversation:
+		interactive = "turn"
 	}
 	number := strconv.Itoa(count)
 	return append(variables, "PL_TASK="+s.Task, "PL_STAGE="+s.Stage, "PL_ALLOWED_COMMANDS="+s.Commands,
-		"PL_MODEL="+s.Model, "PL_EFFORT="+s.Effort, "PL_INTERACTIVE="+turn, "PL_RESUME="+s.Resume,
+		"PL_MODEL="+s.Model, "PL_EFFORT="+s.Effort, "PL_INTERACTIVE="+interactive, "PL_RESUME="+s.Resume,
 		agents.ReaderVariable+"="+s.Spl,
 		settled+"="+strconv.Itoa(count+1), "GIT_CONFIG_KEY_"+number+"="+pushes, "GIT_CONFIG_VALUE_"+number+"=")
 }
@@ -368,7 +376,7 @@ func (p *stageProcess) signal(one syscall.Signal) {
 // wait waits for the end of the adapter, and ends what it left behind. While the adapter is dead but not reaped, nobody
 // else can get its ID, which is also the one of the group.
 func (p *stageProcess) wait() (end End) {
-	if exited(p.cmd.Process.Pid) {
+	if exited(p.cmd.Process.Pid, p.goesOn) {
 		p.signal(syscall.SIGKILL)
 		end.Problem = p.mark.clean(p.cmd.Process.Pid)
 		p.mutex.Lock()
@@ -378,6 +386,7 @@ func (p *stageProcess) wait() (end End) {
 		p.alone = true
 		p.mutex.Unlock()
 	}
+	p.screen.takeBack()
 	_ = p.cmd.Wait() // the exit code says all that the error does
 	p.reaped = true  // nobody reads it if the adapter is alone
 	end.Code = codeOf(p.cmd.ProcessState.Sys().(syscall.WaitStatus))

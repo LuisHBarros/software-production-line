@@ -11,15 +11,27 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// exited waits until a child of spl has ended, and does not reap it. It is false if that is not possible.
-func exited(child int) bool {
+// exited waits until a child of spl has ended, and does not reap it. It is false if that is not possible. If the child was
+// stopped, as with Ctrl+Z, it calls stopped and goes on.
+func exited(child int, stopped func()) bool {
 	for {
-		err := unix.Waitid(unix.P_PID, child, nil, unix.WEXITED|unix.WNOWAIT, nil)
-		if err != unix.EINTR {
-			return err == nil
+		var about unix.Siginfo
+		err := unix.Waitid(unix.P_PID, child, &about, unix.WEXITED|unix.WSTOPPED|unix.WNOWAIT, nil)
+		switch {
+		case err == unix.EINTR:
+		case err != nil:
+			return false
+		case about.Code != cldStopped:
+			return true
+		default:
+			unix.Waitid(unix.P_PID, child, nil, unix.WSTOPPED|unix.WNOHANG, nil) // so it does not say this again
+			stopped()
 		}
 	}
 }
+
+// cldStopped is the code of a child that was stopped, and has not ended.
+const cldStopped = 5
 
 // found is what /proc says about a process.
 type found int

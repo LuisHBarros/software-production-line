@@ -37,6 +37,11 @@ type Next struct {
 	Of   string `json:"-"`
 }
 
+// IsConversation says if an agent works this out with a person. See OpenConversation.
+func (n *Next) IsConversation() bool {
+	return n.Stage == workflow.Requirements || n.Stage == workflow.Plan
+}
+
 // Blocker is something that stops the next action.
 type Blocker struct {
 	Kind   string `json:"kind"`

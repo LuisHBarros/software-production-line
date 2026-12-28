@@ -271,8 +271,8 @@ type dryRun struct {
 	question                   RouteQuestion
 	secrets                    *redact.Secrets
 	commands                   string // that the session may run. all sets it
-	conversation               bool   // it is one turn, and goes on with this one if that is not empty
-	resume                     string
+	mode                       string // of a conversation, for PL_INTERACTIVE, or empty
+	resume                     string // the conversation that it goes on with, or empty
 }
 
 // all checks the adapter of each candidate, and has the command of the first one.
@@ -282,7 +282,8 @@ func (d dryRun) all(ctx context.Context, candidates []Route) (first string, err 
 	}
 	for i, candidate := range candidates {
 		if i > 0 {
-			d.question.Args = nil // they are for the tool that runs
+			// These are for the tool that runs.
+			d.question.Args, d.mode, d.resume = nil, "", ""
 		}
 		command, err := d.of(ctx, candidate)
 		if err != nil {
@@ -301,13 +302,13 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text, err := os.ReadFile(adapter)
+	knows, err := hasContract(adapter)
 	if err != nil {
 		return "", err
 	}
-	if !slices.Contains(strings.Split(string(text), "\n"), contract) {
-		if d.conversation {
-			return "", fmt.Errorf("the adapter %s has no conversations, because it does not have the line %q", one.Tool, contract)
+	if !knows {
+		if d.mode != "" {
+			return "", noConversations(one)
 		}
 		if one.Model != "" || one.Effort != "" {
 			return "", fmt.Errorf("the adapter %s takes no model or effort, because it does not have the line %q. The route is %s",
@@ -315,22 +316,11 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 		}
 		return "", nil
 	}
-	cmd := exec.CommandContext(ctx, adapter, d.question.Args...)
-	cmd.Dir = d.root
-	// Whatever else is in the environment for an adapter is about another session.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "PL_") })
-	cmd.Env = append(cmd.Env, "PL_DRY_RUN=1", "PL_MODEL="+one.Model, "PL_EFFORT="+one.Effort,
-		"PL_TASK="+d.question.Task, "PL_STAGE="+d.question.Stage, "PL_ALLOWED_COMMANDS="+d.commands)
-	if d.conversation {
-		cmd.Env = append(cmd.Env, "PL_INTERACTIVE=turn", "PL_RESUME="+d.resume)
-	}
-	var out, problems bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &problems
-	err = cmd.Run()
-	said := strings.TrimSpace(d.secrets.Text(problems.String()))
-	command := strings.TrimSpace(d.secrets.Text(out.String()))
+	command, said, code, err := d.asks(ctx, adapter, d.question.Args, "PL_DRY_RUN=1", "PL_MODEL="+one.Model,
+		"PL_EFFORT="+one.Effort, "PL_TASK="+d.question.Task, "PL_STAGE="+d.question.Stage, "PL_ALLOWED_COMMANDS="+d.commands,
+		"PL_INTERACTIVE="+d.mode, "PL_RESUME="+d.resume)
 	switch {
-	case cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == unsupported:
+	case code == unsupported:
 		return "", fmt.Errorf("the adapter %s does not support %s. The route is %s", one.Tool,
 			strings.TrimPrefix(said, "unsupported: "), RouteText(one))
 	case err != nil:
@@ -339,6 +329,72 @@ func (d dryRun) of(ctx context.Context, one Route) (string, error) {
 		return "", fmt.Errorf("the dry run of the adapter %s printed no command", one.Tool)
 	}
 	return command, nil
+}
+
+// asks starts an adapter with these variables, which let it say something and start no agent. It has what the adapter
+// prints, without secrets.
+func (d dryRun) asks(ctx context.Context, adapter string, args []string, variables ...string) (out, problems string, code int, err error) {
+	cmd := exec.CommandContext(ctx, adapter, args...)
+	cmd.Dir = d.root
+	// Whatever else is in the environment for an adapter is about another session.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "PL_") })
+	cmd.Env = append(cmd.Env, variables...)
+	var printed, said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &printed, &said
+	err = cmd.Run()
+	if cmd.ProcessState != nil {
+		code = cmd.ProcessState.ExitCode()
+	}
+	return strings.TrimSpace(d.secrets.Text(printed.String())), strings.TrimSpace(d.secrets.Text(said.String())), code, err
+}
+
+func hasContract(adapter string) (bool, error) {
+	text, err := os.ReadFile(adapter)
+	return slices.Contains(strings.Split(string(text), "\n"), contract), err
+}
+
+func noConversations(one Route) error {
+	return fmt.Errorf("the adapter %s has no conversations, because it does not have the line %q", one.Tool, contract)
+}
+
+// The kinds of conversations of an adapter.
+const (
+	turnByTurn = "turn"
+	onScreen   = "screen"
+)
+
+// talks says how a person can talk with the agent of a route: turn by turn if the adapter can go on with a conversation,
+// and else on the screen of the agent.
+func (d dryRun) talks(ctx context.Context, one Route) (mode string, err error) {
+	adapter, err := d.adapter(one)
+	if err != nil {
+		return "", err
+	}
+	knows, err := hasContract(adapter)
+	if err == nil && !knows {
+		err = noConversations(one)
+	}
+	if err != nil {
+		return "", err
+	}
+	out, said, _, err := d.asks(ctx, adapter, nil, "PL_CAPABILITIES=1", "PL_ALLOWED_COMMANDS=")
+	if err != nil {
+		return "", fmt.Errorf("the adapter %s does not say what it supports (%w): %s", one.Tool, err, said)
+	}
+	supports := map[string][]string{}
+	for line := range strings.Lines(out) {
+		name, values, _ := strings.Cut(line, ":")
+		supports[strings.TrimSpace(name)] = project.Items(strings.TrimSpace(values))
+	}
+	modes := supports["interactive"]
+	switch {
+	case slices.Contains(modes, turnByTurn) && slices.Contains(supports["resume"], "yes"):
+		return turnByTurn, nil
+	case slices.Contains(modes, onScreen):
+		return onScreen, nil
+	}
+	return "", fmt.Errorf("a person cannot talk with the adapter %s: it has neither turns that go on with a conversation nor a "+
+		"screen of its own. The route is %s. Name another tool for Planning in %s", one.Tool, RouteText(one), route.File)
 }
 
 // adapter is the path of the adapter of a route, as ralph.sh finds it.

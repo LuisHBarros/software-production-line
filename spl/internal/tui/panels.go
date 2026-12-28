@@ -103,8 +103,11 @@ func nextPanel(next *app.Next) func(width int) panel {
 			title = strings.TrimSpace(next.Stage + " " + next.Task)
 		}
 		lines := append([]string{bold.Render(title)}, app.Wrap(next.Reason, width)...)
-		if next.File != "" {
+		switch {
+		case next.File != "":
 			lines = append(lines, bold.Render("enter")+" opens the decision")
+		case next.IsConversation():
+			lines = append(lines, bold.Render("enter")+" opens the conversation")
 		}
 		return panel{"Next action", lines}
 	}

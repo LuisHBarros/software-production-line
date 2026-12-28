@@ -25,6 +25,7 @@ type Outside struct {
 	files      []string // that it may write, from the root of the project. None if it commits
 	results    []string // the ones of them that are its result, of which it has to write one
 	commits    bool     // its result is a commit
+	turn       bool     // it is a turn of the conversation, which can also only ask something
 	kept       []string // files that no session changes, except those above
 	decided    []string // files that it changes and that can have decisions of a person
 	features   string   // the directory of all features, or empty
@@ -33,7 +34,7 @@ type Outside struct {
 	Request string
 
 	before *gitx.Snapshot
-	texts  map[string]string // the ones of the files with decisions
+	texts  map[string]string // the ones of the files with decisions. Those of a turn are from the last commit
 }
 
 // Left is what a session left.
@@ -92,18 +93,33 @@ func (s *Service) Outside(feature, stage string) (*Outside, error) {
 		return nil, fmt.Errorf("there is no stage %q", stage)
 	}
 	o.files = append(o.files, o.results...)
-	o.kept = slices.DeleteFunc(s.artifacts(feature), func(name string) bool { return slices.Contains(o.files, name) })
+	o.kept = s.others(feature, o.files)
 	if found, err := project.Find(s.Root); err == nil {
 		o.features, _ = found.Setting("Features")
 	}
 	return o, nil
 }
 
-// Turn has what one turn of stage 0 or 1 may leave. The feature is its directory from the root.
-func (s *Service) Turn(feature, stage string) (*Outside, error) { return nil, errors.ErrUnsupported }
+// others are the artifacts without these files.
+func (s *Service) others(feature string, files []string) []string {
+	return slices.DeleteFunc(s.artifacts(feature), func(name string) bool { return slices.Contains(files, name) })
+}
 
-// IsWhole says if the session left a result that can be checked. A turn can end before that, with a question.
-func (o *Outside) IsWhole(left *Left) bool { return false }
+// Turn has what one turn of stage 0 or 1 may leave. The feature is its directory from the root.
+func (s *Service) Turn(feature, stage string) (*Outside, error) {
+	o := &Outside{Stage: stage, turn: true, repository: gitx.Repository{Root: s.Root}}
+	switch stage {
+	case Requirements:
+		o.files = []string{path.Join(feature, requirementsName)}
+	case Plan:
+		o.files = []string{path.Join(feature, planName), path.Join(feature, tasksName)}
+	default:
+		return nil, fmt.Errorf("%s is no part of the conversation", stage)
+	}
+	o.decided = o.files[:1]
+	o.kept = s.others(feature, o.files)
+	return o, nil
+}
 
 // artifacts are the files that the next stage goes by: each PROJECT.md that the scripts would find, the file that says
 // which agent the next session gets, and those of the feature.
@@ -218,11 +234,24 @@ func (o *Outside) Begin() (err error) {
 	}
 	o.texts = map[string]string{}
 	for _, name := range o.decided {
-		if o.texts[name], err = o.read(name); err != nil {
+		if o.turn {
+			o.texts[name], _, err = o.repository.File("HEAD", name)
+		} else {
+			o.texts[name], err = o.read(name)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// IsWhole says if the session left a result that can be checked. A turn can end before that, with a question.
+func (o *Outside) IsWhole(left *Left) bool {
+	return !o.turn || len(left.Files) > 0 && !slices.ContainsFunc(o.files, func(name string) bool {
+		_, err := os.Stat(filepath.Join(o.repository.Root, name))
+		return err != nil
+	})
 }
 
 // read is the text of a file, and empty if there is none.
@@ -240,7 +269,8 @@ func (o *Outside) Left() (*Left, error) {
 	if err != nil {
 		return nil, err
 	}
-	left := &Left{Head: changes.Head, Files: changes.Files()}
+	left := &Left{Head: changes.Head, Files: changes.Files(),
+		History: len(changes.Commits) > 0 || changes.Branch || changes.Rewritten || changes.Settings}
 	add := func(format string, args ...any) { left.Problems = append(left.Problems, fmt.Sprintf(format, args...)) }
 	if changes.Settings {
 		add("the Git configuration or a hook changed")
@@ -256,6 +286,9 @@ func (o *Outside) Left() (*Left, error) {
 	} else {
 		o.written(changes, left, add)
 	}
+	if o.turn {
+		return left, o.ofATurn(left, add)
+	}
 	for _, name := range common(o.decided, left.Files) {
 		text, err := o.read(name)
 		if err != nil {
@@ -266,6 +299,28 @@ func (o *Outside) Left() (*Left, error) {
 		}
 	}
 	return left, nil
+}
+
+// ofATurn looks at the words of the person, and at the status that only they set. The commits know what they decided, and
+// so a turn is not accepted as long as the file says something else.
+func (o *Outside) ofATurn(left *Left, add problems) error {
+	name := o.decided[0]
+	text, err := o.read(name)
+	if err != nil {
+		return err
+	}
+	if o.Stage == Requirements {
+		if left.Request = artifacts.RequestIn(text); left.Request != o.Request {
+			add("%s: the session changed the request, which has the words of the person", name)
+		}
+	}
+	committed := o.texts[name]
+	for _, one := range valuesIn(name, text) {
+		if text != committed && (one.Value != rejected || !slices.Contains(valuesIn(name, committed), one)) {
+			add("%s: only a person decides, but the Status is %s without a commit of a person", name, one.Value)
+		}
+	}
+	return nil
 }
 
 type problems func(format string, args ...any)
@@ -311,7 +366,7 @@ func (o *Outside) written(changes *gitx.Changes, left *Left, add problems) {
 			add("%s is no regular file any more", name)
 		}
 	}
-	if len(common(left.Files, o.results)) == 0 {
+	if !o.turn && len(common(left.Files, o.results)) == 0 {
 		left.Missing = "the session did not write " + strings.Join(o.results, " or ")
 	}
 }

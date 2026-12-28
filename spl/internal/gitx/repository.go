@@ -141,6 +141,23 @@ func (r Repository) Since(commit string, places ...string) ([]Entry, error) {
 	return git.entries(args...), git.err
 }
 
+// Last is the last commit of HEAD that changed one of these files, and false if there is none.
+func (r Repository) Last(files ...string) (Entry, bool, error) {
+	git, err := r.reader()
+	if err != nil {
+		return Entry{}, false, err
+	}
+	args := []string{"--max-count=1", "HEAD", "--"}
+	for _, file := range files {
+		args = append(args, ":(literal)"+file)
+	}
+	found := git.entries(args...)
+	if len(found) == 0 {
+		return Entry{}, false, git.err
+	}
+	return found[0], true, git.err
+}
+
 // Line has the commits of the branch itself since the base branch, the newest first. The loop looks
 // for an interrupted task only there, and so not in the commits of a branch that was merged.
 func (r Repository) Line(base string) ([]Entry, error) {
@@ -264,9 +281,4 @@ func RecordedAll(file, key string) ([]string, error) {
 		}
 	}
 	return values, r.err
-}
-
-// Last is the last commit of HEAD that changed one of these files, and false if there is none.
-func (r Repository) Last(files ...string) (Entry, bool, error) {
-	return Entry{}, false, errors.ErrUnsupported
 }

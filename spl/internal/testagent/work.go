@@ -51,6 +51,8 @@ const (
 	tasksFile     = "TASKS.md"
 	learningsFile = "LEARNINGS.md"
 	projectFile   = "PROJECT.md"
+
+	requirementsFile = "REQUIREMENTS.md"
 )
 
 // lastCommit is the placeholder for the commit before the one that has the text.
@@ -59,6 +61,7 @@ const lastCommit = "@LAST_COMMIT@"
 // written are the files that a stage writes in the directory of the feature. The one with the learnings and PROJECT.md
 // have their own places.
 var written = map[string][]string{
+	workflow.Requirements: {requirementsFile},
 	workflow.Plan:         {"PLAN.md", tasksFile},
 	workflow.Review:       {"REVIEW.md"},
 	workflow.FixPlanning:  {tasksFile},
@@ -79,9 +82,12 @@ func (s *session) prepare() (work, error) {
 	if err != nil {
 		return work{}, err
 	}
+	answer := strings.TrimSpace(s.turn.Stage+" "+s.turn.Task) + " is done."
 	if s.turn.Stage == workflow.Requirements {
-		answer, err := fs.ReadFile(files, "answer.md")
-		return work{answer: string(answer)}, err
+		text, err := fs.ReadFile(files, "answer.md")
+		if answer = string(text); err != nil || !s.turn.Direct {
+			return work{answer: answer}, err
+		}
 	}
 	if s.turn.Feature == "" && s.turn.Stage != workflow.ApplyLearning && s.turn.Stage != workflow.Discovery {
 		return work{}, errors.New("the text names no feature directory")
@@ -90,7 +96,7 @@ func (s *session) prepare() (work, error) {
 	if in.root, err = git(".", nil, revParse, "--show-toplevel"); err != nil {
 		return work{}, err
 	}
-	all := work{in: in, answer: strings.TrimSpace(s.turn.Stage+" "+s.turn.Task) + " is done."}
+	all := work{in: in, answer: answer}
 	switch s.turn.Stage {
 	case workflow.Test:
 		all.edits, err = in.patches(files, edit{commit: "test"})
@@ -265,6 +271,7 @@ func (p *place) fill(text string) (string, error) {
 			return p.git(nil, "merge-base", base, "HEAD")
 		},
 		"@REVIEWED@": p.reviewed,
+		"@REQUEST@":  p.request,
 	} {
 		if !strings.Contains(text, placeholder) {
 			continue
@@ -276,6 +283,12 @@ func (p *place) fill(text string) (string, error) {
 		text = strings.ReplaceAll(text, placeholder, found)
 	}
 	return text, nil
+}
+
+// request is what the person asked for.
+func (p *place) request() (string, error) {
+	text, err := os.ReadFile(p.path(path.Join(p.feature, requirementsFile)))
+	return artifacts.RequestIn(string(text)), err
 }
 
 // reviewed is the commit that the review looked at.

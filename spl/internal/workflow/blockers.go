@@ -37,7 +37,7 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	if commits {
 		f.protected(add)
 	}
-	if slices.Contains([]string{Review, FixPlanning, Verification, Learn, ApplyLearning}, next.Stage) {
+	if slices.Contains([]string{Requirements, Plan, Review, FixPlanning, Verification, Learn, ApplyLearning}, next.Stage) {
 		missing = f.undecided(next.Stage, add)
 	}
 	if commits {
@@ -100,6 +100,10 @@ func (f *facts) missing(task string, add adder) []string {
 func (f *facts) undecided(stage string, add adder) []string {
 	names := []string{f.projectFile, f.name(requirementsName), f.name(planName)}
 	switch stage {
+	case Requirements: // it writes them
+		names = names[:1]
+	case Plan:
+		names = names[:2]
 	case Review:
 		f.reviewed(add)
 	case FixPlanning:

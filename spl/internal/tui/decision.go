@@ -297,26 +297,7 @@ func (d decision) press(msg tea.KeyPressMsg) (next decision, cmd tea.Cmd, stays 
 }
 
 func (d decision) scroll(msg tea.KeyPressMsg) decision {
-	last := d.sheet.lastTop(d.rows())
-	switch {
-	case key.Matches(msg, upKey):
-		d.offset--
-	case key.Matches(msg, downKey):
-		d.offset++
-	case key.Matches(msg, pageUpKey):
-		d.offset -= d.rows()
-	case key.Matches(msg, pageDownKey):
-		d.offset += d.rows()
-	case key.Matches(msg, startKey):
-		d.offset = 0
-	case key.Matches(msg, endKey):
-		d.offset = last
-	case key.Matches(msg, nextHunkKey):
-		d.offset = d.sheet.nextBox(d.offset)
-	case key.Matches(msg, lastHunkKey):
-		d.offset = d.sheet.lastBox(d.offset)
-	}
-	d.offset = min(max(d.offset, 0), last)
+	d.offset = d.sheet.scrolled(d.offset, d.rows(), msg)
 	return d
 }
 
@@ -531,6 +512,9 @@ func (m model) setDecided(msg decidedMsg) (tea.Model, tea.Cmd) {
 // goOn goes back to the screen under the decision, and reads it again. The diff of a finding stays as it is.
 func (m model) goOn(value string) (model, tea.Cmd) {
 	m.deciding, m.decision.writing = false, nil
+	if m.talking {
+		return m.goOnTalking(value)
+	}
 	if !m.comparing {
 		return m.read(m.wanted)
 	}
