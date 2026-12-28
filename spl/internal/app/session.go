@@ -16,6 +16,8 @@ type SessionStart struct {
 	Conversation bool   // it ends with each answer of the agent, and AnswerSession goes on with it
 	Resume       string // the ID of a conversation that it goes on with, or empty
 	Spl          string // the path of a program that does RunSession, which an adapter starts
+
+	talks bool // it is a conversation in whichever way the adapter has: turn by turn, or on the screen of the agent
 }
 
 // StartSession starts a session in the project that has this directory, with the route that PreviewRoute shows. It is an
@@ -53,14 +55,23 @@ func stageOf(ctx context.Context, directory string, start SessionStart, secrets 
 	if err != nil {
 		return stage, first, err
 	}
+	first = preview.Candidates[0]
 	about := dryRun{framework: framework, directory: directory, root: root, question: start.RouteQuestion, secrets: secrets,
-		conversation: start.Conversation, resume: start.Resume}
+		resume: start.Resume}
+	if start.Conversation {
+		about.mode = turnByTurn
+	}
+	if start.talks {
+		if about.mode, err = about.talks(ctx, first); err != nil {
+			return stage, first, err
+		}
+	}
 	if _, err := about.all(ctx, preview.Candidates); err != nil {
 		return stage, first, err
 	}
-	first = preview.Candidates[0]
 	stage = session.Stage{Root: root, Stage: start.Stage, Task: start.Task, Message: start.Message, Model: first.Model,
-		Effort: first.Effort, Args: start.Args, Conversation: start.Conversation, Resume: start.Resume, Spl: start.Spl}
+		Effort: first.Effort, Args: start.Args, Conversation: about.mode == turnByTurn, Screen: about.mode == onScreen,
+		Resume: start.Resume, Spl: start.Spl}
 	if stage.Commands, err = allowedCommands(framework, root, start.Stage); err != nil {
 		return stage, first, err
 	}

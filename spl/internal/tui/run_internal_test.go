@@ -3,7 +3,21 @@ package tui
 import (
 	"context"
 	"testing"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
+
+// A turn that would start only after the end of spl has nobody who stops it.
+func TestNoTurnStartsAfterTheEnd(t *testing.T) {
+	one := &launch{start: func() (*app.Turn, error) {
+		t.Error("the turn starts")
+		return nil, nil
+	}}
+	talk{launch: one}.stop()
+	if turn, err := one.do(); turn != nil || err == nil {
+		t.Errorf("the turn is %v, %v", turn, err)
+	}
+}
 
 // The app can end at once, for example if it cannot draw any more. Then nobody would wait for the decision.
 func TestTheEndWaitsForTheDecision(t *testing.T) {

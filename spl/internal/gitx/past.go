@@ -34,6 +34,7 @@ const (
 	diffTree  = "diff-tree"
 	fromInput = "--stdin" // the commits
 	catFile   = "cat-file"
+	revList   = "rev-list"
 )
 
 // fullSHA is what Git calls an object. Anything else could be an option.

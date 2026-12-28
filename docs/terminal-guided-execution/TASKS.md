@@ -263,7 +263,7 @@ and the quality gates pass.
     after the last one.
   - The metrics record a rejection and a request for changes as decisions of a person.
 
-- [ ] T08 — Keep Requirements and Plan in one conversation
+- [x] T08 — Keep Requirements and Plan in one conversation
 
   Requirements: AC-03, AC-14
   Depends on: T07, T09, T18

@@ -96,15 +96,20 @@ func entry(style lipgloss.Style, mark, text string, width int) []string {
 	return lines
 }
 
-func nextPanel(next *app.Next) func(width int) panel {
+// nextPanel leaves out what enter does if that is not about the next action.
+func nextPanel(next *app.Next, other bool) func(width int) panel {
 	return func(width int) panel {
 		title := "Nothing is left"
 		if next.Stage != "" {
 			title = strings.TrimSpace(next.Stage + " " + next.Task)
 		}
 		lines := append([]string{bold.Render(title)}, app.Wrap(next.Reason, width)...)
-		if next.File != "" {
+		switch {
+		case other:
+		case next.File != "":
 			lines = append(lines, bold.Render("enter")+" opens the decision")
+		case next.IsConversation():
+			lines = append(lines, bold.Render("enter")+" opens the conversation")
 		}
 		return panel{"Next action", lines}
 	}

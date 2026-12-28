@@ -4,8 +4,9 @@ package session
 
 import "golang.org/x/sys/unix"
 
-// exited waits until a child of spl has ended, and does not reap it. It is false if that is not possible.
-func exited(child int) bool {
+// exited waits until a child of spl has ended, and does not reap it. It is false if that is not possible. Only Linux says
+// if the child was stopped.
+func exited(child int, _ func()) bool {
 	queue, err := unix.Kqueue()
 	if err != nil {
 		return false

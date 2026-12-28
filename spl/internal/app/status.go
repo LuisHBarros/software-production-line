@@ -37,6 +37,11 @@ type Next struct {
 	Of   string `json:"-"`
 }
 
+// IsConversation says if an agent works this out with a person. See OpenConversation.
+func (n *Next) IsConversation() bool {
+	return n.Stage == workflow.Requirements || n.Stage == workflow.Plan
+}
+
 // Blocker is something that stops the next action.
 type Blocker struct {
 	Kind   string `json:"kind"`
@@ -208,6 +213,10 @@ func next(ctx context.Context, root, feature string) (*Next, error) {
 	blockers := []Blocker{}
 	for _, blocker := range action.Blockers {
 		blockers = append(blockers, Blocker{Kind: string(blocker.Kind), Reason: blocker.Reason})
+	}
+	// Without the database nobody knows it, and the rest is still right.
+	if _, err := nothingUnseen(ctx, root); err != nil {
+		blockers = append(blockers, Blocker{Kind: unseenKind, Reason: err.Error()})
 	}
 	return &Next{Stage: action.Stage, Task: action.Task, Reason: action.Reason, Blockers: blockers, File: action.File, Of: action.Of}, nil
 }

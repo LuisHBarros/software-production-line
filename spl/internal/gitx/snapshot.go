@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +23,8 @@ type Snapshot struct {
 	names    []string        // the files that it has in any case
 	files    map[string]file // each one that is not as in HEAD, by its path from the root
 	settings string          // everything that changes how Git behaves here
+	branches []string        // their last commits, also of those that Git knows from elsewhere
+	moves    int             // how often HEAD moved, as far as Git remembers it
 }
 
 // file is what is known about a file. Two that are the same did not change.
@@ -39,7 +42,9 @@ func (r Repository) Snapshot(names ...string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Snapshot{Branch: git.branch(), Head: git.head(), names: names, files: map[string]file{}, settings: git.settings()}
+	s := &Snapshot{Branch: git.branch(), Head: git.head(), names: names, files: map[string]file{}, settings: git.settings(),
+		branches: strings.Fields(git.run("", false, "for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes")),
+		moves:    git.moves()}
 	for _, name := range names {
 		s.files[name] = file{content: git.content(name)}
 	}
@@ -164,6 +169,7 @@ func (r *reader) hooks() string {
 // Changes are what is not as it was in a snapshot.
 type Changes struct {
 	Commits   []string // the SHA of those that are new, the oldest first
+	Made      []string // the ones that no branch had before, also if HEAD has left them, the oldest first
 	Committed []string // the files that differ between the last commit of then and the one of now
 	Loose     []string // the files with another change that is not in a commit. Both lists are sorted
 	Earlier   []string // the committed files with a change that was there before: it is not of the session
@@ -188,13 +194,13 @@ func (r Repository) ChangesSince(before *Snapshot) (*Changes, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := &Changes{Head: now.Head, Branch: now.Branch != before.Branch, Settings: now.settings != before.settings}
+	found := &Changes{Head: now.Head, Made: git.made(before, now), Branch: now.Branch != before.Branch, Settings: now.settings != before.settings}
 	if now.Head != before.Head {
 		found.Committed = git.paths("diff", "--name-only", noRenames, "-z", before.Head, now.Head, "--")
 		found.Rewritten = git.answer("merge-base", before.Head, now.Head) != before.Head
 	}
 	if now.Head != before.Head && !found.Rewritten {
-		found.Commits = strings.Fields(git.run("", false, "rev-list", "--reverse", "--topo-order", before.Head+".."+now.Head))
+		found.Commits = strings.Fields(git.run("", false, revList, "--reverse", "--topo-order", before.Head+".."+now.Head))
 	}
 	found.Earlier = slices.DeleteFunc(slices.Clone(found.Committed), func(name string) bool {
 		entry := before.files[name].entry
@@ -213,4 +219,81 @@ func (r Repository) ChangesSince(before *Snapshot) (*Changes, error) {
 	}
 	slices.Sort(found.Loose)
 	return found, git.err
+}
+
+// moves says how often HEAD moved. It is 0 if Git does not write that down.
+func (r *reader) moves() int {
+	count, err := strconv.Atoi(r.line(revList, "--walk-reflogs", "--count", "HEAD"))
+	if err != nil {
+		r.fail(err)
+	}
+	return count
+}
+
+// made has the commits that are new since a snapshot, from every place where HEAD was since then.
+func (r *reader) made(before, now *Snapshot) []string {
+	places := []string{now.Head}
+	if since := now.moves - before.moves; since > 0 {
+		places = append(places, strings.Fields(r.run("", false, revList, "--walk-reflogs", "--max-count="+strconv.Itoa(since), "HEAD"))...)
+	}
+	var input strings.Builder
+	for _, one := range places {
+		input.WriteString(one + "\n")
+	}
+	for _, one := range append([]string{before.Head}, before.branches...) {
+		input.WriteString("^" + one + "\n")
+	}
+	return strings.Fields(r.run(input.String(), false, revList, "--reverse", "--topo-order", "--stdin"))
+}
+
+// IsCopy says if the last commit is one of these that Git has put on another commit, as a rebase and a cherry-pick do. It
+// has the same author, time and message then. With other files on the same commit as before it is a new version of a person.
+func (r Repository) IsCopy(commits []string) (bool, error) {
+	git, err := r.reader()
+	if err != nil || len(commits) == 0 {
+		return false, err
+	}
+	all := git.written(append([]string{"HEAD"}, commits...))
+	if git.err != nil {
+		return false, git.err
+	}
+	return slices.ContainsFunc(all[1:], func(one written) bool {
+		return one.by == all[0].by && one.message == all[0].message && (one.parents != all[0].parents || one.tree == all[0].tree)
+	}), nil
+}
+
+// written is what a commit has of its author, and where it stands.
+type written struct{ tree, parents, by, message string }
+
+// written has it of these commits, without those that Git has removed.
+func (r *reader) written(commits []string) (found []written) {
+	out := r.run(strings.Join(commits, "\n")+"\n", false, catFile, "--batch")
+	for out != "" {
+		var about string
+		about, out, _ = strings.Cut(out, "\n")
+		if strings.HasSuffix(about, " missing") {
+			continue
+		}
+		// "<commit> commit <size>" and the text, each with a line break after it.
+		length, err := strconv.Atoi(about[strings.LastIndex(about, " ")+1:])
+		if err != nil || length >= len(out) {
+			r.fail(errors.New("git cat-file: " + about))
+			return nil
+		}
+		var one written
+		var head string
+		head, one.message, _ = strings.Cut(out[:length], "\n\n")
+		for line := range strings.Lines(head) {
+			switch name, value, _ := strings.Cut(line, " "); name {
+			case "tree":
+				one.tree = value
+			case "parent":
+				one.parents += value
+			case "author":
+				one.by = value
+			}
+		}
+		found, out = append(found, one), out[length+1:]
+	}
+	return found
 }
