@@ -510,3 +510,18 @@ func TestContinueInATinyTerminal(t *testing.T) {
 		p.app.View()
 	}
 }
+
+// The answer can come while the help is open, and what is next then waits below it.
+func TestTheNextStepBelowTheHelp(t *testing.T) {
+	project, _ := reviews(t)
+	p := use(t, project, sizes[1])
+	decide(t, project, "PENDING")
+	answer := p.start(enter)
+	p.press(help)
+	p.run(answer)
+	contains(t, p.screen(), "Keys")
+	p.press(help)
+	contains(t, p.screen(), "Next: decide", "enter go on with this one")
+	p.press(enter)
+	contains(t, p.screen(), "a approve", "R-001")
+}

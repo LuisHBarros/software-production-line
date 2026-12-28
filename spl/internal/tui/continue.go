@@ -108,7 +108,11 @@ func (m model) setStep(msg stepMsg) (model, tea.Cmd) {
 	if m.status.Next == nil {
 		m = m.setFeatures()
 	}
-	if m.step.refused != "" || m.canStart() || m.help {
+	if m.step.refused != "" || m.status.Next != nil && m.status.Next.IsSession() {
+		return m, nil
+	}
+	if m.help { // the next screen would open below it
+		m.step.unseen = true
 		return m, nil
 	}
 	return m.leaveStep()
