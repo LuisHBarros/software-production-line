@@ -163,6 +163,9 @@ func (p *passed) passOn(received os.Signal) {
 	case syscall.SIGKILL:
 		p.process.Kill()
 	default:
+		if p.recorder != nil {
+			p.recorder.asked.Store(true)
+		}
 		if errors.Is(p.process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
 			if p.recorder != nil {
 				p.recorder.hurry()

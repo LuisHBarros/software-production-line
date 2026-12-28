@@ -1,6 +1,15 @@
 package workflow
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/project"
+)
 
 // Ended is how a run of the loop, or a stage without it, ended.
 type Ended struct {
@@ -14,5 +23,347 @@ type Ended struct {
 	Cause   string // why the agent says that its session failed, as in agents.Cause, or empty
 }
 
-// Recovery says what a person can do after that, one step after the other.
-func (s *Service) Recovery(ctx context.Context, ended Ended) []string { return nil }
+// The steps that end most of the texts.
+const (
+	loopAgain  = "Start the loop again."
+	stageAgain = "Start the stage again."
+	whatIsNext = "The home screen of spl, or spl status, says what comes next."
+)
+
+// Recovery says what a person can do after that, one step after the other. It looks at Git for what the session left, and
+// if Git cannot say it, the steps only name less.
+func (s *Service) Recovery(ctx context.Context, ended Ended) []string {
+	if !ended.Loop {
+		return ended.afterStage()
+	}
+	switch ended.Outcome {
+	case "DONE":
+		return []string{"Every task is done. " + whatIsNext}
+	case "LIMIT":
+		return []string{loopAgain + " It goes on with the next task."}
+	case "USAGE":
+		return []string{"The loop did not take its arguments, as the reason says. Start it with others."}
+	case "FAILED", "CANCELLED":
+		return ended.afterLoop(s.remains(ctx, ended))
+	}
+	return ended.afterKill(s.remains(ctx, ended))
+}
+
+// remains is what a session of the loop left in the project.
+type remains struct {
+	commits []string // of the task, the newest first, without those that were reverted
+	tests   []string // of a T task, the oldest first, from which the loop goes on
+	files   []string // of the session, which are not committed
+}
+
+func (s *Service) remains(ctx context.Context, ended Ended) remains {
+	found, err := project.Find(s.Root)
+	if err != nil || ended.Task == "" {
+		return remains{}
+	}
+	f, err := s.facts(found)
+	if err != nil {
+		return remains{}
+	}
+	f.keep(ctx.Err())
+	f.read(ended.Feature)
+	if !f.ok() {
+		return remains{}
+	}
+	recorded, err := gitx.Recorded(f.git.Session)
+	f.keep(err)
+	var left remains
+	attempt := f.attempt(ended.Task)
+	commits := attempt
+	if recorded["task"] == ended.Task && recorded["ended"] != "" {
+		_, commits = f.judged(ended.Task, recorded) // also those without a trailer
+	}
+	for _, commit := range slices.Backward(commits) {
+		left.commits = append(left.commits, shortened(commit.SHA))
+	}
+	for _, commit := range attempt {
+		left.tests = append(left.tests, shortened(commit.SHA))
+	}
+	left.files = f.uncommitted(recorded)
+	if !f.ok() {
+		return remains{}
+	}
+	return left
+}
+
+func shortened(sha string) string { return sha[:min(len(sha), 7)] }
+
+// uncommitted are the files that keep the loop from going on after a session: look_around and list_changes.
+func (f *facts) uncommitted(recorded map[string]string) []string {
+	files := slices.Clone(f.git.Changed)
+	if _, unseen := recorded["settings"]; unseen { // otherwise the session left no new file
+		before, err := gitx.RecordedAll(f.git.Session, "untracked")
+		f.keep(err)
+		for _, file := range f.git.Untracked {
+			if !slices.Contains(before, file) {
+				files = append(files, file)
+			}
+		}
+	}
+	return files
+}
+
+// advice is what to do after a reason. In a step, {revert} is the one that reverts the commits of the task, and $1 a part
+// of the reason.
+type advice struct {
+	reason *regexp.Regexp
+	steps  []string
+	// red are more steps for a stage that writes tests, because the loop judges its commits with what they contain.
+	red []string
+}
+
+func after(reason string, steps ...string) advice {
+	return advice{reason: regexp.MustCompile(reason), steps: steps}
+}
+
+func (a advice) andForTests(steps ...string) advice {
+	a.red = steps
+	return a
+}
+
+const (
+	revertThem    = "{revert}"
+	readTheLog    = "The log shows what the session said last."
+	linesBefore   = "The log of the attempt in the metrics has the lines before that, and spl loop in a terminal prints all of them."
+	approveIt     = "Then approve PROJECT.md again."
+	discoverAgain = "Run project-discovery, so that PROJECT.md describes the project as it is now, and approve it."
+	seen          = "A commit on top tells the loop that you have seen it and want to keep it. "
+	orCorrect     = "Correct what is wrong first, or revert it. "
+
+	judgedAsItWas = "The loop judges the commits of the task with the scripts and settings that they have, so a correction alone does not help."
+
+	settingsChanged = "Compare the Git configuration (git config --list --show-origin), .git/info/exclude and the hooks with what " +
+		"you want there, and take back what the session changed."
+	branchChanged    = "Go back to the branch of the feature: git switch <branch>. Look at what the session committed on the other one."
+	historyRewritten = "git reflog shows where the branch was before. Bring back what is missing."
+)
+
+// afterTheLoop has the reasons with which scripts/ralph.sh stops. The first one that fits counts.
+var afterTheLoop = []advice{
+	// Before the first session.
+	after(`^timeout is not installed`, "Install timeout. It is a part of GNU coreutils."),
+	after(`^another loop or its session is still running`,
+		"Wait until the other one has ended, or cancel it where it runs. Only one loop can run in a worktree."),
+	after(`^HEAD is detached`, "Go back to the branch of the feature, as the reason says."),
+	after(`^no PROJECT\.md`, "Run project-discovery, which writes PROJECT.md, and approve it."),
+	after(` is not committed$`, "Commit the file, because the loop goes only by what is in Git."),
+	after(`^the artifacts are not valid`, "Run scripts/artifacts.sh of the framework with the directory of the feature. It names each problem with its line.",
+		"Correct them and commit."),
+	after(`^R-[0-9]+ is not APPROVED`, "Decide the finding, or take its fix out of TASKS.md."),
+	after(` is not APPROVED$`, "Read the file, and approve it if it is right. enter on the home screen of spl opens the decision."),
+	after(`^there is no base branch`, "Fetch the branch, or correct Base branch in PROJECT.md. "+approveIt),
+	after(`must be like 60m$`, "Correct the setting in PROJECT.md. "+approveIt),
+	after(` is (the base|a protected) branch$`, "Go to the branch of the feature: git switch <branch>. git switch -c makes a new one."),
+	after(`^unknown commit in Discovered at`, discoverAgain),
+	after(`^changed since PROJECT\.md was written`, discoverAgain),
+	after(` depends on .*, which is open$`, "Put the other task before this one in TASKS.md, or correct Depends on. Commit that."),
+	after(`^tests fail before the change`, "Correct these tests or the code, and commit that. Otherwise nobody can tell later if a test fails because of the task."),
+
+	// The commands of the project.
+	after(`^the (checks|test report) took longer than`, "Run the command yourself to see what takes so long. Correct that, or raise Check timeout in PROJECT.md. "+approveIt),
+	after(`^the (checks|test report) changes? tracked files`, "Let the command write only files that Git ignores, and bring the others back: git restore <file>.").
+		andForTests(judgedAsItWas, revertThem),
+	after(`^the test report is not valid`, "Correct the script of Test report. scripts/test-report.sh of the framework says if its report is valid.").
+		andForTests(judgedAsItWas, revertThem),
+
+	// The tests of a task.
+	after(`^red is not valid: ([0-9a-f]+) does not have the trailer of stage 2$`,
+		"The commit $1 is the only reason, so revert only that commit: git revert --no-edit $1"),
+	after(`^red is not valid`, "production-line-red/ in the Git directory has the evidence.",
+		"If the script of Test report or the Red exceptions of the task are wrong, correct them.", revertThem,
+		"A commit on top does not change that verdict."),
+	after(`the checks pass (without the implementation|on the test commit)$`, "The tests have to fail without the code. See if Check runs them, and what they test.", revertThem),
+	after(`^no commit changes a test`, "See if Test paths in PROJECT.md has the tests of the project.", revertThem),
+	after(`^(no commit with a regression test|the test commit also changes|no fix after the test commit)`,
+		"A fix needs a commit with only its test first, and then one with the correction.", revertThem),
+
+	// What a session did.
+	after(`^the session took longer than`, "Split the task if it is too large, or raise Stage timeout in PROJECT.md. "+approveIt),
+	after(`^the session failed \(exit`, readTheLog),
+	after(`^nothing was committed`, readTheLog, "The next run does the same stage again."),
+	after(`^history was rewritten`, historyRewritten, seen),
+	after(`^the branch changed`, branchChanged),
+	after(`^the Git configuration or a hook changed`, settingsChanged, seen),
+	after(`^changed protected files`, "Look at the change. "+seen+"A task can also permit a gate path under May change.",
+		"If it is wrong: "+revertThem,
+		"If you committed the file yourself after the loop was killed, one more commit on top is enough: git commit --allow-empty -m seen"),
+	after(`^changes hidden from Git`, "Show the files to Git again: git update-index --no-assume-unchanged --no-skip-worktree <file>. Then look at what changed in them."),
+	after(`^(new files that are not committed|uncommitted changes)`, "Commit the files that belong to the work, and remove the others or put them away: git stash --include-untracked."),
+	after(`^a merge was committed`, "Look at what it brought. "+orCorrect+seen),
+	after(`^changed more than its box in TASKS\.md`, "Look at the change in TASKS.md. "+orCorrect+seen),
+	after(`^marked as completed before the implementation`, "The box of the task was ticked together with its tests.", revertThem),
+	after(`^changed tests`, "Stage 3 may not change a test. If the change is right: "+seen, "If it is wrong: "+revertThem),
+	after(`^not marked as completed`, "The session did not finish the task, and the next run goes on with the same stage.",
+		"If the task is done, tick its box in TASKS.md and commit that instead."),
+	after(`^the checks fail`, "Run the command of Check in PROJECT.md to see what fails, correct it and commit that."),
+
+	// The loop itself.
+	after(`^git switch`, "A file that Git does not have is in the way. Move it away, and go back to the branch of the feature: git switch <branch>"),
+	after(`^cannot read the link`, "Correct the link, or remove it."),
+	after(`^(git .* failed|cannot (write|read|apply|commit) )`, linesBefore, "Look if the disk is full, and who owns the files of the project."),
+	after(`^an unexpected error`, "The loop itself failed. "+linesBefore, "If that happens again, it is a problem of the framework."),
+	after(`^interrupted`),
+}
+
+const unexplained = "spl does not know this reason. The log and the reason say what happened."
+
+// find has the steps for a reason, and false if there are none for it.
+func find(all []advice, reason string, tests bool) (steps []string, ok bool) {
+	for _, one := range all {
+		match := one.reason.FindStringSubmatchIndex(reason)
+		if match == nil {
+			continue
+		}
+		steps = one.steps
+		if tests {
+			steps = slices.Concat(steps, one.red)
+		}
+		for i, step := range steps {
+			if i == 0 {
+				steps = slices.Clone(steps)
+			}
+			steps[i] = string(one.reason.ExpandString(nil, step, reason, match))
+		}
+		return steps, true
+	}
+	return []string{unexplained}, false
+}
+
+// causes say what to do about the reason that the agent gives for its failure.
+var causes = map[string]string{
+	"quota":      "The quota of the tool is used up. Wait until there is a new one, or name another tool for the session in RUN.md or with --agent.",
+	"rate_limit": "The tool got too many requests. Wait a few minutes.",
+	"outage":     "The service of the tool did not answer. Try it later, or name another tool for the session in RUN.md or with --agent.",
+	"context":    "The conversation got too long for the model. Make the work smaller, or name another model for the session.",
+	"auth":       "Sign in to the tool in a terminal first, because nobody can do that in a session.",
+}
+
+// cause is the step for it, if the session failed by itself.
+func (e Ended) cause() []string {
+	if step := causes[e.Cause]; step != "" && strings.HasPrefix(e.Reason, "the session failed") {
+		return []string{step}
+	}
+	return nil
+}
+
+// early says if the session did not get to its end. Then what it had committed until then can still be right.
+func (e Ended) early() bool { return earlyEnds.MatchString(e.Reason) }
+
+var earlyEnds = regexp.MustCompile(`^(interrupted$|the session took longer than |the session failed \(exit )`)
+
+func (e Ended) afterLoop(left remains) []string {
+	steps, _ := find(afterTheLoop, e.Reason, e.Stage == Test || e.Stage == FixExecution)
+	if cause := e.cause(); cause != nil { // it says more than the exit code
+		steps = cause
+	}
+	if e.Stage != "" && strings.HasPrefix(e.Reason, "the checks fail") {
+		steps = append(steps, "If the work of the session is wrong: "+revertThem)
+	}
+	switch {
+	case !e.early() || e.Stage == "":
+		steps = append(steps, loopAgain)
+	default:
+		steps = append(steps, left.uncommitted()...)
+		if e.Stage == Test && len(left.tests) > 0 {
+			steps = append(steps, loopAgain+left.goesOn(), "If tests are missing: "+revertThem)
+			break
+		}
+		steps = append(steps, loopAgain+" It first checks what the session did, and then does the stage that is missing.")
+	}
+	return left.fill(steps)
+}
+
+// afterKill is for a loop that did not say how it ended.
+func (e Ended) afterKill(left remains) []string {
+	steps := []string{"The loop did not say how it ended. It was killed, or spl could not listen to it."}
+	steps = append(steps, left.uncommitted()...)
+	once := "Start the loop once before you commit, because it cannot tell your commits from those of the session yet."
+	if e.Stage != Test || len(left.tests) == 0 {
+		return append(steps, once)
+	}
+	return left.fill(append(steps, once+left.goesOn(), "If tests are missing, cancel it there. Then: "+revertThem))
+}
+
+// uncommitted is the step for the files that the session left.
+func (r remains) uncommitted() []string {
+	if len(r.files) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("The session left changes that are not committed: %s. Commit the ones that belong to the task, and remove "+
+		"the others: the loop does not start with them.", strings.Join(r.files, ", "))}
+}
+
+// goesOn says what the loop does with the tests of a stage 2 that did not get to its end.
+func (r remains) goesOn() string {
+	return fmt.Sprintf(" The tests of the task are in Git already (%s). If their red is valid, the loop goes on with stage 3, and does not "+
+		"do stage 2 again.", strings.Join(r.tests, ", "))
+}
+
+// fill puts the commits into the steps.
+func (r remains) fill(steps []string) []string {
+	revert := "Revert the commits of the task, and it starts again with its first stage: git revert --no-edit " + strings.Join(r.commits, " ")
+	if len(r.commits) == 0 {
+		revert = "Revert the commits of the task with git revert, the newest first, and it starts again with its first stage."
+	}
+	for i, step := range steps {
+		steps[i] = strings.ReplaceAll(step, revertThem, revert)
+	}
+	return steps
+}
+
+// takeBackDecisions is for a session that wrote what only a person writes.
+const takeBackDecisions = "Take back what the session did to a decision of yours: git diff shows it, and git restore <file> brings the last commit back."
+
+// afterAStage has the reasons with which spl refuses what a stage without the loop left. A reason can have several of them.
+var afterAStage = []advice{
+	after(`^interrupted$`),
+	after(`^the session took longer than`, "Raise Stage timeout in PROJECT.md if the stage needs more time. "+approveIt),
+	after(`^the session failed \(exit`, readTheLog),
+	after(`^it leaves changes in (.*)`, "Look at what the session left in $1, and take back what you do not want: git restore <file>, or remove a new file."),
+	after(`^spl cannot say what it changed`, "Look at git status and git log yourself, because spl could not compare the project with how it was."),
+	after(`^the Git configuration or a hook changed`, settingsChanged),
+	after(`^the branch changed`, branchChanged),
+	after(`^history was rewritten`, historyRewritten),
+	after(`^nothing was committed`, readTheLog),
+	after(`^changes that are not committed`, "Look at the files that the reason names. Commit what belongs to the work, and take back the rest: git restore <file>."),
+	after(`(^changed protected files|^committed changes that were there|may not commit, but it made)`,
+		"The commits of the session stay, and nothing stops the next stage. Take back what is wrong with git revert, before the next stage goes by it."),
+	after(`may write only `, "Take back the changes in the other files: git restore <file>, or remove a new file."),
+	after(`is no regular file any more$`, "Put a regular file in its place: git restore <file>."),
+	after(`^the session did not write `, readTheLog+" That can be right: stage 5 writes nothing if every finding is invalid, and stage 8 if there is nothing to learn."),
+	after(`had decisions of a person already`, "Take back the change, because the decisions in the file would be lost: git restore <file>. A new review needs a file without decisions."),
+	after(`(only a person decides|only stage 9 sets ENFORCED|took back decisions of a person)`, takeBackDecisions),
+	after(`^[^ ].*:[0-9]+: `, "Correct the line that the reason names."),
+	after(`(still there|still runs?|process)`, "End what is still there, because it can go on changing files."),
+}
+
+func (e Ended) afterStage() []string {
+	switch e.Outcome {
+	case "DONE":
+		return []string{whatIsNext}
+	case "FAILED", "CANCELLED":
+	default:
+		return []string{"Look at what the session left, because nobody checked it: git status and git log.", stageAgain}
+	}
+	steps, explained := e.cause(), false
+	for reason := range strings.SplitSeq(e.Reason, "; ") {
+		found, ok := find(afterAStage, reason, false)
+		if explained = explained || ok; !ok {
+			continue // also a part of a name
+		}
+		for _, step := range found {
+			if !slices.Contains(steps, step) {
+				steps = append(steps, step)
+			}
+		}
+	}
+	if !explained {
+		steps = append(steps, unexplained)
+	}
+	return append(steps, stageAgain)
+}

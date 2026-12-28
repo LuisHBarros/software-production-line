@@ -105,6 +105,9 @@ func (s *Session) ID() string {
 	return s.id
 }
 
+// IsLoop says if it is the loop, and not a stage or a turn.
+func (s *Session) IsLoop() bool { return s.stage == nil }
+
 // over says if everybody can have the last event, and another session can start.
 func (s *Session) over() bool {
 	s.mutex.Lock()

@@ -25,6 +25,10 @@ var (
 	againKey    = bind("r")
 	filterKey   = bind("f")      // on the screen with the metrics
 	commitKey   = bind("ctrl+s") // while a person types why
+	logKey      = bind("l")      // on the home screen
+	cancelKey   = bind("x")
+	yesKey      = bind("y")
+	noKey       = bind("n", "esc")
 
 	pageUpKey    = bind("pgup", "b")
 	pageDownKey  = bind("pgdown", "space")
@@ -75,6 +79,7 @@ var homeHelp = [][2]string{
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
 	{"r", "read the status again"},
+	{"l", "show the log of the session that spl started"},
 	{"esc", "close the help, or go back to the features"},
 	helpOfHelp, helpOfQuit,
 }
@@ -96,6 +101,20 @@ var decisionHelp = [][2]string{
 	{"ctrl+s", "commit with the text that you typed"},
 	{"esc", "leave the text, or go back. It decides nothing"},
 	helpOfHelp, helpOfQuit,
+}
+
+// followHelp is the same for the screen with the log of a session.
+var followHelp = [][2]string{
+	{"x", "cancel the session, after a question. y cancels it, and n or esc does not"},
+	{upKeys, "scroll up"},
+	{downKeys, "scroll down"},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd + ", and follow the log there"},
+	{"esc", goBack + ". The session goes on"},
+	helpOfHelp,
+	{"q or ctrl+c", "quit. If the session runs, spl asks first if it should be cancelled"},
 }
 
 // findingsHelp is the same for the screen with the findings.
@@ -178,8 +197,12 @@ func hint(name, does string) key.Binding {
 func (m model) footer(overflows bool) string {
 	var hints []key.Binding
 	switch {
+	case m.follow.asking:
+		return m.follow.question(m.width)
 	case m.help:
 		hints = append(scrollHint(overflows), hint("?", "close"), quitHint)
+	case m.following:
+		hints = append(m.follow.hints(), helpHint, quitHint)
 	case m.deciding, m.decision.writing != nil:
 		hints = m.decision.hints(overflows)
 	case m.comparing:
@@ -194,9 +217,13 @@ func (m model) footer(overflows bool) string {
 	default:
 		hints = append(m.homeHints(overflows), helpHint, quitHint)
 	}
+	return footerOf(hints, m.width)
+}
+
+func footerOf(hints []key.Binding, width int) string {
 	view := help.New()
 	view.Styles = help.Styles{ShortKey: bold, ShortDesc: faint, ShortSeparator: faint, Ellipsis: faint}
-	view.SetWidth(m.width)
+	view.SetWidth(width)
 	return view.ShortHelpView(hints)
 }
 

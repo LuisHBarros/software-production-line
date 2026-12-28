@@ -1,10 +1,19 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
+	"github.com/LuisHBarros/software-production-line/spl/internal/loop"
 	"github.com/LuisHBarros/software-production-line/spl/internal/session"
+	"github.com/LuisHBarros/software-production-line/spl/internal/store"
+	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
 )
 
 // Session is a stage, a turn of a conversation or a loop that spl started. See session.Session.
@@ -25,7 +34,7 @@ const (
 	EntryWarning  EntryKind = "warning"
 	EntryFailure  EntryKind = "failure" // why a session failed, or why the tests of a task do not count
 	EntryMissed   EntryKind = "missed"  // earlier entries that are gone
-	EntryLog      EntryKind = "log"     // anything else that the loop says
+	EntryLog      EntryKind = "log"     // anything else that is worth a line
 )
 
 // Entry is something that happened in a session, as a person reads it.
@@ -45,11 +54,239 @@ type Ending struct {
 	Problem error // what of the session is still there. Stop can end it
 }
 
-// Follower turns the events of a session into the entries of a log. One goroutine at a time can use it.
-type Follower struct{}
+// unknownOutcome is the one of a session that did not say how it ended.
+const unknownOutcome = string(store.RunUnknown)
+
+// Follower turns the events of a session into the entries of a log. Several goroutines can wait for the next ones: only one
+// of them gets an entry, but all get the ending.
+type Follower struct {
+	directory, feature string
+	session            *Session
+
+	mutex  sync.Mutex // for all that follows
+	seen   int        // how many events
+	ending *Ending    // or nil while the session runs
+
+	agent   bool           // the agent has events, so what the adapter prints says the same again
+	held    []Entry        // what the adapter printed before anybody knows that
+	since   time.Time      // of the first of them
+	printed []Entry        // the last lines of the adapter that are in no entry
+	said    string         // the last texts of the agent
+	running map[string]int // the tools that the agent uses now
+	cause   agents.Cause   // of the last session, if it failed
+	result  *loop.Line     // how it ended, or nil if nobody says it
+	task    string         // of the last event
+	stage   string
+}
+
+const (
+	// patience is how long what an adapter prints waits for an event of its agent.
+	patience = time.Second
+	// lastLines is how many lines of the adapter a person sees after a failure that the agent does not explain.
+	lastLines = 20
+	// lastWords is how much of what the agent said is kept to compare these lines with it.
+	lastWords = 64 << 10
+)
 
 // Follow follows a session from its start on. The feature is its directory from the root of the project, or empty.
-func Follow(directory, feature string, one *Session) *Follower { return &Follower{} }
+func Follow(directory, feature string, one *Session) *Follower {
+	return &Follower{directory: directory, feature: feature, session: one, running: map[string]int{}}
+}
 
-// Next waits until something happens. The ending comes with the last entries, and after it there is nothing more.
-func (f *Follower) Next(ctx context.Context) ([]Entry, *Ending) { return nil, nil }
+// Next waits until something happens. The ending comes with the last entries, and from then on it comes alone.
+func (f *Follower) Next(ctx context.Context) (entries []Entry, ending *Ending) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	for len(entries) == 0 && f.ending == nil && ctx.Err() == nil {
+		events := f.events(ctx)
+		for _, event := range events {
+			entries = append(entries, f.read(event)...)
+			if event.End != nil {
+				entries = append(entries, f.unsaid(event)...)
+				f.ending = f.ends(ctx, *event.End)
+			}
+		}
+		if len(f.held) > 0 && time.Since(f.since) >= patience { // it is an adapter without events
+			entries, f.held = append(entries, f.held...), nil
+		}
+	}
+	return entries, f.ending
+}
+
+// events waits for the next ones, but not longer than what the adapter printed can wait.
+func (f *Follower) events(ctx context.Context) (events []session.Event) {
+	if len(f.held) > 0 {
+		short, cancel := context.WithDeadline(ctx, f.since.Add(patience))
+		defer cancel()
+		ctx = short
+	}
+	events, f.seen = f.session.Next(ctx, f.seen)
+	return events
+}
+
+func (f *Follower) read(event session.Event) []Entry {
+	f.task, f.stage = event.Task, event.Stage
+	switch {
+	case event.Agent != nil:
+		return f.hears(event)
+	case event.Loop != nil:
+		return f.follows(event)
+	case event.Printed != nil:
+		return f.prints(event)
+	case event.Missed > 0:
+		return []Entry{entryOf(event, EntryMissed, fmt.Sprintf("%d earlier events are gone", event.Missed))}
+	}
+	return nil
+}
+
+func entryOf(event session.Event, kind EntryKind, text string) Entry {
+	return Entry{At: event.At, Task: Visible(event.Task), Stage: Visible(event.Stage), Kind: kind, Lines: linesOf(strings.TrimRight(text, "\n"))}
+}
+
+// hears reads an event of the agent.
+func (f *Follower) hears(event session.Event) []Entry {
+	f.agent, f.held = true, nil
+	one := event.Agent
+	entry := func(kind EntryKind, text string) []Entry {
+		if text == "" {
+			return nil
+		}
+		return []Entry{entryOf(event, kind, text)}
+	}
+	switch one.Event {
+	case agents.Started:
+		f.cause = ""
+		if one.Model != "" {
+			return entry(EntryLog, "The agent uses the model "+one.Model)
+		}
+	case agents.Output:
+		f.said += one.Text + "\n"
+		f.said = f.said[max(len(f.said)-lastWords, 0):]
+		return entry(EntryOutput, one.Text)
+	case agents.Tooling:
+		return entry(EntryTool, f.uses(one))
+	case agents.Waiting:
+		return entry(EntryQuestion, one.Text)
+	case agents.Used:
+		return entry(EntryLog, countOf(one.TokensIn)+" tokens in, "+countOf(one.TokensOut)+" out")
+	case agents.Ended:
+		clear(f.running)
+		if f.cause = one.Cause; one.Cause != agents.None && one.Cause != agents.Cancelled {
+			f.said += one.Text + "\n"
+			return entry(EntryFailure, cmp.Or(one.Text, "The agent failed, and does not say why"))
+		}
+	}
+	return nil
+}
+
+// uses is the name of a tool when the agent starts to use it, and nothing at its end. Some only have an end.
+func (f *Follower) uses(one *agents.Event) string {
+	switch {
+	case one.State != agents.Ended:
+		f.running[one.Name]++
+	case f.running[one.Name] > 0:
+		f.running[one.Name]--
+		return ""
+	}
+	return cmp.Or(one.Name, "a tool")
+}
+
+func countOf(tokens *int64) string {
+	if tokens == nil {
+		return "unknown"
+	}
+	return fmt.Sprint(*tokens)
+}
+
+// follows reads what the loop does, or what spl says in its place about a stage.
+func (f *Follower) follows(event session.Event) []Entry {
+	line := event.Loop
+	text := strings.TrimPrefix(line.Text, "ralph: ")
+	kind := EntryLog
+	switch line.Kind {
+	case loop.Result, loop.Usage:
+		f.result = line
+		return nil // the ending has it
+	case loop.Session:
+		kind, text = EntrySession, strings.TrimPrefix(text, "== ")
+	case loop.Red:
+		if kind = EntryRed; !line.Valid {
+			kind = EntryFailure
+		}
+	case loop.Accepted, loop.Finished:
+		kind = EntryAccepted
+	case loop.Warning:
+		kind, text = EntryWarning, strings.TrimPrefix(text, "warning: ")
+	}
+	return []Entry{entryOf(event, kind, text)}
+}
+
+// prints takes a line of the adapter. It waits until it is clear that nothing else says it.
+func (f *Follower) prints(event session.Event) []Entry {
+	entry := entryOf(event, EntryPrinted, *event.Printed)
+	if f.agent {
+		f.printed = append(f.printed, entry)
+		f.printed = f.printed[max(len(f.printed)-lastLines, 0):]
+		return nil
+	}
+	if len(f.held) == 0 {
+		f.since = time.Now()
+	}
+	f.held = append(f.held, entry)
+	return nil
+}
+
+// unsaid has what the adapter printed and the agent did not say, if there can be a reason for a failure in it.
+func (f *Follower) unsaid(event session.Event) []Entry {
+	entries := f.held
+	f.held = nil
+	if event.End.Code == 0 || event.End.Stopped {
+		return entries
+	}
+	for _, entry := range f.printed {
+		if !slices.ContainsFunc(entry.Lines, func(line string) bool { return strings.Contains(f.said, line) }) {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
+}
+
+// ends says how the session ended. What the loop says counts more than what spl asked for, because a session can end by
+// itself right before it is stopped.
+func (f *Follower) ends(ctx context.Context, end session.End) *Ending {
+	ending := &Ending{Outcome: unknownOutcome, Missed: end.Missed, Problem: end.Problem}
+	how := workflow.Ended{Feature: f.feature, Loop: f.session.IsLoop(), Task: f.task, Stage: f.stage, Cause: string(f.cause)}
+	switch {
+	case f.result != nil:
+		ending.Outcome, how.Task, how.Stage, how.Reason = string(f.result.Outcome), f.result.Task, f.result.Stage, f.result.Reason
+		if f.result.Kind == loop.Usage {
+			ending.Outcome = string(store.RunUsage)
+		}
+		ending.Text = strings.TrimPrefix(f.result.Text, "ralph: ")
+	case end.Stopped:
+		ending.Outcome, how.Reason = string(store.RunCancelled), "interrupted"
+	case end.Code == 0 && !how.Loop:
+		ending.Outcome, ending.Text = string(store.RunDone), f.what(how)+" ended"
+	default:
+		ending.Text = fmt.Sprintf("%s ended (exit %d), and spl does not know more", f.what(how), end.Code)
+	}
+	if ending.Outcome == string(store.RunCancelled) {
+		ending.Text = strings.TrimSpace("CANCELLED "+strings.TrimSpace(how.Task+" "+how.Stage)) + ": " + how.Reason
+	}
+	ending.Text = Visible(ending.Text)
+	how.Outcome = ending.Outcome
+	if root, err := rootOf(ctx, f.directory); err == nil {
+		service := workflow.Service{Root: root}
+		for _, step := range service.Recovery(ctx, how) { // it can have names of files
+			ending.Steps = append(ending.Steps, Visible(step))
+		}
+	}
+	return ending
+}
+
+func (f *Follower) what(how workflow.Ended) string {
+	if how.Loop {
+		return "The loop"
+	}
+	return cmp.Or(how.Stage, "The session")
+}

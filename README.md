@@ -337,9 +337,26 @@ stage: read them, and revert what is wrong.
 | `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line, with the finding under it. See [Deciding](#deciding) |
 | `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
+| `l` | Log | What the session does that the app started. See [Following a session](#following-a-session) |
 
 `?` shows all keys of a screen, `esc` goes back and `q` quits. The home screen reads the status again when
 you come back to it, and when you press `r`.
+
+### Following a session
+
+While the app runs the loop or a stage, the log shows what the agent says and uses, the verdicts of the loop and its
+warnings. It goes on at its end, unless you scroll up. `esc` only goes back: the session goes on, and `l` on the home
+screen opens the same log again.
+
+`x` cancels, after one question that only `y` answers with yes. `spl` then ends all processes of the session, which can
+take a few seconds, and the metrics have it as cancelled. While a session runs, `q` and Ctrl+C ask the same question, and
+the app stays open. If you close the terminal or end `spl` with a signal, it cancels the session first.
+
+After every end the log says what you can do now, for example how to revert the commits of a task whose red was rejected.
+If stage 2 ended early after it had committed a test, the next run goes on with stage 3, so the text also says what to do
+if tests are missing. If somebody kills only the loop, its session goes on, and `x` still ends it.
+
+The checks and the test report are not in this log. The log of the attempt in the metrics has what they print.
 
 ### Deciding
 

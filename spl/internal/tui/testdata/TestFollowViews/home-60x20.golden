@@ -1,0 +1,20 @@
+● T01 2-test is running since 00:00:00 • l log
+╭─ Status ─────────────────────────────────────────────────╮
+│ Project bill                                             │
+│ Branch  feature/tips                                     │
+│ Feature .production-line/features/tips                   │
+╰──────────────────────────────────────────────────────────╯
+╭─ Next action ────────────────────────────────────────────╮
+│ 2-test T01                                               │
+│ .production-line/features/tips/TASKS.md:10: T01 is open  │
+╰──────────────────────────────────────────────────────────╯
+╭─ Blockers ───────────────────────────────────────────────╮
+│ ✗ locked: .git/production-line.lock: a loop is running,  │
+│   or a session that outlived it                          │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+d diff • f findings • m metrics • ? help • q quit

@@ -14,7 +14,8 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen, and the findings, the metrics, the diff and the decision that can be over it.
+// model is the home screen, and the findings, the metrics, the diff, the decision and the log of a session that can be
+// over it.
 type model struct {
 	directory     string
 	width, height int
@@ -41,6 +42,9 @@ type model struct {
 	decision  decision
 	alone     bool // there is only that one, and the app ends after it
 	decided   done // the last decision, until the person goes on
+	following bool // the screen is the log of the session, over all others
+	follow    follow
+	first     tea.Cmd // what the app does at its start beside reading the status, or nil
 
 	stopped os.Signal // what ends the app, or nil
 }
@@ -52,7 +56,7 @@ func (m model) Init() tea.Cmd {
 	if m.alone {
 		return m.decision.request()
 	}
-	return m.request()
+	return tea.Batch(m.request(), m.first)
 }
 
 type statusMsg struct {
@@ -128,6 +132,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.diff, _ = m.diff.update(msg)
 		m.metrics = m.metrics.resize(msg.Width, msg.Height)
+		m.follow = m.follow.resize(msg.Width, msg.Height)
 		m = m.fit().scroll(0)
 	case statusMsg:
 		m = m.set(msg)
@@ -143,6 +148,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.setQuestion(msg)
 	case decidedMsg:
 		return m.setDecided(msg)
+	case newsMsg:
+		return m.setNews(msg)
+	case stoppedMsg:
+		m.follow = m.follow.setStopped(msg)
 	case stopMsg:
 		m.stopped = msg.signal
 		return m.quit()
@@ -167,8 +176,10 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.quit()
 	case m.decision.writing != nil: // no other key does something now
 		return m, nil
+	case m.follow.asking:
+		return m.answer(msg)
 	case key.Matches(msg, quitKey) && !typing:
-		return m, tea.Quit
+		return m.leave()
 	case key.Matches(msg, helpKey) && !typing, m.help && key.Matches(msg, backKey):
 		m.help, m.offset = !m.help, 0
 	case !m.help && m.isCovered() && !m.scrollsLines(msg):
@@ -184,7 +195,9 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 // isCovered says if another screen is over the home screen.
-func (m model) isCovered() bool { return m.comparing || m.reviewing || m.measuring || m.deciding }
+func (m model) isCovered() bool {
+	return m.comparing || m.reviewing || m.measuring || m.deciding || m.following
+}
 
 // pressCover handles a key on the screen that is over the home screen. The way back reads the status
 // again, because it can be old by now.
@@ -203,6 +216,9 @@ func (m model) pressCover(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // pressTop handles a key on the one of these screens that the person sees.
 func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	switch {
+	case m.following:
+		m.follow, m.following = m.follow.press(msg)
+		return m, nil
 	case m.deciding:
 		var cmd tea.Cmd
 		m.decision, cmd, m.deciding = m.decision.press(msg)
@@ -230,6 +246,8 @@ func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.read(feature)
 	case key.Matches(msg, againKey):
 		return m.read(m.wanted)
+	case key.Matches(msg, logKey) && m.follow.session != nil:
+		m.following, m.offset = true, 0
 	case key.Matches(msg, diffKey) && m.canCompare():
 		m.comparing, m.offset = true, 0
 		m.diff, cmd = m.diff.open(m.directory, m.status.Feature)
@@ -330,6 +348,7 @@ func (m model) move(by int) model {
 func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
 	var err error
 	switch {
+	case m.following:
 	case m.deciding:
 		err = m.decision.err
 	case m.comparing && m.diff.picker == nil:
