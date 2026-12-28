@@ -37,6 +37,7 @@ func Run(app tea.Model) (decided string, err error) {
 		return "", err
 	}
 	m = m.settle()
+	m.talk.stop()
 	if m.stopped != nil { // what the terminal says after that is no news
 		err = fmt.Errorf("stopped by a signal: %s", m.stopped)
 	}

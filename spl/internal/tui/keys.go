@@ -24,7 +24,8 @@ var (
 	metricsKey  = bind("m")
 	againKey    = bind("r")
 	filterKey   = bind("f")      // on the screen with the metrics
-	commitKey   = bind("ctrl+s") // while a person types why
+	commitKey   = bind(sendKeys) // while a person types why, or a message
+	writeKey    = bind("w")      // in a conversation
 	logKey      = bind("l")      // on the home screen
 	cancelKey   = bind("x")
 	yesKey      = bind("y")
@@ -57,9 +58,10 @@ const (
 	startKeys    = "home or g"
 	endKeys      = "end or G"
 	lastPartKeys = "shift+tab"
+	sendKeys     = "ctrl+s"
 
-	scrollUp    = "scroll up"
-	scrollDown  = "scroll down"
+	oneLineUp   = "scroll up"
+	oneLineDown = "scroll down"
 	onePageUp   = "one page up"
 	onePageDown = "one page down"
 	toTheStart  = "go to the start"
@@ -76,7 +78,7 @@ var (
 var homeHelp = [][2]string{
 	{upKeys, "scroll up, or choose the feature above"},
 	{downKeys, "scroll down, or choose the feature below"},
-	{"enter", "open the chosen feature, or the decision that is next"},
+	{"enter", "open the chosen feature, or what is next: a decision or the conversation with the agent"},
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
@@ -92,15 +94,15 @@ var decisionHelp = [][2]string{
 	{"c", "ask for changes, with a text. The status is PROPOSED then"},
 	{"r", "reject. A plan and requirements need a reason"},
 	{"d", "defer a finding or a learning"},
-	{upKeys, scrollUp},
-	{downKeys, scrollDown},
+	{upKeys, oneLineUp},
+	{downKeys, oneLineDown},
 	{pageUpKeys, onePageUp},
 	{pageDownKeys, onePageDown},
 	{startKeys, toTheStart},
 	{endKeys, toTheEnd},
 	{"tab", "next file"},
 	{lastPartKeys, "file before"},
-	{"ctrl+s", "commit with the text that you typed"},
+	{sendKeys, "commit with the text that you typed"},
 	{"esc", "leave the text, or go back. It decides nothing"},
 	helpOfHelp, helpOfQuit,
 }
@@ -108,8 +110,8 @@ var decisionHelp = [][2]string{
 // followHelp is the same for the screen with the log of a session.
 var followHelp = [][2]string{
 	{"x", "cancel the session, after a question. y cancels it, and n or esc does not"},
-	{upKeys, scrollUp},
-	{downKeys, scrollDown},
+	{upKeys, oneLineUp},
+	{downKeys, oneLineDown},
 	{pageUpKeys, onePageUp},
 	{pageDownKeys, onePageDown},
 	{startKeys, toTheStart},
@@ -117,6 +119,23 @@ var followHelp = [][2]string{
 	{"esc", goBack + ". The session goes on"},
 	helpOfHelp,
 	{"q or ctrl+c", "quit. If the session runs, spl asks first if it should be cancelled"},
+}
+
+// talkHelp is the same for the screen with the conversation.
+var talkHelp = [][2]string{
+	{"enter", "go on: write the request or an answer, let the agent start, or open the decision"},
+	{"w", "write to the agent, also before you decide"},
+	{sendKeys, "send what you typed"},
+	{upKeys, oneLineUp},
+	{downKeys, oneLineDown},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd},
+	{"tab", "next message"},
+	{lastPartKeys, "message before"},
+	{"esc", "leave the text, or go back. The agent goes on until you quit"},
+	helpOfHelp, helpOfQuit,
 }
 
 // findingsHelp is the same for the screen with the findings.
@@ -147,8 +166,8 @@ var metricsHelp = [][2]string{
 
 // attemptHelp is the same for the screen with an attempt.
 var attemptHelp = [][2]string{
-	{upKeys, scrollUp},
-	{downKeys, scrollDown},
+	{upKeys, oneLineUp},
+	{downKeys, oneLineDown},
 	{pageUpKeys, onePageUp},
 	{pageDownKeys, onePageDown},
 	{startKeys, toTheStart},
@@ -207,6 +226,8 @@ func (m model) footer(overflows bool) string {
 		hints = append(m.follow.hints(), helpHint, quitHint)
 	case m.deciding, m.decision.writing != nil:
 		hints = m.decision.hints(overflows)
+	case m.talking:
+		hints = m.talk.hints(overflows)
 	case m.comparing:
 		if m.diff.search.typing {
 			return m.diff.search.line(m.width)

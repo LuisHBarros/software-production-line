@@ -94,6 +94,7 @@ type Turn struct {
 
 	Message string `json:"message"`          // the text of the session, or what the person wrote
 	Feature string `json:"feature,omitzero"` // the directory that the text names, or an earlier one of the conversation
+	Direct  bool   `json:"direct,omitzero"`  // it is in direct-write mode, as an earlier one of the conversation
 	Step    int    `json:"step,omitzero"`    // the step that it took, where the first one is 1
 	Left    int    `json:"left,omitzero"`    // the ID of the process that it left behind
 	Done    bool   `json:"done"`             // it did the work of its stage
@@ -223,7 +224,11 @@ func (a Agent) start(turn Turn, resume string, steps []Step) (Turn, Step, error)
 	taken := 0
 	for _, one := range turns {
 		taken = max(taken, one.Step)
-		if one.Session == turn.Session && turn.Feature == "" {
+		if one.Session != turn.Session {
+			continue
+		}
+		turn.Direct = turn.Direct || one.Direct
+		if turn.Feature == "" {
 			turn.Feature = one.Feature
 		}
 	}

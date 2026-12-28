@@ -216,15 +216,20 @@ func (s *session) talks(resume, message string) int {
 	}
 }
 
-// featureLine is how the prompt of a stage names the directory of the feature.
-var featureLine = regexp.MustCompile(`(?m)^Feature directory: (.+)$`)
+// featureLine is how the prompt of a stage names the directory of the feature. That of stage 0 names the file with the
+// request.
+var featureLine = regexp.MustCompile("(?m)^Feature directory: (.+)$|^Feature request: the one in `(.+)/REQUIREMENTS\\.md`$")
+
+// directWrite is what the text of a session says if the agent has to write its results itself.
+const directWrite = "This session is in direct-write mode."
 
 // play plays one turn. It says if the agent asked something.
 func (s *session) play(resume, message string) (code int, asked bool) {
 	s.turn.Message = message
 	if line := featureLine.FindStringSubmatch(message); line != nil {
-		s.turn.Feature = line[1]
+		s.turn.Feature = cmp.Or(line[1], line[2])
 	}
+	s.turn.Direct = strings.Contains(message, directWrite)
 	var err error
 	s.turn, s.step, err = s.agent.start(s.turn, resume, s.script.Steps)
 	if err != nil {

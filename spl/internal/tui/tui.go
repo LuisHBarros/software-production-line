@@ -14,8 +14,8 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen, and the findings, the metrics, the diff, the decision and the log of a session that can be
-// over it.
+// model is the home screen, and the findings, the metrics, the diff, the conversation, the decision and the log of a session
+// that can be over it.
 type model struct {
 	directory     string
 	width, height int
@@ -38,6 +38,8 @@ type model struct {
 	metrics   metrics
 	comparing bool // the screen is the diff
 	diff      diff
+	talking   bool // the screen is the conversation with an agent, unless the decision is over it
+	talk      talk // it goes on also if the screen is another one
 	deciding  bool // the screen is a decision
 	decision  decision
 	alone     bool // there is only that one, and the app ends after it
@@ -133,6 +135,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diff, _ = m.diff.update(msg)
 		m.metrics = m.metrics.resize(msg.Width, msg.Height)
 		m.follow = m.follow.resize(msg.Width, msg.Height)
+		m.talk = m.talk.resize(msg.Width, msg.Height)
 		m = m.fit().scroll(0)
 	case statusMsg:
 		m = m.set(msg)
@@ -152,6 +155,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.setNews(msg)
 	case stoppedMsg:
 		m.follow = m.follow.setStopped(msg)
+	case talkMsg:
+		return m.setTalk(msg)
 	case stopMsg:
 		m.stopped = msg.signal
 		return m.quit()
@@ -163,6 +168,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.decision, cmd = m.decision.typed(msg)
 			return m, cmd
 		}
+		if m.talking {
+			m.talk, cmd = m.talk.typed(msg)
+			return m, cmd
+		}
 		m.diff, cmd = m.diff.update(msg)
 		return m, cmd
 	}
@@ -170,7 +179,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	typing := m.comparing && m.diff.search.typing || m.deciding && m.decision.typing()
+	typing := m.comparing && m.diff.search.typing || m.deciding && m.decision.typing() ||
+		m.talking && !m.deciding && m.talk.typing()
 	switch {
 	case key.Matches(msg, stopKey):
 		return m.quit()
@@ -196,7 +206,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // isCovered says if another screen is over the home screen.
 func (m model) isCovered() bool {
-	return m.comparing || m.reviewing || m.measuring || m.deciding || m.following
+	return m.comparing || m.reviewing || m.measuring || m.deciding || m.talking || m.following
 }
 
 // pressCover handles a key on the screen that is over the home screen. The way back reads the status
@@ -226,6 +236,8 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 			m = m.fit()
 		}
 		return m, cmd
+	case m.talking:
+		return m.pressTalk(msg)
 	case m.comparing:
 		return m.pressDiff(msg)
 	case m.reviewing:
@@ -238,8 +250,10 @@ func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.decided = done{}
 	switch {
-	case key.Matches(msg, openKey) && m.canDecide():
+	case key.Matches(msg, openKey) && m.canDecide() && !m.goesBack():
 		return m.openDecision()
+	case key.Matches(msg, openKey) && (m.goesBack() || m.canTalk()):
+		return m.openTalk()
 	case key.Matches(msg, openKey) && m.choosing():
 		feature := m.status.Features[m.cursor]
 		m.status, m.offset = nil, 0
@@ -315,6 +329,9 @@ func (m model) pressDiff(msg tea.KeyPressMsg) (model, tea.Cmd) {
 
 // setQuestion also reads the findings again if one has the ID of another by now, for the way back to them.
 func (m model) setQuestion(msg questionMsg) (model, tea.Cmd) {
+	if m.talking && msg.question != nil {
+		msg.question.InConversation()
+	}
 	m.decision = m.decision.set(msg)
 	if msg.asked != m.decision.asked || !errors.Is(m.decision.err, errAnother) {
 		return m, nil
@@ -351,6 +368,8 @@ func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
 	case m.following:
 	case m.deciding:
 		err = m.decision.err
+	case m.talking:
+		err = m.talk.err
 	case m.comparing && m.diff.picker == nil:
 		err = m.diff.err
 	case m.comparing:

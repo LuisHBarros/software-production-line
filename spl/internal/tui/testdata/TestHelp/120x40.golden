@@ -1,7 +1,7 @@
 ╭─ Keys ───────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ ↑ or k       scroll up, or choose the feature above                                                                  │
 │ ↓ or j       scroll down, or choose the feature below                                                                │
-│ enter        open the chosen feature, or the decision that is next                                                   │
+│ enter        open the chosen feature, or what is next: a decision or the conversation with the agent                 │
 │ d            show what the feature changes                                                                           │
 │ f            show what the review found                                                                              │
 │ m            show the metrics of the feature, or of the project                                                      │

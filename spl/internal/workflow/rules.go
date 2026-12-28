@@ -64,7 +64,29 @@ func (f *facts) requirements() (NextAction, bool) {
 		return is(Requirements, "", at(status.Source, "the Status is %s, and there are no acceptance criteria",
 			orMissing(status.Text)))
 	}
+	if commit := f.sentBack(requirementsName); commit != "" {
+		return is(Requirements, "", at(status.Source, "changes were requested in %.7s", commit))
+	}
 	return decide(status.Source, theStatus, notApproved(status))
+}
+
+// sentBack is the commit in which a person asked for changes to the first of these files, if there is no new version since
+// then, and otherwise empty. All of them belong to one decision.
+func (f *facts) sentBack(names ...string) string {
+	var files []string
+	for _, name := range names {
+		if !f.isCommitted(f.name(name)) {
+			return ""
+		}
+		file, _ := f.inProject(f.name(name))
+		files = append(files, file)
+	}
+	last, there, err := f.repository.Last(files...)
+	f.keep(err)
+	if !there || !slices.Contains(artifacts.RequestedIn(last.Message), files[0]) {
+		return ""
+	}
+	return last.SHA
 }
 
 // planning has the rules for stage 1 and the approval of the plan.
@@ -80,10 +102,13 @@ func (f *facts) planning() (NextAction, bool) {
 		return is(Plan, "", f.name("TASKS.md")+": there are no tasks")
 	case f.Plan.Status.Text == rejected:
 		return is(Plan, "", isRejected(f.Plan.Status))
-	case f.Plan.Status.Text != approved:
-		return decide(f.Plan.Status.Source, theStatus, notApproved(f.Plan.Status))
+	case f.Plan.Status.Text == approved:
+		return goOn()
 	}
-	return goOn()
+	if commit := f.sentBack(planName, tasksName); commit != "" {
+		return is(Plan, "", at(f.Plan.Status.Source, "changes were requested in %.7s", commit))
+	}
+	return decide(f.Plan.Status.Source, theStatus, notApproved(f.Plan.Status))
 }
 
 // openTask has the rule for stages 2 and 3. Until the last T task is done, the loop takes the open

@@ -321,7 +321,7 @@ spl metrics --feature .production-line/features/bookmarks
 spl metrics --export csv > ~/metrics.csv
 ```
 
-Only what you committed is decided. So for stages 4, 5 and 7 to 9, `spl status` also names `PROJECT.md`, the plan and the
+Only what you committed is decided. So for the stages that the loop does not run, `spl status` also names `PROJECT.md`, the plan and the
 other files that the stage goes by if they are not as in the last commit. Stage 9 commits, so it also waits until your
 own changes to files in Git are committed or put away. If stage 9 fails, its commits stay, and nothing stops the next
 stage: read them, and revert what is wrong.
@@ -336,11 +336,65 @@ stage: read them, and revert what is wrong.
 | `d` | Diff | What the feature changes, or the difference between two other points |
 | `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line, with the finding under it. See [Deciding](#deciding) |
 | `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
+| `enter` | Conversation | The one with the agent about the requirements and the plan, if that is the next step. See [Planning](#planning) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
 | `l` | Log | What the session does that the app started. See [Following a session](#following-a-session) |
 
 `?` shows all keys of a screen, `esc` goes back and `q` quits. The home screen reads the status again when
 you come back to it, and when you press `r`.
+
+### Planning
+
+You can do stages 0 and 1 in one conversation with the agent, without leaving `spl`. For a new feature, make its branch and
+its directory, and press `enter` on the home screen:
+
+```sh
+git switch -c feature/bookmarks
+mkdir -p .production-line/features/bookmarks
+spl
+```
+
+Before the first session starts, the screen shows the tool, the model and the effort with
+[the rule for each](#which-agent-runs-a-session). They stay the same for the whole conversation.
+
+1. Write your request, and send it with `ctrl+s`. `spl` puts your words into `REQUIREMENTS.md` first, and no session may
+   change them.
+2. The agent answers, or asks something. `enter` opens the text for your next message.
+3. Once `REQUIREMENTS.md` is complete, `enter` opens [the decision](#deciding). If you ask for changes, the agent gets your
+   text at once. If you approve, it gets stage 1 and writes `PLAN.md` and `TASKS.md`.
+4. You decide about the plan in the same way. Its approval ends the conversation.
+
+**Nothing that you or the agent write in the conversation is an approval.** Only the key on the screen of the decision is
+one. If a session sets the `Status` itself, changes your request or other files, or commits, `spl` says so and does not go
+on to the next stage. After a commit, or a change of the branch or the settings of Git, it starts no turn until you have
+looked at that: take it back, or make a commit on top.
+
+As long as a commit of such a session is the last one, it is also a blocker of the next action (`unseen`). Until you have
+looked at it, you can decide nothing, and `spl loop` does not start. This holds for each of its commits, so also if you take
+back only some of them, go to another branch, or move them with `git rebase` or `git cherry-pick`. The message names the
+commit to go back to. If nothing is wrong, `git commit --allow-empty -m "I have seen it"` is enough. `ralph.sh` alone does
+not know it, so look before you start that. `spl` does not see a commit that a session makes in another worktree.
+
+If a version is missing or not complete, the next action stays where it is, and the screen says what is missing. The agent
+goes on when you leave the screen with `esc`, and stops when you quit `spl`. As long as the conversation is open, `enter` on
+the home screen leads back to it, also for a decision. If a session fails, nobody knows if it has read
+your message, so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
+files have. `spl` records every turn as a session of its stage.
+
+After a new start, `spl` knows only the files, the commits and which of them a session made:
+
+- If `spl` was killed during a session (`kill -9`, or the computer went off), it does not know a commit of that session. So
+  read `git log` before you go on.
+- If a session changed your request and you quit before your next message, the changed words count as yours. So read the
+  request again before you approve the requirements.
+- If you approved new requirements and quit before the new plan was there, an old plan that is `APPROVED` counts again.
+  Send it back with `spl decide <PLAN.md> Status PROPOSED`. Then the conversation goes on with stage 1.
+
+An adapter whose agent cannot go on with a conversation turn by turn gets the whole terminal, and `spl` says that before.
+You talk with the agent on its own screen, and are back in `spl` once you leave it. Then you decide there as above, and the
+next stage is a new session. The `Stage timeout` does not end an agent while it has the terminal, because you would lose
+the conversation while you write. If the adapter can do neither, `spl` names it and starts nothing. `RUN.md` or
+[your own default](#which-agent-runs-a-session) can choose another tool for `Planning`.
 
 ### Following a session
 
@@ -356,7 +410,8 @@ After every end the log says what you can do now, for example how to revert the 
 If stage 2 ended early after it had committed a test, the next run goes on with stage 3, so the text also says what to do
 if tests are missing. It also names the files that a session left, and how to put them away, because the loop does not
 start with them. If a merge is among the commits of a session, the text goes back to the commit before the session in place
-of a revert, keeps everything in another branch first, and says how your own commits come back. If somebody kills only the loop, its session goes on, and `x` still ends it.
+of a revert, keeps everything in another branch first, and says how your own commits come back. If somebody kills only the
+loop, its session goes on, and `x` still ends it.
 
 What an adapter without events prints is in this log too, and so is what the checks print after it. With events, the
 checks and the test report show there only after a failure, with their last lines. The log of the attempt in the metrics
@@ -400,7 +455,8 @@ artifact check or a hook fails, if a hook changes a file of the commit, if someb
 you stop `spl` with Ctrl+C, close the terminal or end it with a signal. If the project has a hook for commits, Git has
 to be 2.36 or newer.
 
-Each version of a plan that you approved, sent back or rejected is a commit, and the loop starts only with an approved
+After a request for changes, stage 0 or 1 is the next step again until there is a new version. Each version of a plan that
+you approved, sent back or rejected is a commit, and the loop starts only with an approved
 one.
 
 ### Which agent runs a session

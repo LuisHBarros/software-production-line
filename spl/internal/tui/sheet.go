@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
@@ -121,6 +124,30 @@ func (s *sheet) view(top, rows, chosen int) string {
 
 // lastTop is the first line of the last page.
 func (s *sheet) lastTop(rows int) int { return max(s.height-rows, 0) }
+
+// scrolled is the first line on a screen of this many rows after a key.
+func (s *sheet) scrolled(offset, rows int, msg tea.KeyPressMsg) int {
+	last := s.lastTop(rows)
+	switch {
+	case key.Matches(msg, upKey):
+		offset--
+	case key.Matches(msg, downKey):
+		offset++
+	case key.Matches(msg, pageUpKey):
+		offset -= rows
+	case key.Matches(msg, pageDownKey):
+		offset += rows
+	case key.Matches(msg, startKey):
+		offset = 0
+	case key.Matches(msg, endKey):
+		offset = last
+	case key.Matches(msg, nextHunkKey):
+		offset = s.nextBox(offset)
+	case key.Matches(msg, lastHunkKey):
+		offset = s.lastBox(offset)
+	}
+	return min(max(offset, 0), last)
+}
 
 // nextBox is the line of the next title after a line, or the same line if there is none.
 func (s *sheet) nextBox(line int) int {

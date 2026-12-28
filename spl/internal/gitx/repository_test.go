@@ -91,6 +91,42 @@ func TestFileOfACommit(t *testing.T) {
 	}
 }
 
+func TestTheLastCommitOfAFile(t *testing.T) {
+	root := testrepo.New(t, "go")
+	write(t, root, "a*.txt", "")
+	git(t, root, "add", "-A")
+	commit(t, root, "one")
+	write(t, root, "ab.txt", "")
+	git(t, root, "add", "-A")
+	second := commit(t, root, "two\n\nWhy: so")
+	git(t, root, "rm", "-q", ":(literal)a*.txt") // or it is a pattern for the other one too
+	third := commit(t, root, "three")
+	write(t, root, "ac.txt", "")
+	git(t, root, "add", "ac.txt")
+	commit(t, root, "four") // fits the pattern a*.txt, and is not that file
+	write(t, root, "new.txt", "")
+	for name, test := range map[string]struct {
+		files []string
+		want  string
+	}{
+		"one file":            {[]string{"ab.txt"}, second},
+		"a file that is gone": {[]string{"a*.txt"}, third},
+		"the last one of two": {[]string{"ab.txt", "a*.txt"}, third},
+		"a new file":          {[]string{"new.txt"}, ""},
+	} {
+		last, there, err := gitx.Repository{Root: root}.Last(test.files...)
+		if err != nil || last.SHA != test.want || there != (test.want != "") {
+			t.Errorf("%s: %+v, %t and %v, want %q", name, last, there, err, test.want)
+		}
+	}
+	if last, _, _ := (gitx.Repository{Root: root}).Last("ab.txt"); strings.TrimSpace(last.Message) != "two\n\nWhy: so" {
+		t.Errorf("the message is %q", last.Message)
+	}
+	if _, _, err := (gitx.Repository{Root: t.TempDir()}).Last("ab.txt"); err == nil {
+		t.Error("a directory without Git has a last commit")
+	}
+}
+
 func TestFilesOfACommit(t *testing.T) {
 	root := testrepo.New(t, "go")
 	before, err := gitx.Repository{Root: root}.Files("HEAD")
