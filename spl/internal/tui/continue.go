@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
@@ -272,40 +273,44 @@ func (s step) arrange() step {
 func (s step) newSheet() *sheet {
 	all := &sheet{width: max(s.width, narrowest)}
 	width := inner(all.width)
+	box := func(title string, style lipgloss.Style, mark string, texts ...string) {
+		if len(texts) == 0 {
+			return
+		}
+		all.box(title, func() {
+			for _, text := range texts {
+				all.lines(entry(style, mark, text, width)...)
+			}
+		})
+	}
 	if s.refused != "" {
-		all.box("Nothing was started", func() { all.lines(entry(bad, "✗ ", s.refused, width)...) })
+		box("Nothing was started", bad, "✗ ", s.refused)
 	}
 	next := s.next()
 	if next == nil {
 		return all
 	}
 	all.box("Next action", func() { all.lines(app.Wrap(next.Reason, width)...) })
-	if len(next.Blockers) > 0 {
-		all.box("What stops it", func() {
-			for _, blocker := range next.Blockers {
-				all.lines(entry(bad, "✗ ", blocker.Kind+": "+blocker.Reason, width)...)
-			}
-		})
+	var blockers []string
+	for _, blocker := range next.Blockers {
+		blockers = append(blockers, blocker.Kind+": "+blocker.Reason)
 	}
-	if len(s.plan.Warnings) > 0 {
-		all.box("Before you start it", func() {
-			for _, one := range s.plan.Warnings {
-				all.lines(entry(accent, "! ", one, width)...)
-			}
-		})
-	}
+	box("What stops it", bad, "✗ ", blockers...)
+	box("Before you start it", accent, "! ", s.plan.Warnings...)
 	for _, one := range s.plan.Sessions {
-		all.box(app.Visible(one.Session), func() {
-			for i, route := range one.Candidates {
-				mark := "fallback "
-				if i == 0 {
-					mark = "agent    "
-				}
-				all.lines(entry(faint, mark, app.RouteText(route), width)...)
-			}
-		})
+		all.box(app.Visible(one.Session), func() { all.lines(agentsOf(one, width)...) })
 	}
 	return all
+}
+
+// agentsOf has the route of a session, and then its fallbacks.
+func agentsOf(session app.RoutePreview, width int) (lines []string) {
+	mark := "agent    "
+	for _, route := range session.Candidates {
+		lines = append(lines, entry(faint, mark, app.RouteText(route), width)...)
+		mark = "fallback "
+	}
+	return lines
 }
 
 // rows is what the title and the footer leave.

@@ -241,18 +241,49 @@ func TestOnlyAPersonContinues(t *testing.T) {
 }
 
 // unseenBy says if Continue names a commit of an agent and starts nothing.
-func (a alone) unseenBy(want bool) {
+func (a alone) unseenBy() {
 	a.Helper()
-	a.blocked(want)
+	a.blocked(true)
 	step := a.plans()
-	if want && len(step.Sessions) > 0 {
+	if len(step.Sessions) > 0 {
 		a.Errorf("Continue would start %q", sessionsOf(step))
 	}
-	if _, err := a.starts(workflow.Discovery); want && (err == nil || !strings.Contains(err.Error(), seen)) {
+	if _, err := a.starts(workflow.Discovery); err == nil || !strings.Contains(err.Error(), seen) {
 		a.Errorf("project-discovery: the error is %v, want one with %q", err, seen)
 	}
-	if err := a.loops(goTips); want && (err == nil || !strings.Contains(err.Error(), seen)) {
+	if err := a.loops(goTips); err == nil || !strings.Contains(err.Error(), seen) {
 		a.Errorf("the loop: the error is %v, want one with %q", err, seen)
+	}
+}
+
+// commitsIn lets the agent commit twice in this stage, which spl does not accept. It has the commits before and after that.
+func commitsIn(t *testing.T, stage string) (a alone, start, end string) {
+	t.Helper()
+	a = goingOn(t, testagent.Step{Commits: true, Writes: map[string]string{goPlan: "# Plan\n\n- Status: APPROVED\n", "new.go": "package bill\n"}},
+		testagent.Step{Stage: workflow.Discovery, Hangs: true})
+	if stage == workflow.Review {
+		a.built()
+	}
+	if stage == workflow.ApplyLearning {
+		a.write(goLearnings, text(t, "../testagent/testdata/go/8-learn/LEARNINGS.md"))
+		a.decide(goLearnings, isProposed, isApproved)
+	}
+	goes := a.afterItsCommit("git commit -q --allow-empty -m 'a second commit'")
+	defer goes()
+	start = a.says("rev-parse", "HEAD")
+	if end := a.runs(stage); end.Failed == nil {
+		t.Fatalf("%s: the end is %+v", stage, end)
+	}
+	return a, start, a.says("rev-parse", "HEAD")
+}
+
+// does runs some Git commands with ; between them.
+func (a alone) does(commands string) {
+	a.Helper()
+	for command := range strings.SplitSeq(commands, ";") {
+		if command != "" {
+			a.git(strings.Fields(command)...)
+		}
 	}
 }
 
@@ -260,23 +291,8 @@ func (a alone) unseenBy(want bool) {
 // and also after a new start of spl. The database has them, and nothing else does.
 func TestNothingGoesOnFromACommitOfAStage(t *testing.T) {
 	for name, stage := range map[string]string{"stage 4": workflow.Review, "stage 7": workflow.Verification, "stage 9": workflow.ApplyLearning} {
-		a := goingOn(t, testagent.Step{Commits: true, Writes: map[string]string{goPlan: "# Plan\n\n- Status: APPROVED\n", "new.go": "package bill\n"}},
-			testagent.Step{Stage: workflow.Discovery, Hangs: true})
-		if stage == workflow.Review {
-			a.built()
-		}
-		if stage == workflow.ApplyLearning {
-			a.write(goLearnings, text(t, "../testagent/testdata/go/8-learn/LEARNINGS.md"))
-			a.decide(goLearnings, isProposed, isApproved)
-		}
-		k := &talk{alone: a}
-		goes := k.afterItsCommit("git commit -q --allow-empty -m 'a second commit'")
-		start := a.says("rev-parse", "HEAD")
-		if end := a.runs(stage); end.Failed == nil {
-			t.Fatalf("%s: the end is %+v", name, end)
-		}
-		goes()
-		branch, end := a.says("symbolic-ref", "--short", "HEAD"), a.says("rev-parse", "HEAD")
+		a, start, end := commitsIn(t, stage)
+		branch := a.says("symbolic-ref", "--short", "HEAD")
 		for way, test := range map[string]struct {
 			does   string
 			unseen bool
@@ -292,13 +308,9 @@ func TestNothingGoesOnFromACommitOfAStage(t *testing.T) {
 				inside := alone{repo{t, a.root}, a.agent}
 				inside.git("switch", "-q", branch)
 				inside.git("reset", "-q", "--hard", end)
-				for command := range strings.SplitSeq(test.does, ";") {
-					if command != "" {
-						inside.git(strings.Fields(command)...)
-					}
-				}
+				inside.does(test.does)
 				if test.unseen {
-					inside.unseenBy(true)
+					inside.unseenBy()
 				} else {
 					inside.blocked(false)
 				}
