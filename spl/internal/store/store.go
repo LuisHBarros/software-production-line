@@ -353,6 +353,12 @@ func (s *Store) Events(ctx context.Context, run int64) ([]Event, error) {
 		selectID+eventColumns+" FROM events WHERE run_id = ? ORDER BY id", run)
 }
 
+// EventsOf has the events of this kind from all runs, in the order in which they were added.
+func (s *Store) EventsOf(ctx context.Context, kind string) ([]Event, error) {
+	return list(ctx, s.db, func(event *Event) []any { return append([]any{&event.ID}, event.fields()...) },
+		selectID+eventColumns+" FROM events WHERE kind = ? ORDER BY id", kind)
+}
+
 // AddIntervention adds an intervention and sets its ID. If the database has one with the same feature, kind
 // and ref already, that one stays as it is, and the ID is its ID.
 func (s *Store) AddIntervention(ctx context.Context, intervention *Intervention) error {

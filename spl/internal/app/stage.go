@@ -272,6 +272,9 @@ func (w *stageWatcher) End(end session.End) ([]loop.Line, session.End) {
 	if outcome == store.Cancelled {
 		line.Outcome = store.RunCancelled
 	}
+	if w.recorder != nil && err == nil && !movedIn(left).isNothing() {
+		w.recorder.Says(loop.Line{Kind: movedKind, Text: movedIn(left).text()}, time.Now())
+	}
 	if end.Missed = w.missed; w.recorder != nil {
 		end.Missed = w.recorder.Ended(outcome, line, head, end.Code, time.Now())
 	}

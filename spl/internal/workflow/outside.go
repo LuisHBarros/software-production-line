@@ -46,6 +46,9 @@ type Left struct {
 	Missing  string   // what the session had to leave and did not, or empty
 	History  bool     // it changed the commits, the branch or the settings of Git
 	Request  string   // what a turn of stage 0 left of the request
+	// Made are the commits of a turn, which may not make any. Start is where HEAD was before it.
+	Made  []string
+	Start string
 }
 
 // ofAFeature has the artifacts of a feature.
@@ -287,6 +290,7 @@ func (o *Outside) Left() (*Left, error) {
 		o.written(changes, left, add)
 	}
 	if o.turn {
+		left.Start, left.Made = o.before.Head, changes.Made
 		return left, o.ofATurn(left, add)
 	}
 	for _, name := range common(o.decided, left.Files) {
@@ -349,9 +353,15 @@ func (o *Outside) keeps(name string) bool {
 
 // written is about a stage that only writes its files.
 func (o *Outside) written(changes *gitx.Changes, left *Left, add problems) {
-	if len(changes.Commits) > 0 {
+	made := slices.Clone(changes.Commits)
+	for _, commit := range changes.Made { // also if they are not on this branch
+		if !slices.Contains(made, commit) {
+			made = append(made, commit)
+		}
+	}
+	if len(made) > 0 {
 		var short []string
-		for _, commit := range changes.Commits {
+		for _, commit := range made {
 			short = append(short, commit[:7])
 		}
 		add("%s may not commit, but it made %s%s", o.Stage, strings.Join(short, ", "), with(changes.Committed))

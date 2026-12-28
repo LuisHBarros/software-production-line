@@ -51,9 +51,10 @@ type Conversation struct {
 	planned string  // the last commit of the plan when stage 0 began, or empty
 	last    string  // the stage of the last turn
 	stuck   *stuck  // what a turn did with Git until a person has looked at it, or nil
+	moved   []moved // the turns that moved HEAD, also those of earlier conversations
 }
 
-// stuck is a turn that committed, or changed the branch or the settings of Git.
+// stuck is a turn that changed the branch or the settings of Git.
 type stuck struct {
 	at     place             // where it left HEAD
 	before *workflow.Outside // knows how it was before the turn, or nil if that was before this start of spl
@@ -141,14 +142,11 @@ func (c *Conversation) open(ctx context.Context, start ConversationStart) (err e
 
 // remember looks if an earlier conversation left a commit that nobody has looked at. The warning says that nobody knows it.
 func (c *Conversation) remember(ctx context.Context) (warnings []string) {
-	at, _ := headOf(c.root) // an error comes again with the next question to Git
-	unknown, err := nothingUnseen(ctx, c.root)
+	turns, err := recordedTurns(ctx, c.root)
 	if err != nil {
-		c.stuck = &stuck{at: at}
+		return []string{c.secrets.Text(cannotSay(err))}
 	}
-	if unknown != "" {
-		return []string{c.secrets.Text(unknown)}
-	}
+	c.moved = turns
 	return nil
 }
 
@@ -191,6 +189,9 @@ func (c *Conversation) learn() {
 	left := turn.watcher.left
 	if left == nil {
 		return
+	}
+	if turned := movedIn(left); !turned.isNothing() {
+		c.moved = append(c.moved, turned)
 	}
 	if left.History {
 		at, _ := headOf(c.root) // an error comes again with the next question to Git
@@ -309,6 +310,9 @@ func (c *Conversation) news(file artifact) string {
 
 // isStuck is an error if the last turn did something with Git and nobody has looked at that. The loop has the same rule.
 func (c *Conversation) isStuck() error {
+	if err := lastUnseen(c.root, c.moved); err != nil {
+		return err
+	}
 	if c.stuck == nil {
 		return nil
 	}
@@ -317,7 +321,7 @@ func (c *Conversation) isStuck() error {
 		return err
 	}
 	if c.stuck.at == now && !c.stuck.isTakenBack() {
-		return errors.New("the last turn made a commit, or changed the branch or the settings of Git, which it may not do. " + lookAtIt)
+		return errors.New("the last turn changed the branch or the settings of Git, which it may not do. " + lookAtIt)
 	}
 	c.stuck = nil
 	return nil

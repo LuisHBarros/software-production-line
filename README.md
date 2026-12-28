@@ -366,9 +366,13 @@ Before the first session starts, the screen shows the tool, the model and the ef
 **Nothing that you or the agent write in the conversation is an approval.** Only the key on the screen of the decision is
 one. If a session sets the `Status` itself, changes your request or other files, or commits, `spl` says so and does not go
 on to the next stage. After a commit, or a change of the branch or the settings of Git, it starts no turn until you have
-looked at that: take it back, or make a commit on top. A commit is also a blocker of the next action (`unseen`). Until
-you have looked at it, you can decide nothing, and `spl loop` does not start. If nothing is wrong,
-`git commit --allow-empty -m "I have seen it"` is enough. `ralph.sh` alone does not know it, so look before you start that.
+looked at that: take it back, or make a commit on top.
+
+As long as a commit of such a session is the last one, it is also a blocker of the next action (`unseen`). Until you have
+looked at it, you can decide nothing, and `spl loop` does not start. This holds for each of its commits, so also if you take
+back only some of them, go to another branch, or move them with `git rebase` or `git cherry-pick`. The message names the
+commit to go back to. If nothing is wrong, `git commit --allow-empty -m "I have seen it"` is enough. `ralph.sh` alone does
+not know it, so look before you start that. `spl` does not see a commit that a session makes in another worktree.
 
 If a version is missing or not complete, the next action stays where it is, and the screen says what is missing. The agent
 goes on when you leave the screen with `esc`, and stops when you quit `spl`. As long as the conversation is open, `enter` on
@@ -376,7 +380,7 @@ the home screen leads back to it, also for a decision. If a session fails, nobod
 your message, so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
 files have. `spl` records every turn as a session of its stage.
 
-After a new start, `spl` knows only the files, the commits and which commit a session left:
+After a new start, `spl` knows only the files, the commits and which of them a session made:
 
 - If `spl` was killed during a session (`kill -9`, or the computer went off), it does not know a commit of that session. So
   read `git log` before you go on.
