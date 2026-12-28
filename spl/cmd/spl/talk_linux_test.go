@@ -45,9 +45,21 @@ type window struct {
 // starting opens the conversation about a new feature, with an agent that can only use the whole terminal.
 func starting(t *testing.T, steps ...testagent.Step) (window *window, project string, agent testagent.Agent) {
 	t.Helper()
+	window, project, agent = opened(t, map[string]string{"interactive": "screen", "resume": "no"}, steps...)
+	window.waitFor(afterIt)
+	window.waitFor("ctrl+s send")
+	window.types("Split a tip.")
+	return window, project, agent
+}
+
+// opened is the conversation about a new feature. The agent uses the terminal roughly, as real ones do.
+func opened(t *testing.T, supports map[string]string, steps ...testagent.Step) (window *window, project string, agent testagent.Agent) {
+	t.Helper()
 	path := build(t)
 	adapters, agent := simulated(t, testagent.Script{Fixture: "go", Steps: steps, Limit: 60,
-		Tools: map[string]map[string]string{"first": {"interactive": "screen", "resume": "no"}}}, "first")
+		Tools: map[string]map[string]string{"first": supports}}, "first")
+	adapters["first"] = strings.Replace(adapters["first"], "\nexec ",
+		"\n[ \"$PL_INTERACTIVE$PL_DRY_RUN$PL_CAPABILITIES\" != screen ] || stty -echo -opost </dev/tty\nexec ", 1)
 	lineWith(t, adapters)
 	project = testrepo.New(t, "go")
 	gitIn(t, project, "switch", "-q", "-c", "feature/tips")
@@ -60,9 +72,6 @@ func starting(t *testing.T, steps ...testagent.Step) (window *window, project st
 	window = inWindow(t, project, path)
 	window.waitFor("enter opens the conversation")
 	window.types("\r")
-	window.waitFor(afterIt)
-	window.waitFor("ctrl+s send")
-	window.types("Split a tip.")
 	return window, project, agent
 }
 
@@ -151,12 +160,14 @@ func turnsOf(t *testing.T, agent testagent.Agent) []testagent.Turn {
 // The agent has the terminal until its end, also after Ctrl+Z. Then the person decides in spl, as after a turn.
 func TestAnAgentWithTheWholeTerminal(t *testing.T) {
 	w, project, agent := starting(t, testagent.Step{Asks: question})
+	changes(t, project, ".production-line/PROJECT.md", "- Check: ", "- Stage timeout: 1s\n- Check: ", "a short limit")
 	w.types(controlS)
 	w.waitFor(question)
+	time.Sleep(1500 * time.Millisecond) // the person thinks for longer than a turn may take
 	w.types(controlZ)
 	w.types("Yes.\r")
 	w.waitFor(afterIt)
-	w.waitFor("Read it and decide")
+	w.waitFor("Read it and decide. You can also ask")
 	w.types("\r")
 	w.waitFor("approve • ")
 	w.types("a")
@@ -191,6 +202,37 @@ func TestStopAnAgentWithTheWholeTerminal(t *testing.T) {
 	w.types("q")
 	if err := w.ends(); err != nil {
 		t.Errorf(endedWith, err)
+	}
+}
+
+// Nobody would hear the agent after the end of spl, so it ends too, however spl ends and whatever is on the screen.
+func TestTheEndStopsTheAgent(t *testing.T) {
+	for name, ends := range map[string]func(w *window){
+		"q":           func(w *window) { w.types("q") },
+		"ctrl+c":      func(w *window) { w.types(controlC) },
+		"q from home": func(w *window) { w.types("\x1b"); w.waitFor("The agent works on "); w.types("q") },
+		"a signal": func(w *window) {
+			if err := w.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				w.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, project, agent := opened(t, nil, testagent.Step{Hangs: true, Leaves: true})
+			w.waitFor("ctrl+s send")
+			w.types("Split a tip." + controlS)
+			w.waitFor("The agent works")
+			w.hasStarted(agent)
+			ends(w)
+			if err := w.ends(); (err != nil) != (name == "a signal") {
+				t.Errorf(endedWith, err)
+			}
+			if left := turnsOf(t, agent)[0].Left; left == 0 || isRunning(left) {
+				t.Errorf("the process %d of the agent goes on", left)
+			}
+			found := onlyRecord(t, project)
+			expect(t, "the attempt", known(found.attempts[0].Outcome), "cancelled")
+		})
 	}
 }
 

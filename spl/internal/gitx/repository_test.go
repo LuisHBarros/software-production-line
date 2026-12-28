@@ -101,6 +101,9 @@ func TestTheLastCommitOfAFile(t *testing.T) {
 	second := commit(t, root, "two\n\nWhy: so")
 	git(t, root, "rm", "-q", ":(literal)a*.txt") // or it is a pattern for the other one too
 	third := commit(t, root, "three")
+	write(t, root, "ac.txt", "")
+	git(t, root, "add", "ac.txt")
+	commit(t, root, "four") // fits the pattern a*.txt, and is not that file
 	write(t, root, "new.txt", "")
 	for name, test := range map[string]struct {
 		files []string

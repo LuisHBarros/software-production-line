@@ -23,6 +23,7 @@ const (
 	toTalk    = "enter opens the conversation"
 	canDecide = "enter decide"
 	manyTurns = "there are %d turns"
+	stillOpen = "enter goes back to it"
 )
 
 // planned is the Go fixture with a new feature, and with an agent that plays these steps. The person sits at a terminal.
@@ -185,11 +186,14 @@ func TestARejectionInAConversation(t *testing.T) {
 	p.press(enter)
 	contains(t, turns(t, agent)[1].Message, "I reject `"+requirementsFile+"`", "Another feature first.")
 
-	// A decision from the home screen gets into the same conversation.
-	p.press(escape, enter, letter('r'))
-	p.says("Not now.")
-	contains(t, p.screen(), toTalk)
+	// The home screen leads back to the conversation, and the decision is made there.
+	p.press(escape)
+	contains(t, p.screen(), "decide", stillOpen)
+	lacks(t, p.screen(), "enter opens")
 	p.press(enter)
+	contains(t, p.screen(), canDecide)
+	p.press(enter, letter('r'))
+	p.says("Not now.")
 	contains(t, p.screen(), "enter go on")
 	p.press(enter)
 	last := turns(t, agent)[2]
@@ -214,7 +218,10 @@ func TestTheAgentGoesOnWithoutItsScreen(t *testing.T) {
 	contains(t, p.screen(), "┃ One more")
 	p.press(escape, escape)
 	contains(t, p.screen(), "The agent works on "+tips+". enter shows it.")
-	p.press(enter)
+	app, asks := p.app.Update(enter)
+	if p.app = app; asks != nil {
+		t.Error("spl asks the conversation something while the agent works")
+	}
 	contains(t, p.screen(), "The agent works…")
 	p.press(escape)
 	p.run(answer)
@@ -228,19 +235,6 @@ func TestTheAgentGoesOnWithoutItsScreen(t *testing.T) {
 	if had := turns(t, agent); len(had) != 2 || had[1].Message != "One more" {
 		t.Errorf("the turns are %+v", had)
 	}
-}
-
-// Nobody would hear the agent after the end of spl.
-func TestTheEndStopsTheAgent(t *testing.T) {
-	project, _ := newFeature(t, testagent.Step{Hangs: true})
-	s := open(t, project, sizes[1], toTalk)
-	s.press(enter)
-	s.waitFor("What should be built?")
-	s.app.Type(wish)
-	s.press(ctrlS)
-	s.waitFor("The agent works")
-	s.press(ctrlC)
-	s.last()
 }
 
 // Nobody knows if the agent has read the message, so it is there to send it again.
@@ -287,7 +281,7 @@ func TestAConversationThatCannotOpen(t *testing.T) {
 func TestAnAgentWithItsOwnScreen(t *testing.T) {
 	project, agent := planned(t, toTheAgent, testagent.Script{Tools: map[string]map[string]string{"first": {"interactive": "screen", "resume": "no"}}})
 	p := talks(t, project, sizes[0])
-	contains(t, p.screen(), "does not work turn by turn, so it gets the whole")
+	contains(t, p.screen(), "does not work turn by turn, so it gets the whole", "What should be built?")
 	if had := turns(t, agent); len(had) != 0 {
 		t.Errorf("there are %d sessions already", len(had))
 	}
