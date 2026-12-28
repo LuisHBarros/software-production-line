@@ -361,3 +361,24 @@ func TestAReviewThatIsDecidedBlocksTheNextOne(t *testing.T) {
 	r.edit(review, "- Decision: APPROVED", "- Decision: PENDING")
 	r.blocks(workflow.Review)
 }
+
+// Whoever asks later has to know a commit that nobody may take for one of a person. Stage 9 has its own.
+func TestWhereAStageLeavesHEAD(t *testing.T) {
+	for stage, commits := range map[string]bool{workflow.Discovery: false, workflow.Review: false, workflow.FixPlanning: false,
+		workflow.Verification: false, workflow.Learn: false, workflow.ApplyLearning: true} {
+		t.Run(stage, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(learnings, learned)
+			r.save("")
+			start := r.git("rev-parse", "HEAD")
+			left := r.left(stage, func() { r.git("commit", "-q", "--allow-empty", "-m", "one") })
+			wantStart, wantMade := start, []string{left.Head}
+			if commits {
+				wantStart, wantMade = "", nil
+			}
+			if left.Start != wantStart || !slices.Equal(left.Made, wantMade) {
+				t.Errorf("it made %v from %q, want %v from %q", left.Made, left.Start, wantMade, wantStart)
+			}
+		})
+	}
+}

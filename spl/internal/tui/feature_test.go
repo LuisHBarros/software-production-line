@@ -199,3 +199,30 @@ func TestAProjectWithoutFeatures(t *testing.T) {
 	p := use(t, project, sizes[0])
 	contains(t, p.screen(), "There is no feature yet", "n starts one", "n new")
 }
+
+// While spl makes the feature, neither a key nor a paste does something, and the screen stays.
+func TestKeysWhileAFeatureIsMade(t *testing.T) {
+	project, _ := newFeature(t)
+	p := names(t, project, sizes[0])
+	p.write("split-a-bill")
+	made := p.start(enter)
+	before := p.screen()
+	for _, key := range []tea.KeyPressMsg{letter('x'), letter('q'), help, escape, enter} {
+		app, cmd := p.app.Update(key)
+		if p.app = app; cmd != nil {
+			t.Errorf("%s does something", key)
+		}
+	}
+	p.send(tea.PasteMsg{Content: "-and-more"})
+	if now := p.screen(); now != before {
+		t.Errorf("the screen is\n%s\nand was\n%s", now, before)
+	}
+	p.run(made)
+	contains(t, p.screen(), "split-a-bill · 0-requirements · first", forTheRequest)
+}
+
+func TestPasteTheNameOfAFeature(t *testing.T) {
+	p := names(t, onMain(t), sizes[0])
+	p.send(tea.PasteMsg{Content: "split-a-bill"})
+	contains(t, p.screen(), "Name: split-a-bill", billsPlace)
+}

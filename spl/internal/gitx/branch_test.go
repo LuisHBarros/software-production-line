@@ -42,3 +42,21 @@ func TestStartABranch(t *testing.T) {
 		t.Errorf("it is %s", now)
 	}
 }
+
+func TestTheBranchOnlyElsewhere(t *testing.T) {
+	root := testrepo.New(t, "go")
+	for _, name := range []string{"origin/feature/one", "fork/feature/one", "origin/feature/one-more", "origin/more/feature/one"} {
+		git(t, root, "update-ref", "refs/remotes/"+name, "HEAD")
+	}
+	repository := gitx.Repository{Root: root}
+	for branch, want := range map[string]string{"feature/one": "fork/feature/one origin/feature/one", "feature/on": "", "feature/x": "", "feature/*": ""} {
+		found, err := repository.OnlyElsewhere(branch)
+		if got := strings.Join(found, " "); err != nil || got != want {
+			t.Errorf("%s: %q, %v, want %q", branch, got, err, want)
+		}
+	}
+	git(t, root, "branch", "feature/one")
+	if found, err := repository.OnlyElsewhere("feature/one"); err != nil || len(found) > 0 {
+		t.Errorf("it is here too: %q, %v", found, err)
+	}
+}

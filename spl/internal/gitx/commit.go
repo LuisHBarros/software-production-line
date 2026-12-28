@@ -390,3 +390,6 @@ func (r Repository) Locked() (bool, error) {
 	directory := git.line(revParse, "--absolute-git-dir")
 	return git.locked(filepath.Join(directory, "production-line.lock")), git.err
 }
+
+// OnlyElsewhere is not written yet.
+func (r Repository) OnlyElsewhere(string) ([]string, error) { return nil, nil }

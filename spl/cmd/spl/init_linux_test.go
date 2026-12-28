@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
@@ -176,6 +177,16 @@ func TestKeysBeforeTheApprovalDecideNothing(t *testing.T) {
 func TestNoApprovalWithoutADiscovery(t *testing.T) {
 	program := build(t)
 	forged := testagent.Step{Writes: map[string]string{projectFile: "# Project — bill\n\n- Status: APPROVED\n"}}
+	endless := testagent.Step{Hangs: true, Leaves: true}
+	signals := func(signal syscall.Signal) func(w *window, agent testagent.Agent) {
+		return func(w *window, agent testagent.Agent) {
+			w.types("\r")
+			w.hasStarted(agent)
+			if err := w.cmd.Process.Signal(signal); err != nil {
+				w.Error(err)
+			}
+		}
+	}
 	for name, test := range map[string]struct {
 		step testagent.Step
 		do   func(w *window, agent testagent.Agent)
@@ -184,11 +195,18 @@ func TestNoApprovalWithoutADiscovery(t *testing.T) {
 		"it fails": {testagent.Step{Cause: "outage"}, func(w *window, _ testagent.Agent) { w.types("\r") }, "outage: The service is not available."},
 		"it approves itself": {forged, func(w *window, _ testagent.Agent) { w.types("\r") },
 			"only a person decides, but the session set Status APPROVED"},
-		"ctrl+c": {testagent.Step{Hangs: true, Leaves: true}, func(w *window, agent testagent.Agent) {
+		"ctrl+c": {endless, func(w *window, agent testagent.Agent) {
 			w.types("\r")
 			w.hasStarted(agent)
 			w.types(controlC)
 		}, "interrupted"},
+		"ctrl+\\": {endless, func(w *window, agent testagent.Agent) {
+			w.types("\r")
+			w.hasStarted(agent)
+			w.types("\x1c")
+		}, "interrupted"},
+		"the end of spl":         {endless, signals(syscall.SIGTERM), "interrupted"},
+		"the terminal is closed": {endless, signals(syscall.SIGHUP), "interrupted"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			project, agent := unknown(t, "go", test.step)
@@ -223,5 +241,111 @@ func TestNoSessionWithoutEnter(t *testing.T) {
 	expect(t, "the sessions", len(turnsOf(t, agent)), 0)
 	if _, err := os.Stat(filepath.Join(project, projectFile)); err == nil {
 		t.Error("there is a PROJECT.md")
+	}
+}
+
+// The next start of spl still knows that nobody has looked at this commit, whatever its PROJECT.md says.
+func TestAnAgentThatCommitsItsApproval(t *testing.T) {
+	program := build(t)
+	forged := strings.Replace(read(t, clone(t, "spl/internal/testagent/testdata/go/project-discovery/PROJECT.md")),
+		"- Status: PROPOSED", "- Status: APPROVED", 1)
+	project, agent := unknown(t, "go", testagent.Step{Commits: true, Writes: map[string]string{projectFile: forged,
+		".production-line/check.sh": "#!/bin/sh\n", ".production-line/test-report.sh": "#!/bin/sh\n"}})
+	start := git(t, "-C", project, "rev-parse", "HEAD")
+	const back, waits = "To take it back and keep the files: git reset ", "A commit on top says that you have seen it"
+	w := inWindow(t, project, program, "init")
+	w.waitFor(toStart)
+	w.types("\r")
+	w.waitFor("project-discovery may not commit")
+	w.waitFor("so there is nothing to approve")
+	w.waitFor(back + start[:7])
+	if err := w.ends(); err == nil {
+		t.Error("the exit code is 0")
+	}
+	w = inWindow(t, project, program, "init")
+	w.waitFor(back + start[:7])
+	if err := w.ends(); err == nil {
+		t.Error("the exit code is 0 for a commit that nobody has seen")
+	}
+	if got := starts(t, project, program, "feature", "new", "split-a-bill"); got.code != 1 || !strings.Contains(got.stderr, waits) {
+		t.Errorf("a new feature: exit code %d, stderr %q", got.code, got.stderr)
+	}
+	expect(t, "the sessions", len(turnsOf(t, agent)), 1)
+}
+
+// The session was accepted, but the person does not want to go on.
+func TestASignalAfterTheSession(t *testing.T) {
+	program := build(t)
+	project, _ := unknown(t, "go")
+	script := filepath.Join(os.Getenv(variable), "scripts", "artifacts.sh") // spl runs it once the agent has ended
+	text := read(t, script)
+	if err := os.WriteFile(script, []byte(strings.Replace(text, "\n", "\nkill -INT \"$PPID\"; sleep 0.5\n", 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := inWindow(t, project, program, "init")
+	w.waitFor(toStart)
+	w.types("\r")
+	if err := w.ends(); err == nil {
+		t.Error("the exit code is 0")
+	}
+	if out := w.printed(); strings.Contains(out, toApprove) || strings.Contains(out, "not accepted") || !strings.Contains(out, "interrupt") {
+		t.Errorf("it prints\n%s", out)
+	}
+}
+
+func TestInitShowsTheWarningsAboutTheRoute(t *testing.T) {
+	program := build(t)
+	project, _ := unknown(t, "go")
+	write(t, os.Getenv("HOME"), ".config/spl/config.toml", "[route]\ndefault = \"first, small, low\"\nfallback = \"none\"\n")
+	w := inWindow(t, project, program, "init")
+	w.waitFor("spl: warning: ")
+	w.waitFor("unknown key route.fallback")
+	w.waitFor(toStart)
+	w.types(controlC)
+	w.ends()
+}
+
+// Git is slow here, so the person can press ctrl+c while spl makes the feature. It is there all the same, and spl says so.
+func TestCtrlCWhileAFeatureIsMade(t *testing.T) {
+	program := build(t)
+	project := testrepo.New(t, "go")
+	gitIn(t, project, "switch", "-q", "main")
+	begun := filepath.Join(t.TempDir(), "begun")
+	executable(t, filepath.Join(project, ".git", "hooks", "post-checkout"), "#!/bin/sh\ntouch '"+begun+"'\nsleep 1\n")
+	w := inWindow(t, project, program)
+	w.waitFor("None has the name of the branch")
+	w.types("n")
+	w.waitFor("Name: ")
+	w.types("split-a-bill")
+	w.waitFor("make it and go on")
+	typesUntil(t, w.person, "\r", begun)
+	w.types(controlC)
+	if err := w.ends(); err == nil {
+		t.Error("the exit code is 0")
+	}
+	if out := w.printed(); !strings.Contains(out, "spl: the new feature is there: the branch feature/split-a-bill, and the directory "+billsPlace) {
+		t.Errorf("it prints %q", out)
+	}
+	expect(t, "the branch", git(t, "-C", project, "branch", "--show-current"), "feature/split-a-bill")
+	if !exists(filepath.Join(project, billsPlace)) {
+		t.Error("there is no directory")
+	}
+}
+
+// The end of the app is the end of spl feature new.
+func TestASignalForTheAppOfANewFeature(t *testing.T) {
+	program := build(t)
+	project := testrepo.New(t, "go")
+	gitIn(t, project, "switch", "-q", "main")
+	w := inWindow(t, project, program, "feature", "new", "split-a-bill")
+	w.waitFor("0-requirements")
+	if err := w.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.ends(); err == nil {
+		t.Error("the exit code is 0")
+	}
+	if out := w.printed(); !strings.Contains(out, "stopped by a signal") {
+		t.Errorf("it prints %q", out)
 	}
 }
