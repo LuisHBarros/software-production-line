@@ -39,6 +39,11 @@ func RunLoop(directory string, args []string, spl string, stdin, stdout, stderr 
 // a commit that a conversation left. spl is the path of a program
 // that does RunSession for the command usage: an adapter starts it. A stream that is nil is empty.
 func StartLoop(directory string, args []string, spl string, stdin, stdout, stderr *os.File) (*session.Session, error) {
+	return startLoop(context.Background(), directory, args, spl, stdin, stdout, stderr)
+}
+
+// startLoop is StartLoop with a context that ends what comes before the start.
+func startLoop(ctx context.Context, directory string, args []string, spl string, stdin, stdout, stderr *os.File) (*session.Session, error) {
 	framework, err := FrameworkDir()
 	if err != nil {
 		return nil, err
@@ -46,7 +51,7 @@ func StartLoop(directory string, args []string, spl string, stdin, stdout, stder
 	typed := readLoopArguments(args)
 	started := loop.Loop{Script: filepath.Join(framework, "scripts", "ralph.sh"), Directory: directory, Args: args, Spl: spl,
 		Stdin: stdin, Stdout: stdout, Stderr: stderr}
-	if started.Routed, err = routed(context.Background(), directory, framework, typed); err != nil {
+	if started.Routed, err = routed(ctx, directory, framework, typed); err != nil {
 		return nil, errors.New(redact.New(os.Environ()).Text(err.Error()))
 	}
 	if started.Routed {
@@ -61,11 +66,14 @@ func StartLoop(directory string, args []string, spl string, stdin, stdout, stder
 	}
 	root, err := topOf(directory)
 	if err == nil { // without a repository the loop says so
-		if _, err := nothingUnseen(context.Background(), root); err != nil { // the plan can be approved in that commit
+		if _, err := nothingUnseen(ctx, root); err != nil { // the plan can be approved in that commit
 			return nil, err
 		}
 	}
 	recorder, unknown := newRecorder(directory, framework, args, typed, started.Routed)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return sessions.StartLoop(session.Loop{Loop: started, Root: root, Recorder: recorder, Missed: unknown})
 }
 

@@ -79,7 +79,7 @@ var (
 var homeHelp = [][2]string{
 	{upKeys, "scroll up, or choose the feature above"},
 	{downKeys, "scroll down, or choose the feature below"},
-	{"enter", "open the chosen feature, or what is next: a decision or the conversation with the agent"},
+	{"enter", "open the chosen feature, or go on with what is next: a decision, the conversation with the agent, or a session after a question"},
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
@@ -139,6 +139,22 @@ var talkHelp = [][2]string{
 	{"esc", "leave the text, or go back. The agent goes on"},
 	helpOfHelp,
 	{quitKeys, "quit. If the agent works, spl asks first if it should be cancelled"},
+}
+
+// stepHelp is the same for the screen with the session that is next.
+var stepHelp = [][2]string{
+	{"y", "start it, with the agent on the screen. No other key does that"},
+	{"enter", "look at what is next after the project changed"},
+	{"r", "read it again"},
+	{"x", "cancel the start, after a question. y cancels it, and n or esc does not"},
+	{upKeys, oneLineUp},
+	{downKeys, oneLineDown},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd},
+	{"esc", goBack + ". It starts nothing"},
+	helpOfHelp, helpOfQuit,
 }
 
 // findingsHelp is the same for the screen with the findings.
@@ -223,6 +239,8 @@ func (m model) footer(overflows bool) string {
 	switch {
 	case m.follow.asking:
 		return questionAbout(m.follow.name(), m.width)
+	case m.step.asking:
+		return questionAbout(m.step.name(), m.width)
 	case m.talk.asking:
 		return questionAbout("the agent", m.width)
 	case m.talk.stopping && !m.showsTalk():
@@ -235,6 +253,8 @@ func (m model) footer(overflows bool) string {
 		hints = m.decision.hints(overflows)
 	case m.talking:
 		hints = m.talk.hints(overflows)
+	case m.stepping:
+		hints = append(m.step.hints(overflows), helpHint, quitHint)
 	case m.comparing:
 		if m.diff.search.typing {
 			return m.diff.search.line(m.width)

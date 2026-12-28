@@ -42,7 +42,11 @@ func framework(t *testing.T, script testagent.Script) testagent.Agent {
 	}
 	script.Limit = 60
 	agent, directory := testagent.Install(t, program, script), t.TempDir()
-	for _, part := range []string{"scripts", "prompts", "skills", "templates", "production-line.md"} {
+	// The loop finds the adapters beside its own directory, also behind a link.
+	if err := os.CopyFS(filepath.Join(directory, "scripts"), os.DirFS(filepath.Join(clone, "scripts"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"prompts", "skills", "templates", "production-line.md"} {
 		if err := os.Symlink(filepath.Join(clone, part), filepath.Join(directory, part)); err != nil {
 			t.Fatal(err)
 		}

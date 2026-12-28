@@ -23,7 +23,8 @@ func main() {
 func run(args []string, stdout, stderr *os.File) int {
 	switch {
 	case len(args) == 0 && inTerminal():
-		return home(stderr)
+		decided, err := tui.Run(tui.New("."))
+		return ended(decided, err, stderr)
 	case len(args) == 1 && args[0] == "version":
 		return version(stdout, stderr)
 	case len(args) > 0 && args[0] == "status":
@@ -40,6 +41,8 @@ func run(args []string, stdout, stderr *os.File) int {
 		return preview(args[2:], stdout, stderr)
 	case len(args) > 3 && slices.Equal(args[:4], []string{"route", "resolve", "--format", "env"}):
 		return resolve(args[4:], stdout, stderr)
+	case len(args) > 0 && args[0] == "continue":
+		return goOn(args[1:], stderr)
 	case len(args) > 0 && args[0] == "loop":
 		return loop(args[1:], stdout, stderr)
 	case len(args) > 2 && args[0] == "usage":
@@ -53,8 +56,8 @@ func inTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
-func home(stderr io.Writer) int {
-	decided, err := tui.Run(tui.New("."))
+// ended is the end of the app, with its last decision.
+func ended(decided string, err error, stderr io.Writer) int {
 	if err != nil {
 		if decided != "" {
 			say(stderr, "the last decision is in Git: %s", decided)
@@ -78,6 +81,7 @@ func usage(stderr io.Writer) int {
 	show(stderr, "%s", "usage: spl version\n       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
 		"       spl decide <file> <id> <status> (in a terminal: shows the file, and a key of yours decides)\n"+
+		"       spl continue [feature-dir] (in a terminal: opens what is next, and a key of yours starts a session)\n"+
 		"       spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]\n"+
 		"       spl route preview --stage <stage> [--task <id>] [--agent <name or path>] [feature-dir] [-- <agent arguments>]\n"+
 		"       spl import <feature-dir> (adds the sessions and decisions that only the commits of the branch show)\n"+

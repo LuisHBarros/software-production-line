@@ -175,7 +175,7 @@ func TestTheNextStepIsBlocked(t *testing.T) {
 // A mistake in the rules is an error before anybody says yes.
 func TestTheNextStepWithoutARoute(t *testing.T) {
 	a := goingOn(t)
-	a.replacesIn(".production-line/RUN.md", "second, -, low", "third, -, low")
+	a.replacesIn(".production-line/RUN.md", "3-build: second, -, low", "3-build: third, -, low")
 	a.git("commit", "-qam", "another tool")
 	if _, err := app.PlanNext(t.Context(), a.root, goTips); err == nil || !strings.Contains(err.Error(), "there is no adapter third") {
 		t.Errorf("the error is %v", err)

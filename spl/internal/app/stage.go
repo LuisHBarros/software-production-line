@@ -75,6 +75,9 @@ func outsideStage(ctx context.Context, directory string, start StageStart, secre
 	if err := isFree(ctx, service, start.RouteQuestion); err != nil {
 		return stage, err
 	}
+	if _, err := nothingUnseen(ctx, root); err != nil { // the stage would go on from it
+		return stage, err
+	}
 	timeout, err := stageTimeout(root)
 	if err != nil {
 		return stage, err
@@ -272,7 +275,9 @@ func (w *stageWatcher) End(end session.End) ([]loop.Line, session.End) {
 	if outcome == store.Cancelled {
 		line.Outcome = store.RunCancelled
 	}
-	if w.recorder != nil && err == nil && !movedIn(left).isNothing() {
+	// The commits of a stage 9 that is accepted are its result.
+	commits := outcome == store.Accepted && w.outside.Stage == workflow.ApplyLearning
+	if w.recorder != nil && err == nil && !commits && !movedIn(left).isNothing() {
 		w.recorder.Says(loop.Line{Kind: movedKind, Text: movedIn(left).text()}, time.Now())
 	}
 	if end.Missed = w.missed; w.recorder != nil {

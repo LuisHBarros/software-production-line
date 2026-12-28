@@ -1,0 +1,20 @@
+╭─ Keys ───────────────────────────────────────────────────╮
+│ y              start it, with the agent on the screen.   │
+│                No other key does that                    │
+│ enter          look at what is next after the project    │
+│                changed                                   │
+│ r              read it again                             │
+│ x              cancel the start, after a question. y     │
+│                cancels it, and n or esc does not         │
+│ ↑ or k         scroll up                                 │
+│ ↓ or j         scroll down                               │
+│ pgup or b      one page up                               │
+│ pgdn or space  one page down                             │
+│ home or g      go to the start                           │
+│ end or G       go to the end                             │
+│ esc            go back. It starts nothing                │
+│ ?              open or close the help                    │
+│ q or ctrl+c    quit                                      │
+╰──────────────────────────────────────────────────────────╯
+
+? close • q quit

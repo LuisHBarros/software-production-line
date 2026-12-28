@@ -49,12 +49,12 @@ func TestASignalWhileASessionStarts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			file, log := filepath.Join(t.TempDir(), "asked"), filepath.Join(t.TempDir(), "log")
 			slow := strings.Replace(playing(t, log), "[[ -z ${PL_DRY_RUN:-} ]] ||", `if [[ -n ${PL_DRY_RUN:-} && $PL_STAGE == 3-build ]]; then
-  echo x >>'`+file+`'; [[ $(wc -l <'`+file+`') -lt 2 ]] || { echo >'`+file+`.late'; exec sleep 60; }
+  echo x >>'`+file+`'; [[ $(wc -l <'`+file+`') -lt 2 ]] || { echo >'`+file+`.late'; sleep 60; }
 fi
 [[ -z ${PL_DRY_RUN:-} ]] ||`, 1)
 			lineWith(t, map[string]string{"slow": slow})
 			project := quickRoutes(t, "- Stage 2-test: slow, -, -\n- Stage 3-build: slow, -, -\n")
-			w := inWindow(t, project, program, "continue")
+			w := inWindow(t, project, program, "continue", tips)
 			w.waitFor("y start it")
 			w.types("y")
 			waitFor(t, file+".late")

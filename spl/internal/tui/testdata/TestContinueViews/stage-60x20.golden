@@ -1,0 +1,20 @@
+Next: 4-review
+╭─ Next action ────────────────────────────────────────────╮
+│ .production-line/features/tips/REVIEW.md: every task is  │
+│ done, and there is no review                             │
+╰──────────────────────────────────────────────────────────╯
+╭─ Before you start it ────────────────────────────────────╮
+│ ! .production-line/features/tips/VERIFICATION.md is not  │
+│   as in the last commit. spl commits no report: read it, │
+│   and commit it yourself                                 │
+╰──────────────────────────────────────────────────────────╯
+╭─ 4-review ───────────────────────────────────────────────╮
+│ agent    second (stage 4-review), small (stage           │
+│          4-review), low (stage 4-review)                 │
+│ fallback first (stage 4-review), large (stage 4-review), │
+│          high (stage 4-review)                           │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+y start it • esc back • ? help • q quit

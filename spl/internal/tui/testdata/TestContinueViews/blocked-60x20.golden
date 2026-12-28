@@ -1,0 +1,20 @@
+Next: T01 2-test
+╭─ Next action ────────────────────────────────────────────╮
+│ .production-line/features/tips/TASKS.md:10: T01 is open  │
+╰──────────────────────────────────────────────────────────╯
+╭─ What stops it ──────────────────────────────────────────╮
+│ ✗ changed: uncommitted changes: bill.go                  │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+r refresh • esc back • ? help • q quit

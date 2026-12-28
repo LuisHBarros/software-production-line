@@ -142,7 +142,7 @@ func (c *Conversation) open(ctx context.Context, start ConversationStart) (err e
 
 // remember looks if an earlier conversation left a commit that nobody has looked at. The warning says that nobody knows it.
 func (c *Conversation) remember(ctx context.Context) (warnings []string) {
-	turns, err := recordedTurns(ctx, c.root)
+	turns, err := recordedMoves(ctx, c.root)
 	if err != nil {
 		return []string{c.secrets.Text(cannotSay(err))}
 	}

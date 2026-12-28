@@ -2,7 +2,6 @@ package tui_test
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -166,9 +165,8 @@ func TestContinueViews(t *testing.T) {
 			git(t, project, "commit", "-qm", "docs: another review")
 		}, nil},
 		"error": {func(t *testing.T, project string) {
-			replace(t, project, runFile, "second, small", "third, small")
-			replace(t, project, runFile, "Stage 4-review", "Stage 2-test")
-			commit(t, project, "docs: another tool")
+			replace(t, project, runFile, "second, small, low;", "second, small;")
+			commit(t, project, "docs: a mistake")
 		}, nil},
 	} {
 		for _, size := range sizes {
@@ -180,7 +178,7 @@ func TestContinueViews(t *testing.T) {
 				p := use(t, project, size)
 				p.press(enter)
 				p.press(test.keys...)
-				golden.RequireEqual(t, strings.ReplaceAll(withoutSHAs(p.screen()), os.Getenv("SPL_FRAMEWORK_DIR"), "/framework"))
+				golden.RequireEqual(t, withoutSHAs(p.screen()))
 			})
 		}
 	}
@@ -338,7 +336,7 @@ func TestContinueWhileASessionRuns(t *testing.T) {
 	project, agent := proceeds(t, "", testagent.Step{Hangs: true})
 	w := opens(t, tui.New(project), sizes[0])
 	w.starts(firstTask)
-	w.until("x cancel")
+	w.until(firstTask + " is running")
 	works(t, agent, 1)
 	w.send(escape)
 	w.until("a loop is running")
@@ -431,7 +429,7 @@ func TestContinueStopsAfterACommitOfTheAgent(t *testing.T) {
 	w.starts("4-review")
 	w.finishes("may not commit")
 	for range 2 {
-		contains(t, w.screen(), "unseen: the last commit")
+		w.until("unseen: the last commit")
 		w.send(enter)
 		w.goesOnFor(time.Second)
 		contains(t, w.screen(), "git commit --allow-empty")

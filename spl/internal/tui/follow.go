@@ -377,24 +377,34 @@ func (m model) answer(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	yes := key.Matches(msg, yesKey)
 	switch {
 	case !yes && !key.Matches(msg, noKey):
+	case m.step.asking:
+		return m.answerStep(yes)
 	case m.talk.asking:
 		return m.answerTalk(yes)
 	case !yes:
 		m.follow.asking = false
 	default:
-		m.follow.asking, m.follow.stopping = false, true
-		m.following, m.help, m.offset = true, false, 0 // where the person sees how it ends
-		session, follower := m.follow.session, m.follow.follower
-		return m, func() tea.Msg { return stoppedMsg{session, session.Stop(), follower.Again(context.Background())} }
+		return m.cancel()
 	}
 	return m, nil
 }
 
-// leave ends the app, unless a session runs, or a turn of the conversation. Then it asks first if that should be cancelled,
+// cancel ends the session, and shows how it ends.
+func (m model) cancel() (model, tea.Cmd) {
+	m.follow.asking, m.follow.stopping = false, true
+	m.following, m.help, m.offset = true, false, 0
+	session, follower := m.follow.session, m.follow.follower
+	return m, func() tea.Msg { return stoppedMsg{session, session.Stop(), follower.Again(context.Background())} }
+}
+
+// leave ends the app, unless a session runs or starts, or a turn of the conversation. Then it asks first if that should be cancelled,
 // and otherwise stays.
 func (m model) leave() (model, tea.Cmd) {
 	switch {
 	case m.stopped != nil:
+	case m.step.launch != nil:
+		m.step.asking = !m.step.stopping
+		return m, nil
 	case m.follow.runs():
 		m.follow.asking = !m.follow.stopping
 		return m, nil

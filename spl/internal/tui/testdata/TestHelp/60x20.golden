@@ -1,8 +1,9 @@
 ╭─ Keys ───────────────────────────────────────────────────╮
 │ ↑ or k       scroll up, or choose the feature above      │
 │ ↓ or j       scroll down, or choose the feature below    │
-│ enter        open the chosen feature, or what is next: a │
-│              decision or the conversation with the agent │
+│ enter        open the chosen feature, or go on with what │
+│              is next: a decision, the conversation with  │
+│              the agent, or a session after a question    │
 │ d            show what the feature changes               │
 │ f            show what the review found                  │
 │ m            show the metrics of the feature, or of the  │
@@ -14,7 +15,6 @@
 │ ?            open or close the help                      │
 │ q or ctrl+c  quit                                        │
 ╰──────────────────────────────────────────────────────────╯
-
 
 
 ? close • q quit

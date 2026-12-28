@@ -110,6 +110,8 @@ func nextPanel(next *app.Next, other bool) func(width int) panel {
 			lines = append(lines, bold.Render("enter")+" opens the decision")
 		case next.IsConversation():
 			lines = append(lines, bold.Render("enter")+" opens the conversation")
+		case next.IsSession() && len(next.Blockers) == 0:
+			lines = append(lines, bold.Render("enter")+" goes on with it")
 		}
 		return panel{"Next action", lines}
 	}

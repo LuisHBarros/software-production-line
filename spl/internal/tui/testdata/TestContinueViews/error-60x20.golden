@@ -1,0 +1,20 @@
+╭─ Error ──────────────────────────────────────────────────╮
+│ T01 2-test: .production-line/RUN.md:5: Stage 4-review    │
+│ has a malformed route: write "<tool>, <model>,           │
+│ <effort>", with ";" before each fallback candidate and   │
+│ "-" for what another rule decides                        │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+r refresh • esc back • ? help • q quit

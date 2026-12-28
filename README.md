@@ -300,6 +300,8 @@ Run the commands in your project:
 - `spl decide <file> <id> <status>` shows a file with something that you decide, and
   [writes the decision](#deciding) when you press the key for it. The ID is that of a finding, a learning or a new
   fix task, or `Status` for the whole file.
+- `spl continue [feature-dir]` opens the app with the next step: your decision, the conversation with the agent, or the
+  session that `y` starts. See [Going on](#going-on).
 - `spl loop [--agent <name or path>] <feature-dir> [max-tasks] [-- <agent arguments>]` runs
   [the loop](#the-loop) and records it. The arguments, the output and the exit code are those of `ralph.sh`.
   Without `--agent` it follows [the rules for the agent](#which-agent-runs-a-session), if there are any.
@@ -314,6 +316,7 @@ Run the commands in your project:
 spl status
 spl diff merge-base worktree
 spl decide .production-line/features/bookmarks/PLAN.md Status APPROVED
+spl continue .production-line/features/bookmarks
 spl loop .production-line/features/bookmarks 3
 spl route preview --stage 2-test --task T01 .production-line/features/bookmarks
 spl import .production-line/features/bookmarks
@@ -323,8 +326,8 @@ spl metrics --export csv > ~/metrics.csv
 
 Only what you committed is decided. So for the stages that the loop does not run, `spl status` also names `PROJECT.md`, the plan and the
 other files that the stage goes by if they are not as in the last commit. Stage 9 commits, so it also waits until your
-own changes to files in Git are committed or put away. If stage 9 fails, its commits stay, and nothing stops the next
-stage: read them, and revert what is wrong.
+own changes to files in Git are committed or put away. If stage 9 fails, its commits stay, and `spl` starts nothing over them
+until [you have looked at them](#going-on).
 
 ### The screens
 
@@ -337,6 +340,7 @@ stage: read them, and revert what is wrong.
 | `f` | Findings | The findings of `REVIEW.md`, and which are stale. `enter` opens the diff at the line, with the finding under it. See [Deciding](#deciding) |
 | `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
 | `enter` | Conversation | The one with the agent about the requirements and the plan, if that is the next step. See [Planning](#planning) |
+| `enter` | Next session | What runs next and with which agent, if that is the next step. Only `y` starts it. See [Going on](#going-on) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
 | `l` | Log | What the session does that the app started. See [Following a session](#following-a-session) |
 
@@ -396,6 +400,27 @@ You talk with the agent on its own screen, and are back in `spl` once you leave 
 next stage is a new session. The `Stage timeout` does not end an agent while it has the terminal, because you would lose
 the conversation while you write. If the adapter can do neither, `spl` names it and starts nothing. `RUN.md` or
 [your own default](#which-agent-runs-a-session) can choose another tool for `Planning`.
+
+### Going on
+
+`enter` on the home screen always does the next step, from the request to the last learning, and `spl continue` opens the app
+with it. If that is a decision or the conversation, its screen opens. If it is a session of an agent, `spl` first shows what it
+would start: the stage and its task, the tool, the model and the effort with [the rule for each](#which-agent-runs-a-session),
+the fallbacks, and what you have to know before that. It never asks for a tool or a model. To change them, change the rules.
+
+Only `y` starts it. For a task that is stages 2 and 3, or the fix, of this one task in the loop, as with
+`spl loop <feature-dir> 1`. For any other stage it is one session. [The log](#following-a-session) opens, and at the end it
+says what you can do now. `esc` leads back to the home screen, and `enter` does the next step.
+
+- **Your yes is for what you saw.** If the commit, the branch, the next step or a route is another one by then, nothing starts.
+  `spl` shows the new step, and `enter` and `y` start that one.
+- **Nothing goes on over a commit that `spl` did not accept.** If a session outside the loop commits something that it may not,
+  or stage 9 fails after a commit, `spl` starts no session and opens no decision until you have looked at it: take it back, or
+  make a commit on top, as [in the conversation](#planning).
+- If the last session outside the loop was not accepted, or `spl` was killed while it ran, the screen says so before you start
+  the next one. Its files can still be there.
+- `spl` commits no report. After stage 7, read `VERIFICATION.md` and commit it yourself. Until then the screen reminds you.
+- Until the session runs, `x`, `q` and Ctrl+C ask if you want to cancel the start.
 
 ### Following a session
 
