@@ -35,7 +35,8 @@ func RunLoop(directory string, args []string, spl string, stdin, stdout, stderr 
 // StartLoop starts scripts/ralph.sh of the framework in a directory with these arguments, and records the
 // run. Without --agent, a route that RUN.md, a task or the person has for one of the
 // sessions counts, and it is an error if one of them could not start. The loop runs also if the run cannot be recorded,
-// and the end of the session then says why. An error means that the loop could not start. spl is the path of a program
+// and the end of the session then says why. An error means that the loop could not start, also because nobody has looked at
+// a commit that a conversation left. spl is the path of a program
 // that does RunSession for the command usage: an adapter starts it. A stream that is nil is empty.
 func StartLoop(directory string, args []string, spl string, stdin, stdout, stderr *os.File) (*session.Session, error) {
 	framework, err := FrameworkDir()
@@ -58,7 +59,12 @@ func StartLoop(directory string, args []string, spl string, stdin, stdout, stder
 			started.Args = append([]string{agentOption, routeAdapter}, args...)
 		}
 	}
-	root, _ := topOf(directory) // without a repository the loop says so
+	root, err := topOf(directory)
+	if err == nil { // without a repository the loop says so
+		if _, err := nothingUnseen(context.Background(), root); err != nil { // the plan can be approved in that commit
+			return nil, err
+		}
+	}
 	recorder, unknown := newRecorder(directory, framework, args, typed, started.Routed)
 	return sessions.StartLoop(session.Loop{Loop: started, Root: root, Recorder: recorder, Missed: unknown})
 }

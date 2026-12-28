@@ -16,7 +16,10 @@ import (
 // unseenKind is the kind of the blocker for a commit of a session that a person has not looked at.
 const unseenKind = "unseen"
 
-const lookAtIt = "Look at that and take back what is wrong. A commit on top says that you have seen it"
+const lookAtIt = "Look at that and take back what is wrong. A commit on top says that you have seen it, " +
+	"also an empty one: git commit --allow-empty"
+
+var errUnseen = errors.New("the last commit is of a session about the requirements or the plan, which may not commit. " + lookAtIt)
 
 // place is where HEAD is.
 type place struct{ branch, sha string }
@@ -26,9 +29,10 @@ func headOf(root string) (place, error) {
 	return place{branch, sha}, err
 }
 
-// unseen says if a turn of a conversation about the feature left the last commit of the branch. No turn may commit, so what
-// that commit says is not what a person decided. The database knows it, also after a new start of spl.
-func unseen(ctx context.Context, root, feature string) (bool, error) {
+// unseen says if a turn of a conversation left the last commit. No turn may commit, so what that commit says is not what a
+// person decided, on any branch and about any feature. The database knows it, also after a new start of spl, unless spl was
+// killed during that turn.
+func unseen(ctx context.Context, root string) (bool, error) {
 	directory, err := store.Directory(root)
 	if err != nil {
 		return false, err
@@ -51,8 +55,7 @@ func unseen(ctx context.Context, root, feature string) (bool, error) {
 		return false, err
 	}
 	last := slices.IndexFunc(runs, func(run store.Run) bool {
-		return run.Kind == store.Stage && run.Feature == feature && run.EndSHA != nil && *run.EndSHA != run.StartSHA &&
-			now == place{run.Branch, *run.EndSHA}
+		return run.Kind == store.Stage && run.EndSHA != nil && *run.EndSHA != run.StartSHA && *run.EndSHA == now.sha
 	})
 	if last < 0 {
 		return false, nil
@@ -61,4 +64,17 @@ func unseen(ctx context.Context, root, feature string) (bool, error) {
 	return slices.ContainsFunc(attempts, func(one store.Attempt) bool {
 		return one.Stage == workflow.Requirements || one.Stage == workflow.Plan
 	}), err
+}
+
+// nothingUnseen is errUnseen while nobody has looked at such a commit. Whatever goes on from the last commit asks it first.
+// Without the database nobody knows, and unknown says why.
+func nothingUnseen(ctx context.Context, root string) (unknown string, err error) {
+	left, err := unseen(ctx, root)
+	if err != nil {
+		return "spl cannot say if an earlier session made a commit: " + err.Error(), nil
+	}
+	if left {
+		return "", errUnseen
+	}
+	return "", nil
 }

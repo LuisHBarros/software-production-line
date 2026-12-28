@@ -34,6 +34,7 @@ type Question struct {
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
+	oldPlan  bool   // the requirements have an approved plan already
 	asked    bool   // the requirements have a criterion, or it is about something else
 	before   string // the text of the first file in the last commit, if Changes or Besides are about that
 }
@@ -121,39 +122,51 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if file, err = placeOf(root, file); err != nil {
 		return nil, err
 	}
-	q := &Question{root: root, of: of, asked: true}
-	names, err := q.about(file)
+	// The decision would be a commit on top of it.
+	unknown, err := nothingUnseen(ctx, root)
 	if err != nil {
 		return nil, err
 	}
+	q := &Question{root: root, of: of, asked: true}
+	if err := q.read(file); err != nil {
+		return nil, err
+	}
+	if unknown != "" {
+		q.Note = strings.TrimSpace(Visible(unknown) + ". " + q.Note)
+	}
+	return q, nil
+}
+
+func (q *Question) read(file string) error {
+	names, err := q.about(file)
+	if err != nil {
+		return err
+	}
 	for _, name := range names {
-		text, err := readRegular(root, name)
+		text, err := readRegular(q.root, name)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		q.Files = append(q.Files, ShownFile{Name: name, Text: text, Start: 1})
 	}
 	if q.isAboutTasks() {
-		if err := q.aboutTheTasks(); err != nil {
-			return nil, err
-		}
-		return q, nil
+		return q.aboutTheTasks()
 	}
-	now, err := artifacts.DecisionIn(file, q.Files[0].Text, of)
+	now, err := artifacts.DecisionIn(file, q.Files[0].Text, q.of)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	q.Value, q.Files[0].Line = oneLine(now.Value), now.Line
-	if of != wholeFile {
+	if q.of != wholeFile {
 		q.Files[0].Start, q.Files[0].End, q.Title = headingAbove(q.Files[0]), lastText(q.Files[0], now.End), now.Title
 		if err := q.aboutTheRest(); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if path.Base(file) == requirementsName {
 		q.aboutThePlan()
 	}
-	return q, nil
+	return nil
 }
 
 // CanDecide is an error if there is no such question, or if the value is none of its choices.
@@ -296,13 +309,14 @@ func (q *Question) aboutThePlan() {
 		return // there is none yet
 	}
 	if status, err := artifacts.DecisionIn(plan, text, q.of); err == nil && status.Value == Approved {
+		q.oldPlan = true
 		q.Note = plan + " is still APPROVED, and its open tasks go on after this. If it has to be another plan, ask for changes to it too"
 	}
 }
 
 // InConversation says what a decision leads to while an agent waits for it.
 func (q *Question) InConversation() {
-	if q.Note != "" {
+	if q.oldPlan {
 		q.Note = q.feature + "/" + planName + " is still APPROVED. After your approval the agent plans again and replaces it"
 	}
 }
@@ -321,7 +335,7 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	if err != nil {
 		return nil, err
 	}
-	if err := q.canCommit(text); err != nil {
+	if err := q.canCommit(ctx, text); err != nil {
 		return nil, err
 	}
 	what := verbs[value] + " " + Visible(q.What)
@@ -374,7 +388,7 @@ func (q *Question) contents() []gitx.Content {
 }
 
 // canCommit finds what stops a commit of these files before anything is written.
-func (q *Question) canCommit(text string) error {
+func (q *Question) canCommit(ctx context.Context, text string) error {
 	if err := q.unchanged(q.Files[0].Text); err != nil {
 		return err
 	}
@@ -385,6 +399,9 @@ func (q *Question) canCommit(text string) error {
 	}
 	if locked {
 		return errors.New("a loop is running, or a session that outlived it. Decide after its end")
+	}
+	if _, err := nothingUnseen(ctx, q.root); err != nil {
+		return err
 	}
 	branch, _, err := repository.Head()
 	if err != nil {

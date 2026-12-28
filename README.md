@@ -366,8 +366,9 @@ Before the first session starts, the screen shows the tool, the model and the ef
 **Nothing that you or the agent write in the conversation is an approval.** Only the key on the screen of the decision is
 one. If a session sets the `Status` itself, changes your request or other files, or commits, `spl` says so and does not go
 on to the next stage. After a commit, or a change of the branch or the settings of Git, it starts no turn until you have
-looked at that: take it back, or make a commit on top. A commit is also a blocker of the next action (`unseen`), and `spl`
-still knows it after a new start. `spl loop` and `ralph.sh` do not look for it, so look at it before you start them.
+looked at that: take it back, or make a commit on top. A commit is also a blocker of the next action (`unseen`). Until
+you have looked at it, you can decide nothing, and `spl loop` does not start. If nothing is wrong,
+`git commit --allow-empty -m "I have seen it"` is enough. `ralph.sh` alone does not know it, so look before you start that.
 
 If a version is missing or not complete, the next action stays where it is, and the screen says what is missing. The agent
 goes on when you leave the screen with `esc`, and stops when you quit `spl`. As long as the conversation is open, `enter` on
@@ -375,8 +376,10 @@ the home screen leads back to it, also for a decision. If a session fails, nobod
 your message, so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
 files have. `spl` records every turn as a session of its stage.
 
-After a new start, `spl` knows only the files and the commits:
+After a new start, `spl` knows only the files, the commits and which commit a session left:
 
+- If `spl` was killed during a session (`kill -9`, or the computer went off), it does not know a commit of that session. So
+  read `git log` before you go on.
 - If a session changed your request and you quit before your next message, the changed words count as yours. So read the
   request again before you approve the requirements.
 - If you approved new requirements and quit before the new plan was there, an old plan that is `APPROVED` counts again.

@@ -215,9 +215,8 @@ func next(ctx context.Context, root, feature string) (*Next, error) {
 		blockers = append(blockers, Blocker{Kind: string(blocker.Kind), Reason: blocker.Reason})
 	}
 	// Without the database nobody knows it, and the rest is still right.
-	if left, err := unseen(ctx, root, feature); err == nil && left {
-		blockers = append(blockers, Blocker{Kind: unseenKind, Reason: "the last commit is of a session about the requirements or the " +
-			"plan, which may not commit. " + lookAtIt})
+	if _, err := nothingUnseen(ctx, root); err != nil {
+		blockers = append(blockers, Blocker{Kind: unseenKind, Reason: err.Error()})
 	}
 	return &Next{Stage: action.Stage, Task: action.Task, Reason: action.Reason, Blockers: blockers, File: action.File, Of: action.Of}, nil
 }

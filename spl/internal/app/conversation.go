@@ -141,16 +141,13 @@ func (c *Conversation) open(ctx context.Context, start ConversationStart) (err e
 
 // remember looks if an earlier conversation left a commit that nobody has looked at. The warning says that nobody knows it.
 func (c *Conversation) remember(ctx context.Context) (warnings []string) {
-	at, err := headOf(c.root)
-	left := false
-	if err == nil {
-		left, err = unseen(ctx, c.root, c.feature)
-	}
+	at, _ := headOf(c.root) // an error comes again with the next question to Git
+	unknown, err := nothingUnseen(ctx, c.root)
 	if err != nil {
-		return []string{c.secrets.Text("spl cannot say if an earlier session made a commit: " + err.Error())}
-	}
-	if left {
 		c.stuck = &stuck{at: at}
+	}
+	if unknown != "" {
+		return []string{c.secrets.Text(unknown)}
 	}
 	return nil
 }
