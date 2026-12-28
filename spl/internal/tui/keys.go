@@ -134,8 +134,10 @@ var talkHelp = [][2]string{
 	{endKeys, toTheEnd},
 	{"tab", "next message"},
 	{lastPartKeys, "message before"},
-	{"esc", "leave the text, or go back. The agent goes on until you quit"},
-	helpOfHelp, helpOfQuit,
+	{"x", "cancel the agent, after a question. y cancels it, and n or esc does not"},
+	{"esc", "leave the text, or go back. The agent goes on"},
+	helpOfHelp,
+	{"q or ctrl+c", "quit. If the agent works, spl asks first if it should be cancelled"},
 }
 
 // findingsHelp is the same for the screen with the findings.
@@ -219,7 +221,11 @@ func (m model) footer(overflows bool) string {
 	var hints []key.Binding
 	switch {
 	case m.follow.asking:
-		return m.follow.question(m.width)
+		return questionAbout(m.follow.name(), m.width)
+	case m.talk.asking:
+		return questionAbout("the agent", m.width)
+	case m.talk.stopping && !m.showsTalk():
+		return faint.Render(cancellingIt)
 	case m.help:
 		hints = append(scrollHint(overflows), hint("?", "close"), quitHint)
 	case m.following:
@@ -294,6 +300,8 @@ func (m model) screenHints() []key.Binding {
 var (
 	helpHint = hint("?", "help")
 	quitHint = hint("q", "quit")
+	// cancelHint is for a session and for a turn.
+	cancelHint = hint("x", "cancel")
 )
 
 func scrollHint(overflows bool) []key.Binding {

@@ -329,26 +329,14 @@ func (f follow) state() (mark, text string, style lipgloss.Style) {
 
 // press handles a key. It returns false for one that leaves the screen.
 func (f follow) press(msg tea.KeyPressMsg) (next follow, stays bool) {
-	last := f.sheet.lastTop(f.rows())
 	switch {
 	case key.Matches(msg, backKey):
 		return f, false
 	case key.Matches(msg, cancelKey) && f.canCancel():
 		f.asking = true
-	case key.Matches(msg, upKey):
-		f.offset--
-	case key.Matches(msg, downKey):
-		f.offset++
-	case key.Matches(msg, pageUpKey):
-		f.offset -= f.rows()
-	case key.Matches(msg, pageDownKey):
-		f.offset += f.rows()
-	case key.Matches(msg, startKey):
-		f.offset = 0
-	case key.Matches(msg, endKey):
-		f.offset = last
+	default:
+		f.offset = f.sheet.scrolled(f.offset, f.rows(), msg)
 	}
-	f.offset = min(max(f.offset, 0), last)
 	return f, true
 }
 
@@ -361,9 +349,9 @@ func (f follow) view() string {
 	return title + "\n" + f.sheet.view(f.offset, f.rows(), none)
 }
 
-// question is the footer while the app asks.
-func (f follow) question(width int) string {
-	asks := "Cancel " + f.name() + "? "
+// questionAbout is the footer while the app asks if it should cancel something.
+func questionAbout(name string, width int) string {
+	asks := "Cancel " + name + "? "
 	return bold.Render(asks) + footerOf([]key.Binding{hint("y", "cancel it"), hint("n", "go on")}, width-lipgloss.Width(asks))
 }
 
@@ -379,17 +367,21 @@ func (f follow) about(width int) []string {
 func (f follow) hints() []key.Binding {
 	var hints []key.Binding
 	if f.canCancel() {
-		hints = append(hints, hint("x", "cancel"))
+		hints = append(hints, cancelHint)
 	}
 	return append(hints, hint("↑/↓", "scroll"), hint("esc", "back"))
 }
 
 // answer handles a key while the question is on the screen. Only two of them answer it, whatever else a person types.
 func (m model) answer(msg tea.KeyPressMsg) (model, tea.Cmd) {
+	yes := key.Matches(msg, yesKey)
 	switch {
-	case key.Matches(msg, noKey):
+	case !yes && !key.Matches(msg, noKey):
+	case m.talk.asking:
+		return m.answerTalk(yes)
+	case !yes:
 		m.follow.asking = false
-	case key.Matches(msg, yesKey):
+	default:
 		m.follow.asking, m.follow.stopping = false, true
 		m.following, m.help, m.offset = true, false, 0 // where the person sees how it ends
 		session, follower := m.follow.session, m.follow.follower
@@ -398,10 +390,16 @@ func (m model) answer(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	return m, nil
 }
 
-// leave ends the app, unless a session runs. Then it asks first if that should be cancelled, and otherwise stays.
+// leave ends the app, unless a session runs, or a turn of the conversation. Then it asks first if that should be cancelled,
+// and otherwise stays.
 func (m model) leave() (model, tea.Cmd) {
-	if m.stopped == nil && m.follow.runs() {
+	switch {
+	case m.stopped != nil:
+	case m.follow.runs():
 		m.follow.asking = !m.follow.stopping
+		return m, nil
+	case m.talk.canCancel():
+		m.talk = m.talk.ask()
 		return m, nil
 	}
 	return m, tea.Quit

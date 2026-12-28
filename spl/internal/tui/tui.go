@@ -186,7 +186,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.quit()
 	case m.decision.writing != nil: // no other key does something now
 		return m, nil
-	case m.follow.asking:
+	case m.follow.asking, m.talk.asking:
 		return m.answer(msg)
 	case key.Matches(msg, quitKey) && !typing:
 		return m.leave()

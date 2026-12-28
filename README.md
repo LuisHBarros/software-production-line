@@ -376,9 +376,10 @@ commit to go back to. If nothing is wrong, `git commit --allow-empty -m "I have 
 not know it, so look before you start that. `spl` does not see a commit that a session makes in another worktree.
 
 If a version is missing or not complete, the next action stays where it is, and the screen says what is missing. The agent
-goes on when you leave the screen with `esc`, and stops when you quit `spl`. As long as the conversation is open, `enter` on
-the home screen leads back to it, also for a decision. If a session fails, nobody knows if it has read
-your message, so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
+goes on when you leave the screen with `esc`. `x` cancels it, after one question that only `y` answers with yes. While it
+works, `q` and Ctrl+C ask the same question, and `spl` stays open. As long as the conversation is open, `enter` on the home
+screen leads back to it, also for a decision. If a session fails or you cancel it, nobody knows if it has read your message,
+so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
 files have. `spl` records every turn as a session of its stage.
 
 After a new start, `spl` knows only the files, the commits and which of them a session made:

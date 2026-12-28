@@ -468,19 +468,49 @@ var afterAStage = []advice{
 	after(`(still there|still runs?|process)`, "End what is still there, because it can go on changing files."),
 }
 
+// isTurn says if it is a part of the conversation about the requirements and the plan.
+func (e Ended) isTurn() bool { return e.Stage == Requirements || e.Stage == Plan }
+
+const (
+	talkAgain = "enter on the home screen of spl goes on with the conversation."
+
+	// aCommitOfATurn is in place of the step for the other stages, after whose commits nothing stops the next one.
+	aCommitOfATurn = "Look at what the session committed. Until you have done that, spl takes no decision and starts nothing: spl status names the " +
+		"commit to go back to with git reset, which keeps the files. If nothing is wrong, a commit on top says that you have seen it: git commit --allow-empty -m seen"
+)
+
+var notAllowedToCommit = regexp.MustCompile(` may not commit, but it made `)
+
 func (e Ended) afterStage() []string {
+	again := stageAgain
+	if e.isTurn() {
+		again = talkAgain
+	}
 	switch e.Outcome {
 	case "DONE":
 		return []string{whatIsNext}
 	case "FAILED", "CANCELLED":
 	default:
-		return []string{"Look at what the session left, because nobody checked it: git status and git log.", stageAgain}
+		return []string{"Look at what the session left, because nobody checked it: git status and git log.", again}
 	}
+	steps := e.explain()
+	if e.Stage == FixPlanning && strings.Contains(e.Reason, "the session did not write ") {
+		return append(steps, "That can be right, if every finding is invalid. Then decide these findings again, because spl goes on "+
+			"asking for their fixes: f on the home screen shows them.", "Otherwise start the stage again.")
+	}
+	return append(steps, again)
+}
+
+// explain has the steps for each part of the reason, and each step only once.
+func (e Ended) explain() []string {
 	steps, explained := e.cause(), false
 	for reason := range strings.SplitSeq(e.Reason, "; ") {
 		found, ok := find(afterAStage, reason, false)
-		if explained = explained || ok; !ok {
+		if !ok {
 			continue // also a part of a name
+		}
+		if explained = true; e.isTurn() && notAllowedToCommit.MatchString(reason) {
+			found = []string{aCommitOfATurn}
 		}
 		for _, step := range found {
 			if !slices.Contains(steps, step) {
@@ -491,9 +521,5 @@ func (e Ended) afterStage() []string {
 	if !explained {
 		steps = append(steps, unexplained)
 	}
-	if e.Stage == FixPlanning && strings.Contains(e.Reason, "the session did not write ") {
-		return append(steps, "That can be right, if every finding is invalid. Then decide these findings again, because spl goes on "+
-			"asking for their fixes: f on the home screen shows them.", "Otherwise start the stage again.")
-	}
-	return append(steps, stageAgain)
+	return steps
 }

@@ -35,6 +35,9 @@ type talk struct {
 	tool   string    // what the agent uses now, or empty
 	sent   string    // what the person wrote for this turn
 
+	asking   bool // the question if the agent should be cancelled is on the screen
+	stopping bool // the answer was yes, and the turn is not over yet
+
 	said   []app.Said // in all turns, also by the person and by spl
 	wished bool       // the request is one of these
 	sheet  *sheet
@@ -66,20 +69,24 @@ func (l *launch) do() (*app.Turn, error) {
 	l.lock.Lock()
 	defer l.lock.Unlock()
 	if l.over {
-		return nil, errors.New("spl has ended")
+		return nil, errCancelled
 	}
 	var err error
 	l.turn, err = l.start()
 	return l.turn, err
 }
 
-// stop ends the turn. If it is starting at this moment, it waits for that.
-func (l *launch) stop() {
+// errCancelled says that the turn was stopped before it started.
+var errCancelled = errors.New("the agent was cancelled before it started")
+
+// stop ends the turn. If it is starting at this moment, it waits for that. The error says what is still there.
+func (l *launch) stop() error {
 	l.lock.Lock()
 	defer l.lock.Unlock()
 	if l.over = true; l.turn != nil {
-		l.turn.Stop()
+		return l.turn.Stop()
 	}
+	return nil
 }
 
 // noted is what spl itself says in a conversation.
@@ -143,14 +150,62 @@ func (t talk) runs() bool { return t.turn != nil }
 // works says if the agent has something to do, or gets it now.
 func (t talk) works() bool { return t.ready() && (t.runs() || t.launch != nil && t.busy != "") }
 
+// startingIt is what spl does until the agent works.
+const startingIt = "Starting the agent…"
+
+// canCancel says if there is a turn to cancel. While spl only looks at the files after one, there is none.
+func (t talk) canCancel() bool { return t.runs() || t.busy == startingIt }
+
 // isFree says if the person can do the next thing. The conversation does only one at a time.
 func (t talk) isFree() bool { return t.ready() && t.busy == "" && !t.runs() }
 
 // stop ends the turn that runs, because nobody would hear what comes of it once spl has ended.
-func (t talk) stop() {
-	if t.launch != nil {
-		t.launch.stop()
+func (t talk) stop() error {
+	if t.launch == nil {
+		return nil
 	}
+	return t.launch.stop()
+}
+
+// ask puts the question if the agent should be cancelled on the screen, unless that happens already.
+func (t talk) ask() talk {
+	t.asking = !t.stopping
+	return t
+}
+
+// answerTalk handles the answer to that. The person sees on the screen with the conversation how it ends, but a decision
+// stays, because they can have typed something there.
+func (m model) answerTalk(yes bool) (model, tea.Cmd) {
+	m.talk.asking = false
+	if !yes {
+		return m, nil
+	}
+	m.talk.stopping = true
+	if !m.deciding {
+		m.talking, m.following, m.help, m.offset = true, false, false, 0
+	}
+	t := m.talk.arrange()
+	m.talk = t
+	return m, t.after(func() func(m model) (model, tea.Cmd) {
+		problem := t.stop()
+		return func(m model) (model, tea.Cmd) {
+			if problem != nil {
+				m.talk = m.talk.adds(app.Said{By: app.Problem, Text: problem.Error() + ". spl tries to end that again when you quit"})
+			}
+			return m, nil
+		}
+	})
+}
+
+// cancelled says so, and what the person can do now.
+func (t talk) cancelled() talk {
+	text := "You cancelled the agent. "
+	if t.sent != "" && t.text.Value() == t.sent {
+		text += "Nobody knows if it has read what you wrote, so your message is still there to send it again."
+	} else {
+		text += "It goes on once you send something or press enter."
+	}
+	return t.adds(app.Said{By: noted, Text: text})
 }
 
 // look asks where the conversation is now. If the agent has to know a decision, goes lets it go on at once.
@@ -203,7 +258,7 @@ func (m model) endTalk() (model, tea.Cmd) {
 
 // send starts the next turn. With a screen of its own the agent has the terminal until its end.
 func (t talk) send(text string) (talk, tea.Cmd) {
-	t.busy, t.sent, t.writes = "Starting the agent…", text, false
+	t.busy, t.sent, t.writes = startingIt, text, false
 	conversation, asked := t.conversation, t.asked
 	next := &launch{start: func() (*app.Turn, error) { return conversation.Send(context.Background(), text) }}
 	t.launch = next
@@ -223,8 +278,13 @@ func (m model) setTurn(turn *app.Turn, err error) (model, tea.Cmd) {
 	t := m.talk
 	t.busy = ""
 	if turn == nil {
+		t.asking, t.stopping = false, false
 		t.writes = t.sent != "" // it is still there, so the person can send it again
-		t = t.adds(app.Said{By: app.Problem, Text: fmt.Sprint(err)})
+		if errors.Is(err, errCancelled) {
+			t = t.cancelled()
+		} else {
+			t = t.adds(app.Said{By: app.Problem, Text: fmt.Sprint(err)})
+		}
 		m.talk, cmd = t.look(false)
 		return m, cmd
 	}
@@ -274,12 +334,16 @@ func (t talk) hears(said []app.Said) talk {
 
 // over ends the turn. If nobody knows whether the agent has read the message, the person can send it again.
 func (t talk) over(heard bool) (talk, tea.Cmd) {
-	t.turn, t.tool = nil, ""
+	stopped := t.stopping && !heard
+	t.turn, t.tool, t.asking, t.stopping = nil, "", false, false
 	if !heard && !t.hasText() {
 		t.text.SetValue(t.sent)
 	}
 	if t.sheet != nil && len(t.sheet.boxes) > 0 { // a long answer is read from its start
 		t.offset = min(t.sheet.boxes[len(t.sheet.boxes)-1], t.sheet.lastTop(t.rows()))
+	}
+	if stopped {
+		t = t.cancelled()
 	}
 	return t.look(false)
 }
@@ -350,12 +414,16 @@ func (t talk) newSheet() *sheet {
 
 func linesOf(text string) []string { return strings.Split(app.VisibleLines(text), "\n") }
 
+const cancellingIt = "Cancelling the agent…"
+
 // standing says what the conversation waits for, in lines that fit.
 func (t talk) standing() []string {
 	width := max(t.width, narrowest)
 	const most = 3 // lines, so that the messages have room
 	text := t.now.Missing
 	switch {
+	case t.stopping:
+		text = cancellingIt
 	case t.runs():
 		text = "The agent works…"
 		if t.tool != "" {
@@ -431,6 +499,9 @@ func (t talk) hints(overflows bool) []key.Binding {
 		return append(scrollHint(overflows), back, helpHint, quitHint)
 	}
 	var hints []key.Binding
+	if t.canCancel() && !t.stopping {
+		hints = append(hints, cancelHint)
+	}
 	if does := t.goesOn(); does != "" {
 		hints = append(hints, hint("enter", does))
 	}
@@ -462,6 +533,9 @@ func (t talk) goesOn() string {
 func (t talk) isOpen(feature string) bool {
 	return t.works() || t.ready() && t.about.Feature == feature
 }
+
+// showsTalk says if the person sees the conversation now.
+func (m model) showsTalk() bool { return m.talking && !m.deciding && !m.following && !m.help }
 
 // goesBack says if enter on the home screen leads back to the conversation. What is to decide is decided there, because
 // only the conversation knows what the agent did to the files.
@@ -500,6 +574,8 @@ func (m model) pressTalk(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	case key.Matches(msg, backKey):
 		m.talking = false
 	case !t.ready():
+	case key.Matches(msg, cancelKey) && t.canCancel():
+		m.talk = t.ask()
 	case key.Matches(msg, writeKey) && !t.about.Screen:
 		m.talk = t.write()
 	case !key.Matches(msg, openKey):
