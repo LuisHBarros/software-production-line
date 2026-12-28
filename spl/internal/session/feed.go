@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -27,6 +28,8 @@ type feed struct {
 
 	mutex sync.Mutex
 	lines []heard
+	size  int   // of the lines that the loop printed among them
+	gap   int   // how many of those are left out since there were too many
 	live  *live // for what a loop prints, without its secrets. Nil until it does
 
 	// Those of an agent that nobody has got yet. In a loop all its sessions write to the same file. The loop says when it
@@ -51,9 +54,16 @@ type said struct {
 // heard is an event of the loop, or a line that it printed.
 type heard struct {
 	at      time.Time
-	line    loop.Line
+	line    *loop.Line
 	printed *string
+	gap     bool // the line says that others are left out
 }
+
+// aboutALine is what a line that waits takes without its text.
+const aboutALine = 100
+
+// tooFast is in place of the lines that a loop prints from then on, until its next session.
+const tooFast = "[the lines from here on are left out, because they came faster than spl could read them]"
 
 // newFeed makes the feed of a session. Recorded says if spl hears what a loop does.
 func newFeed(session *Session, file *store.PrivateFile, recorded bool) *feed {
@@ -71,17 +81,35 @@ func newFeed(session *Session, file *store.PrivateFile, recorded bool) *feed {
 func (f *feed) hears(at time.Time, line loop.Line) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
-	f.lines = append(f.lines, heard{at: at, line: line})
+	if line.Kind == loop.Session {
+		f.goesOn()
+	}
+	f.lines = append(f.lines, heard{at: at, line: &line})
+}
+
+// goesOn ends a gap. The caller has the mutex.
+func (f *feed) goesOn() {
+	if f.gap > 0 {
+		text := fmt.Sprintf("[%d lines are left out]", f.gap)
+		f.lines, f.gap = append(f.lines, heard{printed: &text}), 0
+	}
 }
 
 // prints takes a line that the loop, or something that it runs, printed. It never waits either, because the loop would
-// wait too.
+// wait too. If too many of them wait, it takes no more until the next session: something that never stops printing would
+// fill the memory, and after a gap nobody could tell the rest of a private key.
 func (f *feed) prints(line string) {
 	if len(line) > longestLine {
 		line = leftOut(len(line))
 	}
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
+	if f.size += len(line) + aboutALine; f.gap > 0 || f.size > most {
+		if f.gap++; f.gap == 1 {
+			f.lines = append(f.lines, heard{gap: true})
+		}
+		return
+	}
 	f.lines = append(f.lines, heard{printed: &line})
 }
 
@@ -106,6 +134,9 @@ func (f *feed) run() {
 
 // finish waits until everything that is there is an event.
 func (f *feed) finish() {
+	f.mutex.Lock()
+	f.goesOn()
+	f.mutex.Unlock()
 	close(f.last)
 	<-f.written
 }
@@ -115,7 +146,7 @@ func (f *feed) passes() {
 	// Before the file, because everything that the agent wrote before one of these is in it by then.
 	f.mutex.Lock()
 	lines := f.lines
-	f.lines = nil
+	f.lines, f.size = nil, 0
 	f.mutex.Unlock()
 	f.reads()
 	if len(lines) == 0 {
@@ -123,6 +154,10 @@ func (f *feed) passes() {
 	}
 	for _, one := range lines {
 		f.agents(false)
+		if one.gap {
+			f.breaks()
+			continue
+		}
 		if one.printed != nil {
 			f.shows(*one.printed)
 			continue
@@ -132,7 +167,7 @@ func (f *feed) passes() {
 			f.name, f.ended = name{one.line.Task, one.line.Stage}, false
 			f.known[f.name] = true
 		}
-		f.session.add(Event{At: one.at, Task: f.task, Stage: f.stage, Loop: &one.line})
+		f.session.add(Event{At: one.at, Task: f.task, Stage: f.stage, Loop: one.line})
 	}
 	f.agents(false)
 }
@@ -191,6 +226,15 @@ func (f *feed) shows(line string) {
 		f.live = &live{to: f.session.secrets.NewWriter(&printed{session: f.session, of: &f.name})}
 	}
 	f.live.Write([]byte(line + "\n"))
+}
+
+// breaks says that lines are missing. What comes after them has nothing to do with what came before.
+func (f *feed) breaks() {
+	if f.live != nil {
+		f.live.to.Close()
+		f.live = nil
+	}
+	f.shows(tooFast)
 }
 
 // flush adds the lines that the writer holds back.

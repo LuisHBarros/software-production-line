@@ -73,6 +73,7 @@ type Follower struct {
 	agent   bool           // the agent has events, so what the adapter prints says the same again
 	last    bool           // the same of the session before, or there was none
 	begun   bool           // the first session of a loop has started
+	named   bool           // the loop has said that a session starts, but its line with that has not come yet
 	heard   bool           // spl hears what the loop does, so what the loop prints says the same again
 	held    []Entry        // what the adapter printed before anybody knows that
 	since   time.Time      // of the first of them
@@ -216,7 +217,7 @@ func (f *Follower) follows(event session.Event) []Entry {
 		f.result = line
 		return nil // the ending has it
 	case loop.Session:
-		f.last, f.agent, f.begun = f.agent || !f.begun, false, true
+		f.last, f.agent, f.begun, f.named = f.agent || !f.begun, false, true, true
 		f.said, f.failed, f.cause, f.printed = "", "", "", nil
 		clear(f.running)
 		kind, text = EntrySession, strings.TrimPrefix(text, "== ")
@@ -241,9 +242,10 @@ func (f *Follower) prints(event session.Event) []Entry {
 		case kind == loop.Other:
 		case !f.heard:
 			f.begun = f.begun || kind == loop.Session
+		case kind == loop.Session && !f.named: // an adapter can print the same
 		case kind == loop.Session:
 			before := f.held // the event of the session came before its line
-			f.held, f.printed = nil, nil
+			f.held, f.printed, f.named = nil, nil, false
 			if f.last {
 				return nil
 			}

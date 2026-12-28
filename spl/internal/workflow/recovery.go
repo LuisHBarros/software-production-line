@@ -63,7 +63,17 @@ type remains struct {
 	stage   string   // of the last session, which the loop has not accepted, or empty
 	killed  bool     // the loop did not see its end
 	merged  bool     // one of the commits is a merge
-	start   string   // the commit before all of them, if nobody has committed since. Only with a merge
+	out     *way     // back from what the last session committed, or nil. Only with a merge
+}
+
+// way is how the commits of a session go out of the branch without a revert. A revert of a merge only takes back what it
+// changed: the loop still sees the commits that it brought.
+type way struct {
+	before string   // the commit before the session
+	head   string   // of the branch now
+	since  []string // what a person has committed on top, the oldest first
+	merges bool     // one of these is a merge
+	unsure []string // commits of the session that can be those of a person, because the loop was killed, the oldest first
 }
 
 func (s *Service) remains(ctx context.Context, ended Ended) remains {
@@ -84,10 +94,12 @@ func (s *Service) remains(ctx context.Context, ended Ended) remains {
 	f.keep(err)
 	left := remains{stage: recorded["stage"], killed: recorded["task"] != "" && recorded["ended"] == ""}
 	attempt := f.attempt(ended.Task)
-	commits := attempt
+	commits, all := attempt, attempt
 	if recorded["task"] == ended.Task && recorded["ended"] != "" {
-		_, commits = f.judged(ended.Task, recorded) // also those without a trailer
-		left.merged, left.start = f.merges(commits, recorded)
+		all, commits = f.judged(ended.Task, recorded) // also those without a trailer
+	}
+	if left.merged = slices.ContainsFunc(all, f.isMerge); left.merged && recorded["ended"] != "" {
+		left.out = f.wayBack(recorded)
 	}
 	for _, commit := range slices.Backward(commits) {
 		left.commits = append(left.commits, shortened(commit.SHA))
@@ -102,22 +114,49 @@ func (s *Service) remains(ctx context.Context, ended Ended) remains {
 	return left
 }
 
-// merges says if one of the commits is a merge, and which commit was the last one before the attempt.
-func (f *facts) merges(commits []gitx.Entry, recorded map[string]string) (merged bool, start string) {
-	for _, commit := range commits {
-		second, err := f.repository.Exists(commit.SHA + "^2")
-		f.keep(err)
-		merged = merged || second
-	}
-	if _, head, err := f.repository.Head(); !merged || err != nil || head != recorded["ended"] {
-		return merged, ""
-	}
-	earlier, err := gitx.RecordedAll(f.git.Session, "earlier")
+func (f *facts) isMerge(commit gitx.Entry) bool {
+	second, err := f.repository.Exists(commit.SHA + "^2")
 	f.keep(err)
-	if len(earlier) > 0 {
-		return merged, shortened(earlier[0]) + "^"
+	return second
+}
+
+// wayBack is the one from the commits of the last session, and nil if it has none.
+func (f *facts) wayBack(recorded map[string]string) *way {
+	_, head, err := f.repository.Head()
+	f.keep(err)
+	line, err := f.repository.Line(f.base)
+	f.keep(err)
+	session, err := f.repository.Since(recorded["before"])
+	f.keep(err)
+	onTop, err := f.repository.Since(recorded["ended"])
+	f.keep(err)
+	if len(session) == len(onTop) || !f.ok() {
+		return nil
 	}
-	return merged, shortened(recorded["before"])
+	back := &way{before: shortened(recorded["before"]), head: shortened(head)}
+	_, unsure := recorded["unsure"]
+	gone := slices.DeleteFunc(slices.Clone(session), func(commit gitx.Entry) bool { return slices.Contains(onTop, commit) })
+	for _, commit := range slices.Backward(line) {
+		switch {
+		case slices.Contains(onTop, commit):
+			if takesBack(commit, gone) { // that has nothing to change any more
+				gone = append(gone, commit)
+				continue
+			}
+			back.since = append(back.since, shortened(commit.SHA))
+			back.merges = back.merges || f.isMerge(commit)
+		case unsure && slices.Contains(session, commit) && !f.own(commit.Commit):
+			back.unsure = append(back.unsure, shortened(commit.SHA))
+		}
+	}
+	return back
+}
+
+// takesBack says if a commit is a revert of one of these.
+func takesBack(commit gitx.Entry, those []gitx.Entry) bool {
+	return slices.ContainsFunc(reverts.FindAllStringSubmatch(commit.Message, -1), func(match []string) bool {
+		return slices.ContainsFunc(those, func(one gitx.Entry) bool { return strings.HasPrefix(one.SHA, match[1]) })
+	})
 }
 
 func shortened(sha string) string { return sha[:min(len(sha), 7)] }
@@ -286,16 +325,24 @@ func (e Ended) early() bool { return earlyEnds.MatchString(e.Reason) }
 
 var earlyEnds = regexp.MustCompile(`^(interrupted$|the session took longer than |the session failed \(exit )`)
 
+// ofTheMerge are the reasons that a merge in a session for tests brings, and that stay with a commit on top or a revert of
+// one commit: what it brought has no trailer, and can be older than the tests.
+var ofTheMerge = regexp.MustCompile(`^(red is not valid: [0-9a-f]+ does not have the trailer of stage 2$|tests fail before the change)`)
+
 func (e Ended) afterLoop(left remains) []string {
-	steps, _ := find(afterTheLoop, e.Reason, e.Stage == Test || e.Stage == FixExecution)
+	tests := e.Stage == Test || e.Stage == FixExecution
+	steps, _ := find(afterTheLoop, e.Reason, tests)
 	if cause := e.cause(); cause != nil { // it says more than the exit code
 		steps = cause
+	}
+	if tests && left.merged && ofTheMerge.MatchString(e.Reason) {
+		steps = []string{revertThem}
 	}
 	if e.Stage != "" && strings.HasPrefix(e.Reason, "the checks fail") {
 		steps = append(steps, "If the work of the session is wrong: "+revertThem)
 	}
 	if e.Stage != "" && !slices.Contains(steps, aboutTheFiles) {
-		steps = append(steps, left.uncommitted()...)
+		steps = left.withFiles(steps)
 	}
 	switch {
 	case !e.early() || e.Stage == "":
@@ -330,10 +377,20 @@ func (r remains) uncommitted() []string {
 	return []string{"The session left changes that are not committed: " + strings.Join(r.files, ", ") + ". " + r.aboutFiles()}
 }
 
+// withFiles adds the step for the files. It comes before one that changes commits, because Git refuses that if it would
+// have to change one of these files.
+func (r remains) withFiles(steps []string) []string {
+	at := slices.IndexFunc(steps, func(step string) bool { return strings.Contains(step, revertThem) })
+	if at < 0 {
+		at = len(steps)
+	}
+	return slices.Concat(steps[:at], r.uncommitted(), steps[at:])
+}
+
 // aboutFiles says what to do with files that keep the loop from starting. Only a build can go on with a commit of a person:
 // in the other stages the loop judges the commits, and after a kill it takes each one for one of the session.
 func (r remains) aboutFiles() string {
-	if r.killed || r.stage == Test || r.stage == FixExecution {
+	if r.killed || r.merged || r.stage == Test || r.stage == FixExecution {
 		return "The loop does not start with them, and a commit of yours does not count as the work of this session. Put them away: " +
 			"git stash --include-untracked, which takes every file that is not in Git."
 	}
@@ -354,9 +411,8 @@ func (r remains) fill(steps []string) []string {
 		revert = "Revert the commits of the task with git revert, the newest first, and it starts again with its first stage."
 	}
 	switch {
-	case r.start != "":
-		revert = "Go back to the commit before the session: git reset --keep " + r.start + ". A revert does not do here, because there is a merge " +
-			"among its commits. That takes them out of the branch, so look first if you need something of them."
+	case r.out != nil:
+		revert = r.out.String()
 	case r.merged:
 		revert = "Take the commits of the task out of the branch. There is a merge among them, for which git revert needs -m 1."
 	}
@@ -364,6 +420,26 @@ func (r remains) fill(steps []string) []string {
 		steps[i] = strings.NewReplacer(revertThem, revert, aboutTheFiles, r.aboutFiles()).Replace(step)
 	}
 	return steps
+}
+
+// String has the commands, in their order. What goes out of the branch stays in another one.
+func (w way) String() string {
+	kept := "kept-" + w.head
+	text := "Take the commits of the session out of the branch. A revert does not do here, because there is a merge among them. " +
+		"First keep everything in another branch: git branch " + kept + ". Then go back to the commit before the session: git reset --keep " + w.before + "."
+	switch {
+	case w.merges:
+		text += " What was committed on top of it is then only in " + kept + ", so merge again what you merged, and bring back the others with git cherry-pick: " +
+			strings.Join(w.since, ", ") + "."
+	case len(w.since) > 0:
+		text += " Bring back what was committed on top of it: git cherry-pick --allow-empty " + strings.Join(w.since, " ") + "."
+	}
+	if len(w.unsure) > 0 {
+		text += " The loop was killed, so commits of yours can be among them, which are then only in " + kept + ": " + strings.Join(w.unsure, ", ") +
+			". Bring yours back with git cherry-pick, and then commit once more on top, so that the loop does not take them for the work of the session: " +
+			"git commit --allow-empty -m seen."
+	}
+	return text
 }
 
 // takeBackDecisions is for a session that wrote what only a person writes.
