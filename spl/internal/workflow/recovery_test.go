@@ -140,6 +140,8 @@ func TestWhatToDoAfterEachOutcome(t *testing.T) {
 		wants []string
 	}{
 		"a rejected red":    {failed("T01", workflow.Test, "red is not valid: a new test did not fail, it is passed: TestX"), []string{"Revert the commits of the task", "A commit on top does not change that", "starts again"}},
+		"checks that fail":  {failed("T01", workflow.Build, "the checks fail"), []string{"Run the command of Check", "work of the session is wrong: Revert the commits"}},
+		"a report of tests": {failed("T01", workflow.Test, "the test report changes tracked files: go.mod"), []string{"git restore", "a correction alone does not help", "Revert the commits"}},
 		"no trailer":        {failed("T01", workflow.Test, "red is not valid: abc1234 does not have the trailer of stage 2"), []string{"only that commit"}},
 		"the checks pass":   {failed("T01", workflow.Test, "the checks pass without the implementation"), []string{"Revert the commits of the task"}},
 		"protected files":   {failed("T01", workflow.Build, "changed protected files: go.mod"), []string{"commit on top", "one more commit"}},
@@ -158,7 +160,9 @@ func TestWhatToDoAfterEachOutcome(t *testing.T) {
 		"a stage":           {workflow.Ended{Stage: workflow.Review, Outcome: "DONE"}, []string{"next"}},
 		"a cancelled stage": {workflow.Ended{Stage: workflow.Review, Outcome: "CANCELLED", Reason: "interrupted; it leaves changes in docs/x/REVIEW.md"}, []string{"docs/x/REVIEW.md", "Start the stage again"}},
 		"stage 5 without a task": {workflow.Ended{Stage: workflow.FixPlanning, Outcome: "FAILED", Reason: "the session did not write docs/x/TASKS.md"},
-			[]string{"can be right"}},
+			[]string{"can be right", "decide these findings again", "Otherwise start the stage again"}},
+		"stage 8 without a learning": {workflow.Ended{Stage: workflow.Learn, Outcome: "FAILED", Reason: "the session did not write docs/LEARNINGS.md"},
+			[]string{"The log shows", "Start the stage again"}},
 		"a commit of stage 4": {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "4-review may not commit, but it made abc1234, with changes in go.mod"},
 			[]string{"git revert", "before the next stage"}},
 		"a forged decision": {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "docs/x/REVIEW.md: only a person decides, but the session set R-001 APPROVED"},
@@ -207,7 +211,7 @@ func (r repo) follow(ended workflow.Ended, words string) {
 		if !strings.Contains(step, words) {
 			continue
 		}
-		command := regexp.MustCompile(`git (revert --no-edit( [0-9a-f]{7,})+|commit --allow-empty -m \S+)`).FindString(step)
+		command := regexp.MustCompile(`git (revert --no-edit( [0-9a-f]{7,})+|commit --allow-empty -m \S+|stash --include-untracked|reset --keep [0-9a-f]{7,}\^?)`).FindString(step)
 		if command == "" {
 			r.Fatalf("there is no command in %q", step)
 		}
@@ -300,6 +304,10 @@ func TestTheFilesThatASessionLeft(t *testing.T) {
 
 // The steps for other failures, as the real loop takes them.
 func TestTheStepsLeadToTheNextSession(t *testing.T) {
+	const (
+		stash  = "Put them away"
+		merges = `git switch -q feature/x; git merge -q --no-ff -m merge side`
+	)
 	for name, test := range map[string]struct {
 		agent string
 		words string // of the step
@@ -309,18 +317,91 @@ func TestTheStepsLeadToTheNextSession(t *testing.T) {
 		"two rejected tests":       {goodTest + badTest, "Revert the commits", "T01 " + workflow.Test},
 		"a test without a trailer": {goodTest + `echo >note.txt; git add -A; git commit -qm untagged`, "only that commit", "T01 " + workflow.Build},
 		"a changed gate":           {stage2 + `echo >>gate.txt; commit build`, "Revert the commits", "T01 " + workflow.Test},
+		"tests beside one without a trailer": {goodTest + `: >tests/passes; git add -A; git commit -qm untagged; exit 3`,
+			"Revert the commits", "T01 " + workflow.Test},
+		"a test that is not committed":      {`echo test >tests/T01; exit 3`, stash, "T01 " + workflow.Test},
+		"a test that somebody forgot":       {`echo test >tests/T01`, stash, "T01 " + workflow.Test},
+		"a test, and another file":          {goodTest + `echo >more.txt; exit 3`, stash, "T01 " + workflow.Build},
+		"a new file beside the test":        {goodTest + `echo >more.txt`, stash, "T01 " + workflow.Build},
+		"a killed loop, and a changed file": {goodTest + `echo >>bill.go; kill_loop`, stash, "T01 " + workflow.Build},
+		"a killed build, and a new file":    {stage2 + `echo >src/T01; kill_loop`, stash, "T01 " + workflow.Build},
+		"a killed loop, and a new file":     {`echo test >tests/T01; kill_loop`, stash, "T01 " + workflow.Test},
+		"a merge":                           {`git switch -qc side; ` + goodTest + merges, "git reset", "T01 " + workflow.Test},
+		"a merge of somebody else's work": {`git switch -qc side; echo >side.txt; git add -A; git commit -qm side; ` + merges + `; ` + goodTest,
+			"git reset", "T01 " + workflow.Test},
+		"a merge after an earlier test": {`[[ -f tests/T01 ]] || { ` + goodTest + `exit 3; }; git switch -qc side; echo >src/T01; commit build; ` + merges,
+			"git reset", "T01 " + workflow.Test},
+		"a fix that is not committed": {`echo test >tests/FIX-001; commit test; echo >src/FIX-001; exit 3`, stash, "FIX-001 " + workflow.FixExecution},
+		"a fix without a test that fails": {`: >tests/FIX-001; commit test; echo >src/FIX-001; tick; commit fix`,
+			"Revert the commits", "FIX-001 " + workflow.FixExecution},
 	} {
 		r := newRepo(t)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := repo{t, r.root}
 			r.quick()
-			ended := endedAs(t, r.ralph(test.agent))
+			if strings.HasPrefix(test.next, "FIX") {
+				r.tasksDone()
+			}
+			last := r.ralph(test.agent)
+			if name == "a merge after an earlier test" {
+				last = r.ralph(test.agent)
+			}
+			ended := endedAs(t, last)
 			r.follow(ended, test.words)
 			if session, last := r.starts(); session != test.next {
 				t.Errorf("after %q the loop starts %q, want %q. Its last line is %s", ended.Reason, session, test.next, last)
 			}
 		})
+	}
+}
+
+// The second failure comes before a session, and its steps are the ones for the session that is still open.
+func TestTheStepsAfterASecondFailure(t *testing.T) {
+	for name, test := range map[string]struct {
+		prepare     func(r repo)
+		agent       string
+		reason      string
+		words, next string
+	}{
+		"a changed file after a kill": {func(repo) {}, goodTest + `echo >>bill.go; kill_loop`, "uncommitted changes: bill.go", "Put them away", "T01 " + workflow.Build},
+		"a new file of a build":       {func(repo) {}, `[[ -f tests/T01 ]] || { ` + goodTest + `exit; }; echo >src/T01`, "nothing was committed", "", "T01 " + workflow.Build},
+		"a fix whose test passes": {repo.tasksDone, `: >tests/FIX-001; commit test; exit 3`,
+			"FIX-001: the checks pass without the implementation", "Revert the commits", "FIX-001 " + workflow.FixExecution},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			test.prepare(r)
+			last := r.ralph(test.agent)
+			if test.words != "" {
+				_, last = r.starts()
+			}
+			ended := endedAs(t, last)
+			contains(t, name, ended.Reason, test.reason)
+			if test.words != "" {
+				r.follow(ended, test.words)
+			} else { // here a commit of the person is right
+				contains(t, name, strings.Join((&workflow.Service{Root: r.root}).Recovery(t.Context(), ended), "\n"), "src/T01", "Commit the ones that belong")
+				r.save("")
+			}
+			r.startsWith(test.next)
+		})
+	}
+}
+
+// To go back before a merge would also take away what a person has committed since.
+func TestAMergeWithACommitOnTop(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	ended := endedAs(t, r.ralph(`git switch -qc side; `+goodTest+`git switch -q feature/x; git merge -q --no-ff -m merge side`))
+	r.git("commit", "-q", "--allow-empty", "-m", "mine")
+	text := strings.Join((&workflow.Service{Root: r.root}).Recovery(t.Context(), ended), "\n")
+	contains(t, "with a commit", text, "git revert needs -m 1")
+	if strings.Contains(text, "git reset") {
+		t.Errorf("the text takes away a commit of the person:\n%s", text)
 	}
 }
 

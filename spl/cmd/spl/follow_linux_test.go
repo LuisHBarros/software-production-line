@@ -46,9 +46,10 @@ func TestNoSessionOutlivesTheApp(t *testing.T) {
 		end  func(person *os.File, spl *os.Process)
 		says string
 	}{
-		"TERM":                   {[]string{program}, gets(syscall.SIGTERM), `(?s)spl: stopped by a signal: terminated.*CANCELLED T01 2-test`},
+		"TERM":                   {[]string{program}, gets(syscall.SIGTERM), `(?s)spl: stopped by a signal: terminated.*CANCELLED T01 2-test.*Start the loop again`},
 		"HUP":                    {[]string{program}, gets(syscall.SIGHUP), ""},
 		"INT":                    {[]string{program}, gets(syscall.SIGINT), ""},
+		"QUIT":                   {[]string{program}, gets(syscall.SIGQUIT), "stopped by a signal: quit"},
 		"the terminal is closed": {[]string{program}, closes, ""},
 		// As with a shell that lives on.
 		"the terminal is gone, and nobody says so": {[]string{"/bin/sh", "-c", `trap : HUP; "$0"; exit $?`, program}, closes, ""},
@@ -89,6 +90,11 @@ func TestACancelThatTheLoopTakesForAFailure(t *testing.T) {
 		"with a signal": {`trap 'echo '"'"'` + event + `'"'"' >>"$file"; ` + ends + `' TERM; echo ready; sleep 30 & wait`, "CANCELLED"},
 		"without one":   {`echo '` + event + `' >>"$file"; echo ready; sleep 0.5; ` + ends, "FAILED"},
 		"killed":        {`trap - TERM; echo ready; exec sleep 30`, "CANCELLED"},
+		// Bash ignores this one, so the loop went on and failed by itself.
+		"with a signal that does not end it": {`echo '` + event + `' >>"$file"; trap "" QUIT; echo ready; sleep 1; ` + ends, "FAILED"},
+		// The session before was accepted, so it is not cancelled.
+		"killed after a session": {`echo '{"v":1,"event":"accepted","task":"T01","stage":"2-test","sha":"'"` + head + `"'"}' >>"$file"
+trap - TERM; echo ready; exec sleep 30`, "CANCELLED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			project := quick(t)
@@ -97,13 +103,19 @@ echo '{"v":1,"event":"start"}' >>"$file"
 echo '{"v":1,"event":"session","task":"T01","stage":"2-test","sha":"'"`+head+`"'"}' >>"$file"; echo "== T01 2-test"
 `+test.script)
 			inTerminal(t, project, program, "ready", func(_ *os.File, spl *os.Process) {
-				if name != "without one" {
+				switch name {
+				case "without one":
+				case "with a signal that does not end it":
+					spl.Signal(syscall.SIGQUIT)
+				default:
 					spl.Signal(syscall.SIGTERM)
 				}
 			}, "loop", tips)
 			run := onlyRecord(t, project)
 			attempt := "T01 2-test 1 failed: an unexpected error"
-			if test.outcome == "CANCELLED" {
+			if name == "killed after a session" {
+				attempt = "T01 2-test 1 accepted"
+			} else if test.outcome == "CANCELLED" {
 				attempt = cancelledRow
 			}
 			expect(t, "the end", known(run.Outcome), test.outcome)

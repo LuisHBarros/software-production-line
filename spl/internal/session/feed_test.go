@@ -137,6 +137,30 @@ func TestTheEventsOfAnAgentDoNotWaitForEver(t *testing.T) {
 	}
 }
 
+// The writer that hides secrets holds lines back. They still are of the session that printed them.
+func TestAPrintedLineIsOfItsSession(t *testing.T) {
+	w := newWatched(t, true)
+	w.session.secrets = redact.New([]string{"BILL_TOKEN=one\ntwo\nthree"})
+	w.says(loop.Session, "2-test")
+	w.prints("the last word")
+	w.prints("one")
+	w.says(loop.Session, "3-build")
+	w.prints("the first word")
+	w.prints(strings.Repeat("x", longestLine+1))
+	w.passes()
+	w.passes() // nothing came, so nothing is held back
+	var got []string
+	for _, event := range w.session.events {
+		if event.Printed != nil {
+			got = append(got, event.Stage+": "+*event.Printed)
+		}
+	}
+	want := fmt.Sprintf("2-test: the last word|2-test: one|3-build: the first word|3-build: [a line of %d bytes is left out]", longestLine+1)
+	if strings.Join(got, "|") != want {
+		t.Errorf("the lines are\n%s\nwant\n%s", strings.Join(got, "|"), want)
+	}
+}
+
 // Whoever comes too late for the first events learns how many are gone.
 func TestASessionKeepsOnlySoManyEvents(t *testing.T) {
 	one := newSession(&Stage{}, redact.New(nil))

@@ -307,15 +307,16 @@ func TestTheQuestionGoesWithTheSession(t *testing.T) {
 	project := ready(t)
 	directory := t.TempDir()
 	one := loops(t, project, scripted(t, `says output "some words"; until [[ -e `+directory+`/go ]]; do sleep 0.05; done; exit 3`))
-	s := follow(t, project, one, sizes[0], "some words")
-	s.press(letter('x'))
-	s.waitFor(asks)
+	w := watch(t, project, one, sizes[0])
+	w.until("some words")
+	w.send(letter('x'))
+	contains(t, w.screen(), asks)
 	write(t, directory, "go", "")
-	s.waitFor("FAILED T01 2-test")
-	s.press(letter('y'))
-	screen := s.quit()
-	contains(t, screen, "FAILED T01 2-test: the session failed (exit 3)")
-	lacks(t, screen, asks, "CANCELLED")
+	w.until("What to do now")
+	lacks(t, w.screen(), asks)
+	w.send(letter('y'))
+	contains(t, w.screen(), "FAILED T01 2-test: the session failed (exit 3)")
+	lacks(t, w.screen(), "Cancelling", "CANCELLED")
 	if got := outcomes(t, project); got != "FAILED failed" {
 		t.Errorf("the record is %s", got)
 	}
@@ -345,6 +346,128 @@ func TestCancelWhatAKilledLoopLeft(t *testing.T) {
 		t.Errorf("the process %d still runs", id)
 	}
 	expectFree(t, project)
+}
+
+// What the session does after the kill is in the steps too, once it has ended.
+func TestTheStepsAfterAKilledLoop(t *testing.T) {
+	project := ready(t)
+	directory := t.TempDir()
+	one := loops(t, project, scripted(t, `kill -9 "$(ps -o ppid= -p $PPID | tr -d ' ')"
+until [[ -e `+directory+`/go ]]; do sleep 0.05; done; echo >left.txt; echo >`+directory+`/done; sleep 60`))
+	w := watch(t, project, one, sizes[0])
+	w.until("still run")
+	contains(t, w.screen(), "Start the loop once")
+	lacks(t, w.screen(), "left.txt")
+	write(t, directory, "go", "")
+	for late := time.Now().Add(patience); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(directory, "done")); err == nil {
+			break
+		} else if time.Now().After(late) {
+			t.Fatal(err)
+		}
+	}
+	w.send(letter('x'))
+	w.send(letter('y'))
+	w.until("left.txt")
+	lacks(t, w.screen(), "still run")
+}
+
+// After the end there is nothing to cancel, and while spl cancels there is nothing more to ask.
+func TestNoQuestionWithoutASession(t *testing.T) {
+	project := ready(t)
+	w := watch(t, project, loops(t, project, scripted(t, `says output "some words"; sleep 60`)), sizes[0])
+	w.until("some words")
+	w.send(letter('x'))
+	contains(t, w.screen(), asks)
+	w.send(letter('y'))
+	for _, key := range []tea.KeyPressMsg{letter('q'), letter('x'), ctrlC} {
+		w.send(key)
+		contains(t, w.screen(), "Cancelling T01 2-test")
+		lacks(t, w.screen(), asks)
+	}
+	// The end of the cancel can come before the last news.
+	var news []tea.Msg
+	for stopped := false; !stopped; {
+		msg := <-w.answers
+		if stopped = strings.HasSuffix(fmt.Sprintf("%T", msg), ".stoppedMsg"); stopped {
+			w.send(msg)
+		} else {
+			news = append(news, msg)
+		}
+	}
+	w.send(letter('x'))
+	lacks(t, w.screen(), asks, "What to do now")
+	for _, msg := range news {
+		w.send(msg)
+	}
+	w.until("What to do now")
+	w.send(letter('x'))
+	lacks(t, w.screen(), asks, "x cancel")
+	_, quits := w.app.Update(letter('q'))
+	if quits == nil {
+		t.Fatalf("q does not end the app:\n%s", w.screen())
+	}
+	if _, ok := quits().(tea.QuitMsg); !ok {
+		t.Error("q does something else")
+	}
+}
+
+// The home screen reads what comes next once the session has ended.
+func TestTheHomeScreenAfterASession(t *testing.T) {
+	project := ready(t)
+	directory := t.TempDir()
+	one := loops(t, project, scripted(t, `says output "some words"; until [[ -e `+directory+`/go ]]; do sleep 0.05; done; echo >left.txt; echo >>bill.go; exit 3`))
+	w := watch(t, project, one, sizes[0])
+	w.until("some words")
+	w.send(escape)
+	w.until("a loop is running")
+	w.goesOnFor(2 * time.Second) // that is the last answer about the time before the end
+	write(t, directory, "go", "")
+	w.until("FAILED T01 2-test")
+	w.until("the loop stopped at T01 2-test")
+	lacks(t, w.screen(), "a loop is running")
+}
+
+// Ctrl+C takes back a decision that spl is writing, and then asks for the session. If that goes on, so does the person, who
+// has to see why nothing was decided.
+func TestADecisionWhileASessionRuns(t *testing.T) {
+	project := undecided(t)
+	one, err := app.StartStage(t.Context(), project, app.StageStart{RouteQuestion: app.RouteQuestion{Stage: "project-discovery",
+		Agent: scripted(t, `says output "some words"; sleep 60`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { one.Stop() })
+	w := watch(t, project, one, sizes[0])
+	w.until("some words")
+	w.send(escape)
+	w.until("Next action")
+	w.send(letter('f'))
+	w.until("R-001")
+	w.send(enter)
+	w.until("a approve")
+
+	before := message(t, project)
+	next, writing := w.app.Update(letter('a'))
+	w.app = next
+	if writing == nil {
+		t.Fatalf("nothing is decided:\n%s", w.screen())
+	}
+	w.send(ctrlC)
+	w.send(writing())
+	contains(t, w.screen(), asks)
+	if got := message(t, project); got != before {
+		t.Errorf("there is a commit %q", got)
+	}
+	w.send(letter('n'))
+	w.until("Nothing was decided")
+	next, writing = w.app.Update(letter('a')) // which has nothing to do with the Ctrl+C before
+	w.app = next
+	if writing == nil {
+		t.Fatalf("the next decision does nothing:\n%s", w.screen())
+	}
+	w.send(writing())
+	lacks(t, w.screen(), asks)
 }
 
 // watcher uses the app without a terminal while its session goes on, so a test can look at whole screens.
@@ -392,6 +515,17 @@ func (w *watcher) until(text string) {
 	}
 }
 
+func (w *watcher) goesOnFor(long time.Duration) {
+	for over := time.After(long); ; {
+		select {
+		case msg := <-w.answers:
+			w.send(msg)
+		case <-over:
+			return
+		}
+	}
+}
+
 // The log goes on at its end, but not under the eyes of a person who reads further up.
 func TestReadTheLogWhileItGrows(t *testing.T) {
 	project := ready(t)
@@ -409,14 +543,7 @@ for i in {101..120}; do says output "line $i of it"; done; says output "the end 
 	lacks(t, place, "line 98 of it")
 
 	write(t, directory, "more", "")
-	for heard := time.After(2 * time.Second); heard != nil; {
-		select {
-		case msg := <-w.answers:
-			w.send(msg)
-		case <-heard:
-			heard = nil
-		}
-	}
+	w.goesOnFor(2 * time.Second)
 	if screen := w.screen(); screen != place {
 		t.Errorf("the screen moved to\n%s\nfrom\n%s", screen, place)
 	}
@@ -436,7 +563,7 @@ for i in {101..120}; do says output "line $i of it"; done; says output "the end 
 // A long session does not fill the memory. The person who reads it stays at the same line.
 func TestAVeryLongLog(t *testing.T) {
 	project := ready(t)
-	one := loops(t, project, scripted(t, `line=$(printf 'x%.0s' {1..1000}); for i in {1..2500}; do says output "$i $line"; done; says output "the end of it"; exit 1`))
+	one := loops(t, project, scripted(t, `line=$(printf 'x%.0s' {1..1000}); for i in {1..9000}; do says output "$i $line"; done; says output "the end of it"; exit 1`))
 	w := watch(t, project, one, sizes[1])
 	w.until("What to do now")
 	w.send(start)
@@ -445,6 +572,19 @@ func TestAVeryLongLog(t *testing.T) {
 	lacks(t, first, "T01 2-test\n", " 1 x")
 	w.send(end)
 	contains(t, w.screen(), "the end of it", "Start the loop again")
+}
+
+// Lines without a text take memory too.
+func TestAVeryLongLogOfEmptyLines(t *testing.T) {
+	project := ready(t)
+	one := loops(t, project, scripted(t, `says output "the start of it$(printf '\\n%.0s' {1..60000})more"; says output "the end of it"; exit 1`))
+	w := watch(t, project, one, sizes[0])
+	w.until("What to do now")
+	w.send(start)
+	contains(t, w.screen(), "The start of the log is only in the metrics")
+	lacks(t, w.screen(), "the start of it")
+	w.send(end)
+	contains(t, w.screen(), "the end of it")
 }
 
 // Any text can come from a session. It must not leave its line, and nothing in it is a color or a command.
