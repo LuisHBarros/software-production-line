@@ -38,20 +38,7 @@ type Loop struct {
 // could not start.
 func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	var outputs [2]*output
-	hear := [2]hearer{}
-	if recorder != nil {
-		hear = [2]hearer{recorder.output, recorder.problem}
-	}
-	if l.Printed != nil {
-		for i, first := range hear {
-			hear[i] = func(line string, late bool) {
-				if first != nil {
-					first(line, late)
-				}
-				l.Printed(line)
-			}
-		}
-	}
+	hear := l.hearers(recorder)
 	for i, to := range []*os.File{l.Stdout, l.Stderr} {
 		if outputs[i], err = newOutput(to, hear[i]); err != nil {
 			return 0, nil, err
@@ -119,6 +106,25 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	return code, missed, nil
 }
 
+// hearers are those of stdout and stderr.
+func (l Loop) hearers(recorder *Recorder) (hear [2]hearer) {
+	if recorder != nil {
+		hear = [2]hearer{recorder.output, recorder.problem}
+	}
+	if l.Printed == nil {
+		return hear
+	}
+	for i, first := range hear {
+		hear[i] = func(line string, late bool) {
+			if first != nil {
+				first(line, late)
+			}
+			l.Printed(line)
+		}
+	}
+	return hear
+}
+
 // catch gets the signals that would end spl before the loop. What spl was started to ignore, as with
 // nohup, stays ignored, also for the loop.
 func catch() chan os.Signal {
@@ -159,9 +165,7 @@ func (l Loop) passesOn(signals <-chan os.Signal, to *passed) {
 	}
 }
 
-// passOn sends a signal to the loop, but not at once. After Ctrl+C it has one of its own, because the terminal
-// sends it to both. A second one right after that would end the next wait of its Bash, in which the session
-// cleans up. Later the loop ignores it. Without a loop the signal is for spl, which has only the record to finish.
+// passOn does what a signal is for.
 func (p *passed) passOn(received os.Signal) {
 	switch received {
 	case syscall.SIGPIPE:
@@ -174,22 +178,29 @@ func (p *passed) passOn(received os.Signal) {
 	case syscall.SIGKILL:
 		p.process.Kill()
 	default:
-		if errors.Is(p.process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
-			if p.recorder != nil {
-				p.recorder.hurry()
-			}
-			return
-		}
-		if p.recorder != nil && received != syscall.SIGQUIT { // Bash ignores that one, so the loop goes on
-			p.recorder.asked.Store(true)
-		}
-		// Two that come together, one from spl and one from whoever watches, are not close to each other either.
-		next := time.Now().Add(afterItsOwn)
-		if after := p.last.Add(afterItsOwn); after.After(next) {
-			next = after
-		}
-		p.last = next
-		// If the loop has ended by then, it was because of its own one.
-		time.AfterFunc(time.Until(next), func() { p.process.Signal(received) })
+		p.sends(received)
 	}
+}
+
+// sends passes a signal to the loop, but not at once. After Ctrl+C it has one of its own, because the terminal
+// sends it to both. A second one right after that would end the next wait of its Bash, in which the session
+// cleans up. Later the loop ignores it. Without a loop the signal is for spl, which has only the record to finish.
+func (p *passed) sends(received os.Signal) {
+	if errors.Is(p.process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+		if p.recorder != nil {
+			p.recorder.hurry()
+		}
+		return
+	}
+	if p.recorder != nil && received != syscall.SIGQUIT { // Bash ignores that one, so the loop goes on
+		p.recorder.asked.Store(true)
+	}
+	// Two that come together, one from spl and one from whoever watches, are not close to each other either.
+	next := time.Now().Add(afterItsOwn)
+	if after := p.last.Add(afterItsOwn); after.After(next) {
+		next = after
+	}
+	p.last = next
+	// If the loop has ended by then, it was because of its own one.
+	time.AfterFunc(time.Until(next), func() { p.process.Signal(received) })
 }
