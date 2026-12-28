@@ -27,6 +27,7 @@ type feed struct {
 
 	mutex sync.Mutex
 	lines []heard
+	live  *live // for what a loop prints, without its secrets. Nil until it does
 
 	// Those of an agent that nobody has got yet. In a loop all its sessions write to the same file. The loop says when it
 	// starts one, but spl can read that later than the first lines of its agent.
@@ -47,10 +48,11 @@ type said struct {
 	event agents.Event
 }
 
-// heard is an event of the loop.
+// heard is an event of the loop, or a line that it printed.
 type heard struct {
-	at   time.Time
-	line loop.Line
+	at      time.Time
+	line    loop.Line
+	printed *string
 }
 
 // newFeed makes the feed of a session. Recorded says if spl hears what a loop does.
@@ -69,7 +71,18 @@ func newFeed(session *Session, file *store.PrivateFile, recorded bool) *feed {
 func (f *feed) hears(at time.Time, line loop.Line) {
 	f.mutex.Lock()
 	defer f.mutex.Unlock()
-	f.lines = append(f.lines, heard{at, line})
+	f.lines = append(f.lines, heard{at: at, line: line})
+}
+
+// prints takes a line that the loop, or something that it runs, printed. It never waits either, because the loop would
+// wait too.
+func (f *feed) prints(line string) {
+	if len(line) > longestLine {
+		line = leftOut(len(line))
+	}
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	f.lines = append(f.lines, heard{printed: &line})
 }
 
 func (f *feed) run() {
@@ -82,6 +95,9 @@ func (f *feed) run() {
 			f.passes()
 		case <-f.last:
 			f.passes()
+			if f.live != nil {
+				f.live.to.Close()
+			}
 			f.agents(true)
 			return
 		}
@@ -101,23 +117,37 @@ func (f *feed) passes() {
 	lines := f.lines
 	f.lines = nil
 	f.mutex.Unlock()
-	if f.file != nil {
-		now := time.Now()
-		for _, text := range f.file.Next() {
-			if event, ok := agents.ReadEvent([]byte(text)); ok {
-				f.held = append(f.held, said{now, event})
-			}
-		}
+	f.reads()
+	if len(lines) == 0 {
+		f.flush() // so that a person sees the last lines too
 	}
 	for _, one := range lines {
 		f.agents(false)
+		if one.printed != nil {
+			f.shows(*one.printed)
+			continue
+		}
 		if one.line.Kind == loop.Session {
+			f.flush() // what was held back is of the session before
 			f.name, f.ended = name{one.line.Task, one.line.Stage}, false
 			f.known[f.name] = true
 		}
 		f.session.add(Event{At: one.at, Task: f.task, Stage: f.stage, Loop: &one.line})
 	}
 	f.agents(false)
+}
+
+// reads takes the events of the agents from their file.
+func (f *feed) reads() {
+	if f.file == nil {
+		return
+	}
+	now := time.Now()
+	for _, text := range f.file.Next() {
+		if event, ok := agents.ReadEvent([]byte(text)); ok {
+			f.held = append(f.held, said{now, event})
+		}
+	}
 }
 
 // agents adds the events of agents whose session has started, or all that are there.
@@ -153,4 +183,19 @@ func (f *feed) canGo(one said) bool {
 		return !f.ended
 	}
 	return f.known[of]
+}
+
+// shows adds a line that a loop printed. The writer can hold it back, because a secret can go over more than one.
+func (f *feed) shows(line string) {
+	if f.live == nil {
+		f.live = &live{to: f.session.secrets.NewWriter(&printed{session: f.session, of: &f.name})}
+	}
+	f.live.Write([]byte(line + "\n"))
+}
+
+// flush adds the lines that the writer holds back.
+func (f *feed) flush() {
+	if f.live != nil {
+		f.live.to.Flush()
+	}
 }

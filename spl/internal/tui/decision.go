@@ -522,9 +522,14 @@ func (m model) setDecided(msg decidedMsg) (tea.Model, tea.Cmd) {
 		m, cmd = m.goOn(msg.decided.Value)
 		quitting = quitting || m.alone
 	}
-	if quitting {
-		return m.leave()
+	if !quitting {
+		return m, cmd
 	}
+	m, ends := m.leave()
+	if ends != nil {
+		return m, ends
+	}
+	m.decision.quitting = false // a session keeps the app here, so the person goes on with the screen as it is now
 	return m, cmd
 }
 

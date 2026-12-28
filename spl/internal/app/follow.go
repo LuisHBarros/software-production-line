@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/loop"
+	"github.com/LuisHBarros/software-production-line/spl/internal/redact"
 	"github.com/LuisHBarros/software-production-line/spl/internal/session"
 	"github.com/LuisHBarros/software-production-line/spl/internal/store"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
@@ -66,12 +68,17 @@ type Follower struct {
 	mutex  sync.Mutex // for all that follows
 	seen   int        // how many events
 	ending *Ending    // or nil while the session runs
+	how    workflow.Ended
 
 	agent   bool           // the agent has events, so what the adapter prints says the same again
+	last    bool           // the same of the session before, or there was none
+	begun   bool           // the first session of a loop has started
+	heard   bool           // spl hears what the loop does, so what the loop prints says the same again
 	held    []Entry        // what the adapter printed before anybody knows that
 	since   time.Time      // of the first of them
-	printed []Entry        // the last lines of the adapter that are in no entry
+	printed []Entry        // the last lines that are in no entry
 	said    string         // the last texts of the agent
+	failed  string         // what it said of its failure
 	running map[string]int // the tools that the agent uses now
 	cause   agents.Cause   // of the last session, if it failed
 	result  *loop.Line     // how it ended, or nil if nobody says it
@@ -82,7 +89,7 @@ type Follower struct {
 const (
 	// patience is how long what an adapter prints waits for an event of its agent.
 	patience = time.Second
-	// lastLines is how many lines of the adapter a person sees after a failure that the agent does not explain.
+	// lastLines is how many printed lines a person sees after a failure that the agent does not explain.
 	lastLines = 20
 	// lastWords is how much of what the agent said is kept to compare these lines with it.
 	lastWords = 64 << 10
@@ -172,7 +179,7 @@ func (f *Follower) hears(event session.Event) []Entry {
 	case agents.Ended:
 		clear(f.running)
 		if f.cause = one.Cause; one.Cause != agents.None && one.Cause != agents.Cancelled {
-			f.said += one.Text + "\n"
+			f.said, f.failed = f.said+one.Text+"\n", one.Text
 			return entry(EntryFailure, cmp.Or(one.Text, "The agent failed, and does not say why"))
 		}
 	}
@@ -201,6 +208,7 @@ func countOf(tokens *int64) string {
 // follows reads what the loop does, or what spl says in its place about a stage.
 func (f *Follower) follows(event session.Event) []Entry {
 	line := event.Loop
+	f.heard = true
 	text := strings.TrimPrefix(line.Text, "ralph: ")
 	kind := EntryLog
 	switch line.Kind {
@@ -208,6 +216,9 @@ func (f *Follower) follows(event session.Event) []Entry {
 		f.result = line
 		return nil // the ending has it
 	case loop.Session:
+		f.last, f.agent, f.begun = f.agent || !f.begun, false, true
+		f.said, f.failed, f.cause, f.printed = "", "", "", nil
+		clear(f.running)
 		kind, text = EntrySession, strings.TrimPrefix(text, "== ")
 	case loop.Red:
 		if kind = EntryRed; !line.Valid {
@@ -218,13 +229,31 @@ func (f *Follower) follows(event session.Event) []Entry {
 	case loop.Warning:
 		kind, text = EntryWarning, strings.TrimPrefix(text, "warning: ")
 	}
-	return []Entry{entryOf(event, kind, text)}
+	before := f.held // nobody else said that in the meantime
+	f.held = nil
+	return append(before, entryOf(event, kind, text))
 }
 
-// prints takes a line of the adapter. It waits until it is clear that nothing else says it.
+// prints takes a line of the adapter, or of anything in a loop. It waits until it is clear that nothing else says it.
 func (f *Follower) prints(event session.Event) []Entry {
+	if f.session.IsLoop() {
+		switch kind := loop.Read(*event.Printed).Kind; {
+		case kind == loop.Other:
+		case !f.heard:
+			f.begun = f.begun || kind == loop.Session
+		case kind == loop.Session:
+			before := f.held // the event of the session came before its line
+			f.held, f.printed = nil, nil
+			if f.last {
+				return nil
+			}
+			return before
+		default:
+			return nil
+		}
+	}
 	entry := entryOf(event, EntryPrinted, *event.Printed)
-	if f.agent {
+	if f.agent || f.session.IsLoop() && !f.begun { // before the first session it can be a long list of tests
 		f.printed = append(f.printed, entry)
 		f.printed = f.printed[max(len(f.printed)-lastLines, 0):]
 		return nil
@@ -236,6 +265,12 @@ func (f *Follower) prints(event session.Event) []Entry {
 	return nil
 }
 
+// hasSaid says if the agent said a line that the adapter printed. An adapter can have its name before the reason of a
+// failure.
+func (f *Follower) hasSaid(line string) bool {
+	return strings.Contains(f.said, line) || f.failed != "" && strings.Contains(line, Visible(f.failed))
+}
+
 // unsaid has what the adapter printed and the agent did not say, if there can be a reason for a failure in it.
 func (f *Follower) unsaid(event session.Event) []Entry {
 	entries := f.held
@@ -244,7 +279,7 @@ func (f *Follower) unsaid(event session.Event) []Entry {
 		return entries
 	}
 	for _, entry := range f.printed {
-		if !slices.ContainsFunc(entry.Lines, func(line string) bool { return strings.Contains(f.said, line) }) {
+		if !slices.ContainsFunc(entry.Lines, f.hasSaid) {
 			entries = append(entries, entry)
 		}
 	}
@@ -275,13 +310,36 @@ func (f *Follower) ends(ctx context.Context, end session.End) *Ending {
 	}
 	ending.Text = Visible(ending.Text)
 	how.Outcome = ending.Outcome
-	if root, err := rootOf(ctx, f.directory); err == nil {
-		service := workflow.Service{Root: root}
-		for _, step := range service.Recovery(ctx, how) { // it can have names of files
-			ending.Steps = append(ending.Steps, Visible(step))
-		}
-	}
+	f.how = how
+	ending.Steps = f.steps(ctx)
 	return ending
+}
+
+// steps are what to do now. They can have the names of files, which can be anything.
+func (f *Follower) steps(ctx context.Context) (steps []string) {
+	root, err := rootOf(ctx, f.directory)
+	if err != nil {
+		return nil
+	}
+	service, secrets := workflow.Service{Root: root}, redact.New(os.Environ())
+	for _, step := range service.Recovery(ctx, f.how) {
+		steps = append(steps, Visible(secrets.Text(step)))
+	}
+	return steps
+}
+
+// Again is the ending with the steps as they are now, because what a killed loop left can go on for a while. It is nil
+// while the session runs.
+func (f *Follower) Again(ctx context.Context) *Ending {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+	if f.ending == nil {
+		return nil
+	}
+	again := *f.ending
+	again.Steps = f.steps(ctx)
+	f.ending = &again
+	return f.ending
 }
 
 func (f *Follower) what(how workflow.Ended) string {

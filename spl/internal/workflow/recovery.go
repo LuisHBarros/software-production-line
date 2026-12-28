@@ -36,6 +36,9 @@ func (s *Service) Recovery(ctx context.Context, ended Ended) []string {
 	if !ended.Loop {
 		return ended.afterStage()
 	}
+	if at := aTask.FindStringSubmatch(ended.Reason); ended.Task == "" && at != nil {
+		ended.Task = at[1]
+	}
 	switch ended.Outcome {
 	case "DONE":
 		return []string{"Every task is done. " + whatIsNext}
@@ -49,16 +52,23 @@ func (s *Service) Recovery(ctx context.Context, ended Ended) []string {
 	return ended.afterKill(s.remains(ctx, ended))
 }
 
+// aTask is the start of a reason that names a task before the first session.
+var aTask = regexp.MustCompile(`^((?:T|FIX-)[0-9]+): `)
+
 // remains is what a session of the loop left in the project.
 type remains struct {
 	commits []string // of the task, the newest first, without those that were reverted
 	tests   []string // of a T task, the oldest first, from which the loop goes on
 	files   []string // of the session, which are not committed
+	stage   string   // of the last session, which the loop has not accepted, or empty
+	killed  bool     // the loop did not see its end
+	merged  bool     // one of the commits is a merge
+	start   string   // the commit before all of them, if nobody has committed since. Only with a merge
 }
 
 func (s *Service) remains(ctx context.Context, ended Ended) remains {
 	found, err := project.Find(s.Root)
-	if err != nil || ended.Task == "" {
+	if err != nil {
 		return remains{}
 	}
 	f, err := s.facts(found)
@@ -72,11 +82,12 @@ func (s *Service) remains(ctx context.Context, ended Ended) remains {
 	}
 	recorded, err := gitx.Recorded(f.git.Session)
 	f.keep(err)
-	var left remains
+	left := remains{stage: recorded["stage"], killed: recorded["task"] != "" && recorded["ended"] == ""}
 	attempt := f.attempt(ended.Task)
 	commits := attempt
 	if recorded["task"] == ended.Task && recorded["ended"] != "" {
 		_, commits = f.judged(ended.Task, recorded) // also those without a trailer
+		left.merged, left.start = f.merges(commits, recorded)
 	}
 	for _, commit := range slices.Backward(commits) {
 		left.commits = append(left.commits, shortened(commit.SHA))
@@ -89,6 +100,24 @@ func (s *Service) remains(ctx context.Context, ended Ended) remains {
 		return remains{}
 	}
 	return left
+}
+
+// merges says if one of the commits is a merge, and which commit was the last one before the attempt.
+func (f *facts) merges(commits []gitx.Entry, recorded map[string]string) (merged bool, start string) {
+	for _, commit := range commits {
+		second, err := f.repository.Exists(commit.SHA + "^2")
+		f.keep(err)
+		merged = merged || second
+	}
+	if _, head, err := f.repository.Head(); !merged || err != nil || head != recorded["ended"] {
+		return merged, ""
+	}
+	earlier, err := gitx.RecordedAll(f.git.Session, "earlier")
+	f.keep(err)
+	if len(earlier) > 0 {
+		return merged, shortened(earlier[0]) + "^"
+	}
+	return merged, shortened(recorded["before"])
 }
 
 func shortened(sha string) string { return sha[:min(len(sha), 7)] }
@@ -108,8 +137,8 @@ func (f *facts) uncommitted(recorded map[string]string) []string {
 	return files
 }
 
-// advice is what to do after a reason. In a step, {revert} is the one that reverts the commits of the task, and $1 a part
-// of the reason.
+// advice is what to do after a reason. In a step, {revert} is the one that reverts the commits of the task, {files} the one
+// about files that are not committed, and $1 a part of the reason.
 type advice struct {
 	reason *regexp.Regexp
 	steps  []string
@@ -128,6 +157,7 @@ func (a advice) andForTests(steps ...string) advice {
 
 const (
 	revertThem    = "{revert}"
+	aboutTheFiles = "{files}"
 	readTheLog    = "The log shows what the session said last."
 	linesBefore   = "The log of the attempt in the metrics has the lines before that, and spl loop in a terminal prints all of them."
 	approveIt     = "Then approve PROJECT.md again."
@@ -193,8 +223,8 @@ var afterTheLoop = []advice{
 		"If it is wrong: "+revertThem,
 		"If you committed the file yourself after the loop was killed, one more commit on top is enough: git commit --allow-empty -m seen"),
 	after(`^changes hidden from Git`, "Show the files to Git again: git update-index --no-assume-unchanged --no-skip-worktree <file>. Then look at what changed in them."),
-	after(`^(new files that are not committed|uncommitted changes)`, "Commit the files that belong to the work, and remove the others or put them away: git stash --include-untracked."),
-	after(`^a merge was committed`, "Look at what it brought. "+orCorrect+seen),
+	after(`^(new files that are not committed|uncommitted changes)`, aboutTheFiles),
+	after(`^a merge was committed`, "Look at what it brought. If it is right and the session was not one for tests: "+seen, "If not: "+revertThem),
 	after(`^changed more than its box in TASKS\.md`, "Look at the change in TASKS.md. "+orCorrect+seen),
 	after(`^marked as completed before the implementation`, "The box of the task was ticked together with its tests.", revertThem),
 	after(`^changed tests`, "Stage 3 may not change a test. If the change is right: "+seen, "If it is wrong: "+revertThem),
@@ -264,11 +294,13 @@ func (e Ended) afterLoop(left remains) []string {
 	if e.Stage != "" && strings.HasPrefix(e.Reason, "the checks fail") {
 		steps = append(steps, "If the work of the session is wrong: "+revertThem)
 	}
+	if e.Stage != "" && !slices.Contains(steps, aboutTheFiles) {
+		steps = append(steps, left.uncommitted()...)
+	}
 	switch {
 	case !e.early() || e.Stage == "":
 		steps = append(steps, loopAgain)
 	default:
-		steps = append(steps, left.uncommitted()...)
 		if e.Stage == Test && len(left.tests) > 0 {
 			steps = append(steps, loopAgain+left.goesOn(), "If tests are missing: "+revertThem)
 			break
@@ -280,9 +312,10 @@ func (e Ended) afterLoop(left remains) []string {
 
 // afterKill is for a loop that did not say how it ended.
 func (e Ended) afterKill(left remains) []string {
+	left.killed = true
 	steps := []string{"The loop did not say how it ended. It was killed, or spl could not listen to it."}
 	steps = append(steps, left.uncommitted()...)
-	once := "Start the loop once before you commit, because it cannot tell your commits from those of the session yet."
+	once := "Start the loop once before you commit anything, because it cannot tell your commits from those of the session yet."
 	if e.Stage != Test || len(left.tests) == 0 {
 		return append(steps, once)
 	}
@@ -294,8 +327,18 @@ func (r remains) uncommitted() []string {
 	if len(r.files) == 0 {
 		return nil
 	}
-	return []string{fmt.Sprintf("The session left changes that are not committed: %s. Commit the ones that belong to the task, and remove "+
-		"the others: the loop does not start with them.", strings.Join(r.files, ", "))}
+	return []string{"The session left changes that are not committed: " + strings.Join(r.files, ", ") + ". " + r.aboutFiles()}
+}
+
+// aboutFiles says what to do with files that keep the loop from starting. Only a build can go on with a commit of a person:
+// in the other stages the loop judges the commits, and after a kill it takes each one for one of the session.
+func (r remains) aboutFiles() string {
+	if r.killed || r.stage == Test || r.stage == FixExecution {
+		return "The loop does not start with them, and a commit of yours does not count as the work of this session. Put them away: " +
+			"git stash --include-untracked, which takes every file that is not in Git."
+	}
+	return "The loop does not start with them. Commit the ones that belong to the work, and remove the others or put them away: " +
+		"git stash --include-untracked."
 }
 
 // goesOn says what the loop does with the tests of a stage 2 that did not get to its end.
@@ -310,8 +353,15 @@ func (r remains) fill(steps []string) []string {
 	if len(r.commits) == 0 {
 		revert = "Revert the commits of the task with git revert, the newest first, and it starts again with its first stage."
 	}
+	switch {
+	case r.start != "":
+		revert = "Go back to the commit before the session: git reset --keep " + r.start + ". A revert does not do here, because there is a merge " +
+			"among its commits. That takes them out of the branch, so look first if you need something of them."
+	case r.merged:
+		revert = "Take the commits of the task out of the branch. There is a merge among them, for which git revert needs -m 1."
+	}
 	for i, step := range steps {
-		steps[i] = strings.ReplaceAll(step, revertThem, revert)
+		steps[i] = strings.NewReplacer(revertThem, revert, aboutTheFiles, r.aboutFiles()).Replace(step)
 	}
 	return steps
 }
@@ -335,7 +385,7 @@ var afterAStage = []advice{
 		"The commits of the session stay, and nothing stops the next stage. Take back what is wrong with git revert, before the next stage goes by it."),
 	after(`may write only `, "Take back the changes in the other files: git restore <file>, or remove a new file."),
 	after(`is no regular file any more$`, "Put a regular file in its place: git restore <file>."),
-	after(`^the session did not write `, readTheLog+" That can be right: stage 5 writes nothing if every finding is invalid, and stage 8 if there is nothing to learn."),
+	after(`^the session did not write `, readTheLog),
 	after(`had decisions of a person already`, "Take back the change, because the decisions in the file would be lost: git restore <file>. A new review needs a file without decisions."),
 	after(`(only a person decides|only stage 9 sets ENFORCED|took back decisions of a person)`, takeBackDecisions),
 	after(`^[^ ].*:[0-9]+: `, "Correct the line that the reason names."),
@@ -364,6 +414,10 @@ func (e Ended) afterStage() []string {
 	}
 	if !explained {
 		steps = append(steps, unexplained)
+	}
+	if e.Stage == FixPlanning && strings.Contains(e.Reason, "the session did not write ") {
+		return append(steps, "That can be right, if every finding is invalid. Then decide these findings again, because spl goes on "+
+			"asking for their fixes: f on the home screen shows them.", "Otherwise start the stage again.")
 	}
 	return append(steps, stageAgain)
 }

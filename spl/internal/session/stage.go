@@ -244,7 +244,7 @@ const quiet = 200 * time.Millisecond
 
 // prints adds the lines of a stream until its end.
 func (s *Session) prints(from io.Reader) {
-	lines := &printed{session: s}
+	lines := &printed{session: s, of: &name{s.stage.Task, s.stage.Stage}}
 	to := &live{to: s.secrets.NewWriter(lines)}
 	ended := make(chan struct{})
 	var flushes sync.WaitGroup
@@ -259,6 +259,8 @@ func (s *Session) prints(from io.Reader) {
 // longestLine is how long a line may be. A longer one is left out: it could go on for ever, and a cut can hide that a
 // part of it is a secret.
 const longestLine = 1 << 20
+
+func leftOut(bytes int) string { return fmt.Sprintf("[a line of %d bytes is left out]", bytes) }
 
 // live is a writer whose lines do not wait for more.
 type live struct {
@@ -291,7 +293,7 @@ func (l *live) Write(piece []byte) (int, error) {
 // passes passes on a line with its end.
 func (l *live) passes(end string) {
 	if l.long > 0 {
-		l.line = fmt.Appendf(l.line[:0], "[a line of %d bytes is left out]", l.long)
+		l.line = append(l.line[:0], leftOut(l.long)...)
 		l.long = 0
 	}
 	l.to.Write(append(l.line, end...)) // nobody after it has an error
@@ -324,6 +326,7 @@ func (l *live) flushes(ended <-chan struct{}) {
 // printed adds an event for each line that is written to it.
 type printed struct {
 	session *Session
+	of      *name // the session of the agent that it is from
 	line    []byte
 }
 
@@ -348,8 +351,7 @@ func (p *printed) end() {
 }
 
 func (p *printed) add() {
-	s := p.session
-	s.add(Event{At: time.Now(), Task: s.stage.Task, Stage: s.stage.Stage, Printed: new(string(p.line))})
+	p.session.add(Event{At: time.Now(), Task: p.of.task, Stage: p.of.stage, Printed: new(string(p.line))})
 	p.line = p.line[:0]
 }
 

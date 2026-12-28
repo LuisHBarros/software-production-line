@@ -21,7 +21,7 @@ type stopMsg struct{ signal os.Signal }
 // decision or the session.
 func Run(app tea.Model) (decided string, err error) {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer signal.Stop(signals) // after everything else, so no second one ends spl in the middle of it
 	program := tea.NewProgram(app, tea.WithoutSignalHandler())
 	ended := make(chan struct{})
@@ -73,7 +73,8 @@ func (m model) settle() model {
 		writing.stop()
 		m.decision.quitting = true
 		next, _ := m.setDecided(writing.wait())
-		return next.(model)
+		m = next.(model)
+		m.decision.quitting = true // whatever still runs
 	}
 	return m
 }

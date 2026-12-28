@@ -354,9 +354,12 @@ the app stays open. If you close the terminal or end `spl` with a signal, it can
 
 After every end the log says what you can do now, for example how to revert the commits of a task whose red was rejected.
 If stage 2 ended early after it had committed a test, the next run goes on with stage 3, so the text also says what to do
-if tests are missing. If somebody kills only the loop, its session goes on, and `x` still ends it.
+if tests are missing. It also names the files that a session left, and how to put them away, because the loop does not
+start with them. If somebody kills only the loop, its session goes on, and `x` still ends it.
 
-The checks and the test report are not in this log. The log of the attempt in the metrics has what they print.
+What an adapter without events prints is in this log too, and so is what the checks print after it. With events, the
+checks and the test report show there only after a failure, with their last lines. The log of the attempt in the metrics
+has all that they print. If a log gets very long, the screen keeps only its last part.
 
 ### Deciding
 

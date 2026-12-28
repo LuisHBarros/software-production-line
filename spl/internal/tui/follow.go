@@ -57,7 +57,7 @@ type follow struct {
 // logLine is a line of the log. Only the first one of an entry has a time.
 type logLine struct {
 	at, mark, text string
-	style          lipgloss.Style
+	kind           app.EntryKind
 }
 
 // newsMsg has what happened in a session.
@@ -71,11 +71,14 @@ type newsMsg struct {
 type stoppedMsg struct {
 	session *app.Session
 	problem error
+	ending  *app.Ending // as it is now, or nil if the last entries are still to come
 }
 
 const (
-	// longestLog is how much text the screen keeps. The log of the attempt has everything.
-	longestLog = 1 << 20
+	// longestLog is how much the screen keeps. The log of the attempt has everything.
+	longestLog = 4 << 20
+	// aboutALine is what a line takes without its text.
+	aboutALine = 200
 	// timeWidth is the width of the time before each line.
 	timeWidth = len("15:04:05 ")
 )
@@ -104,8 +107,8 @@ func (m model) setNews(msg newsMsg) (model, tea.Cmd) {
 	return m.read(m.wanted)
 }
 
-// marks and the style of each kind of entry. The others have none.
-var logMarks = map[app.EntryKind]struct {
+// logLooks has the mark and the style of each kind of entry. The others have none.
+var logLooks = map[app.EntryKind]struct {
 	mark  string
 	style lipgloss.Style
 }{
@@ -129,14 +132,13 @@ func (f follow) add(entries []app.Entry) follow {
 			f.since = at
 		}
 		f.task, f.stage = entry.Task, entry.Stage
-		look := logMarks[entry.Kind]
 		for i, text := range entry.Lines {
-			line := logLine{at: at, mark: look.mark, text: text, style: look.style}
+			line := logLine{at: at, mark: logLooks[entry.Kind].mark, text: text, kind: entry.Kind}
 			if i > 0 {
-				line.at, line.mark = "", strings.Repeat(" ", lipgloss.Width(look.mark))
+				line.at, line.mark = "", strings.Repeat(" ", lipgloss.Width(line.mark))
 			}
 			f.lines = append(f.lines, line)
-			f.size += len(text)
+			f.size += line.size()
 			f.sheet.add(line.draws(f.sheet.width))
 		}
 	}
@@ -153,7 +155,7 @@ func (f follow) add(entries []app.Entry) follow {
 func (f follow) shorten() follow {
 	gone := 0
 	for ; f.size > longestLog; gone++ {
-		f.size -= len(f.lines[gone].text)
+		f.size -= f.lines[gone].size()
 	}
 	top := f.sheet.at(f.offset) - gone
 	if !f.cut {
@@ -165,16 +167,18 @@ func (f follow) shorten() follow {
 	return f
 }
 
+func (l logLine) size() int { return aboutALine + len(l.text) }
+
 // draws is a line in the sheet: its height, and how it is drawn.
 func (l logLine) draws(width int) (height int, draw func(chosen bool) []string) {
 	before := timeWidth + lipgloss.Width(l.mark)
 	room := max(width-before, 1)
 	return len(breaks(l.text, room)) + 1, func(bool) []string {
-		lines := broken(l.text, room)
+		lines, style := broken(l.text, room), logLooks[l.kind].style
 		for i, line := range lines {
-			lines[i] = strings.Repeat(" ", before) + l.style.Render(line)
+			lines[i] = strings.Repeat(" ", before) + style.Render(line)
 			if i == 0 {
-				lines[i] = faint.Render(l.at) + strings.Repeat(" ", timeWidth-len(l.at)) + l.style.Render(l.mark+line)
+				lines[i] = faint.Render(l.at) + strings.Repeat(" ", timeWidth-len(l.at)) + style.Render(l.mark+line)
 			}
 		}
 		return lines
@@ -200,6 +204,9 @@ func (f follow) setStopped(msg stoppedMsg) follow {
 		return f
 	}
 	f.stopping, f.stopped, f.problem = false, true, msg.problem
+	if f.ending != nil && msg.ending != nil {
+		f.ending = msg.ending
+	}
 	return f.arrange()
 }
 
@@ -250,11 +257,11 @@ func (f follow) addEnding() {
 	s, width := f.sheet, inner(f.sheet.width)
 	s.box("What to do now", func() {
 		s.lines(entry(f.outcome(), "", f.ending.Text, width)...)
+		if f.problem != nil { // before the steps, which are for when nothing changes files any more
+			s.lines(entry(bad, "✗ ", f.problem.Error()+". x ends them", width)...)
+		}
 		for _, step := range f.ending.Steps {
 			s.lines(entry(faint, "- ", step, width)...)
-		}
-		if f.problem != nil {
-			s.lines(entry(bad, "✗ ", f.problem.Error()+". x ends them", width)...)
 		}
 		if f.ending.Missed != nil {
 			s.lines(entry(bad, "! ", "This run is not in the metrics, or not all of it: "+f.ending.Missed.Error(), width)...)
@@ -385,8 +392,8 @@ func (m model) answer(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	case key.Matches(msg, yesKey):
 		m.follow.asking, m.follow.stopping = false, true
 		m.following, m.help, m.offset = true, false, 0 // where the person sees how it ends
-		session := m.follow.session
-		return m, func() tea.Msg { return stoppedMsg{session, session.Stop()} }
+		session, follower := m.follow.session, m.follow.follower
+		return m, func() tea.Msg { return stoppedMsg{session, session.Stop(), follower.Again(context.Background())} }
 	}
 	return m, nil
 }
@@ -407,9 +414,10 @@ func (f follow) stop() error {
 		return nil
 	}
 	problem := f.session.Stop()
-	ending := f.ending
+	ending := f.follower.Again(context.Background())
 	for ending == nil {
-		_, ending = f.follower.Next(context.Background())
+		f.follower.Next(context.Background())
+		ending = f.follower.Again(context.Background())
 	}
 	return errors.Join(errors.New(strings.Join(append([]string{ending.Text}, ending.Steps...), "\n")), problem)
 }

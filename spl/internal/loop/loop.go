@@ -29,6 +29,7 @@ type Loop struct {
 	// For whoever watches the loop. Each can be nil.
 	Started func()                        // is told once the loop runs
 	Heard   func(at time.Time, line Line) // gets what the recorder hears. It must not take long
+	Printed func(line string)             // gets each line of both outputs, after what the recorder hears in it. The same
 	Stop    <-chan os.Signal              // has a signal for the loop. SIGKILL goes to it at once
 }
 
@@ -40,6 +41,16 @@ func (l Loop) Run(recorder *Recorder) (code int, missed, err error) {
 	hear := [2]hearer{}
 	if recorder != nil {
 		hear = [2]hearer{recorder.output, recorder.problem}
+	}
+	if l.Printed != nil {
+		for i, first := range hear {
+			hear[i] = func(line string, late bool) {
+				if first != nil {
+					first(line, late)
+				}
+				l.Printed(line)
+			}
+		}
 	}
 	for i, to := range []*os.File{l.Stdout, l.Stderr} {
 		if outputs[i], err = newOutput(to, hear[i]); err != nil {
@@ -163,14 +174,14 @@ func (p *passed) passOn(received os.Signal) {
 	case syscall.SIGKILL:
 		p.process.Kill()
 	default:
-		if p.recorder != nil {
-			p.recorder.asked.Store(true)
-		}
 		if errors.Is(p.process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
 			if p.recorder != nil {
 				p.recorder.hurry()
 			}
 			return
+		}
+		if p.recorder != nil && received != syscall.SIGQUIT { // Bash ignores that one, so the loop goes on
+			p.recorder.asked.Store(true)
 		}
 		// Two that come together, one from spl and one from whoever watches, are not close to each other either.
 		next := time.Now().Add(afterItsOwn)
