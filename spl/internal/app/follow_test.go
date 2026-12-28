@@ -117,31 +117,41 @@ func TestTheLogOfASessionThatFails(t *testing.T) {
 	hasAll(t, strings.Join(ending.Steps, "\n"), "Sign in", "Start the stage again")
 }
 
+// hears waits for an entry of that kind while the session runs.
+func hears(t *testing.T, follower *app.Follower, kind app.EntryKind) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for {
+		entries, ending := follower.Next(ctx)
+		if slices.ContainsFunc(entries, func(entry app.Entry) bool { return entry.Kind == kind }) {
+			return
+		}
+		if ending != nil || ctx.Err() != nil {
+			t.Fatalf("while it runs, the log has no entry of the kind %s. Its end is %+v", kind, ending)
+		}
+	}
+}
+
+// endOf is nil if the time is over first.
+func endOf(ctx context.Context, follower *app.Follower) (ending *app.Ending) {
+	for ending == nil && ctx.Err() == nil {
+		_, ending = follower.Next(ctx)
+	}
+	return ending
+}
+
 // The person who stops a session sees that, also if the session says something else last.
 func TestTheEndAfterAStop(t *testing.T) {
 	root, agent := simulated(t, "", testagent.Script{Limit: 60, Steps: []testagent.Step{{Hangs: true}}})
 	one := startsLoop(t, root, agent)
 	follower := app.Follow(root, goTips, one)
-	for heard := false; !heard; {
-		entries, ending := follower.Next(t.Context())
-		if ending != nil || len(entries) == 0 {
-			t.Fatalf("it ends with %+v", ending)
-		}
-		for _, entry := range entries {
-			heard = heard || entry.Kind == app.EntrySession
-		}
-	}
+	hears(t, follower, app.EntrySession)
 	ends := make(chan *app.Ending, 2)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	for range cap(ends) { // at its end the app asks too, while the screen that is gone still waits
-		go func() {
-			var ending *app.Ending
-			for ending == nil && ctx.Err() == nil {
-				_, ending = follower.Next(ctx)
-			}
-			ends <- ending
-		}()
+		go func() { ends <- endOf(ctx, follower) }()
 	}
 	if err := one.Stop(); err != nil {
 		t.Fatal(err)
@@ -173,16 +183,7 @@ func TestTheLogOfAnAdapterWithoutEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	follower := app.Follow(a.root, goTips, one)
-	for printed := false; !printed && ctx.Err() == nil; {
-		entries, _ := follower.Next(ctx)
-		printed = slices.ContainsFunc(entries, func(entry app.Entry) bool { return entry.Kind == app.EntryPrinted })
-	}
-	if ctx.Err() != nil {
-		t.Error("while it runs, the log does not have what it printed")
-	}
+	hears(t, app.Follow(a.root, goTips, one), app.EntryPrinted)
 	if err := os.WriteFile(read, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -32,39 +33,36 @@ func TestMain(m *testing.M) {
 
 // Whatever ends the app ends its session too, and only then the program. Nothing goes on without a person who sees it.
 func TestNoSessionOutlivesTheApp(t *testing.T) {
-	const closed, alone = syscall.Signal(0), syscall.Signal(100)
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, signal := range map[string]syscall.Signal{
-		"TERM": syscall.SIGTERM, "HUP": syscall.SIGHUP, "INT": syscall.SIGINT, "the terminal is closed": closed,
-		"the terminal is gone, and nobody says so": alone, // as with a shell that lives on
+	closes := func(person *os.File, _ *os.Process) { person.Close() }
+	gets := func(signal os.Signal) func(*os.File, *os.Process) {
+		return func(_ *os.File, spl *os.Process) { spl.Signal(signal) }
+	}
+	for name, test := range map[string]struct {
+		run  []string
+		end  func(person *os.File, spl *os.Process)
+		says string
+	}{
+		"TERM":                   {[]string{program}, gets(syscall.SIGTERM), `(?s)spl: stopped by a signal: terminated.*CANCELLED T01 2-test`},
+		"HUP":                    {[]string{program}, gets(syscall.SIGHUP), ""},
+		"INT":                    {[]string{program}, gets(syscall.SIGINT), ""},
+		"the terminal is closed": {[]string{program}, closes, ""},
+		// As with a shell that lives on.
+		"the terminal is gone, and nobody says so": {[]string{"/bin/sh", "-c", `trap : HUP; "$0"; exit $?`, program}, closes, ""},
 	} {
 		project := quick(t)
 		file := filepath.Join(t.TempDir(), "id")
 		t.Setenv(followVariable, player(t, `setsid sh -c 'echo $$ >`+file+`; sleep 60' & until [[ -s `+file+` ]]; do sleep 0.02; done
 printf '{"v":1,"event":"output","task":"%s","stage":"%s","text":"ready"}\n' "$PL_TASK" "$PL_STAGE" >>"$PL_SESSION_FILE"; sleep 60`))
 		t.Run(name, func(t *testing.T) {
-			run, args := program, []string{}
-			if signal == alone {
-				run, args = "/bin/sh", []string{"-c", `trap : HUP; "$0"; exit $?`, program}
-			}
-			out, code := inTerminal(t, project, run, "ready", func(person *os.File, spl *os.Process) {
-				if signal == closed || signal == alone {
-					person.Close()
-					return
-				}
-				spl.Signal(signal)
-			}, args...)
-			if code != 1 {
+			out, code := inTerminal(t, project, test.run[0], "ready", test.end, test.run[1:]...)
+			if code != 1 || !regexp.MustCompile(test.says).MatchString(out) {
 				t.Errorf("exit code %d, it prints %q", code, out)
 			}
-			if signal == syscall.SIGTERM && (!strings.Contains(out, "spl: stopped by a signal: terminated") || !strings.Contains(out, "CANCELLED T01 2-test")) {
-				t.Errorf("it prints %q", out)
-			}
-			id := strings.TrimSpace(read(t, file))
-			if stat, err := os.ReadFile("/proc/" + id + "/stat"); err == nil && !strings.Contains(string(stat), ") Z") {
+			if id := strings.TrimSpace(read(t, file)); stillRuns(id) {
 				t.Errorf("the process %s still runs", id)
 			}
 			record := onlyRecord(t, project)
@@ -72,6 +70,12 @@ printf '{"v":1,"event":"output","task":"%s","stage":"%s","text":"ready"}\n' "$PL
 			expect(t, "the attempts", record.summary(), cancelledRow)
 		})
 	}
+}
+
+// stillRuns is false for a process that has ended and that nobody has asked for yet.
+func stillRuns(id string) bool {
+	stat, err := os.ReadFile("/proc/" + id + "/stat")
+	return err == nil && !strings.Contains(string(stat), ") Z")
 }
 
 // Bash can lose the trap for a signal that comes at a bad moment. The loop then says that it failed, though a person

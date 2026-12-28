@@ -217,6 +217,14 @@ func (r repo) follow(ended workflow.Ended, words string) {
 	r.Fatalf("no step has %q: %q", words, service.Recovery(r.Context(), ended))
 }
 
+// startsWith fails if the next session of the loop is another one.
+func (r repo) startsWith(want string) {
+	r.Helper()
+	if session, last := r.starts(); session != want {
+		r.Errorf("the loop starts %q, want %q. Its last line is %s", session, want, last)
+	}
+}
+
 // endedAs is what the last line of the loop says.
 func endedAs(t *testing.T, line string) workflow.Ended {
 	t.Helper()
@@ -236,7 +244,7 @@ func endedAs(t *testing.T, line string) workflow.Ended {
 func TestAStage2ThatEndedEarlyAfterItsTests(t *testing.T) {
 	const second = `echo two >tests/T01b; commit test; echo three >tests/T01b; commit test; ` // which only a revert in order takes back
 	for name, end := range map[string]string{
-		"cancelled": `kill -TERM "$PPID"; sleep 20`, // timeout, which the loop started, is not the loop
+		"cancelled": `kill -TERM "$(ps -o ppid= -p "$PPID" | tr -d ' ')"; sleep 20`, // $PPID is timeout, which the loop started
 		"failed":    `exit 3`,
 		"too long":  `sleep 20`,
 		"killed":    `kill_loop`,
@@ -250,9 +258,6 @@ func TestAStage2ThatEndedEarlyAfterItsTests(t *testing.T) {
 				r.edit(projectFile, "- Base branch: main\n", "- Base branch: main\n- Stage timeout: 2s\n")
 				r.save("")
 			}
-			if name == "cancelled" {
-				end = strings.Replace(end, "$PPID", "$(ps -o ppid= -p $PPID | tr -d ' ')", 1)
-			}
 			ended := endedAs(t, r.ralph(goodTest+second+end))
 			service := workflow.Service{Root: r.root}
 			text := strings.Join(service.Recovery(t.Context(), ended), "\n")
@@ -262,17 +267,13 @@ func TestAStage2ThatEndedEarlyAfterItsTests(t *testing.T) {
 			if err := os.CopyFS(again.root, os.DirFS(r.root)); err != nil {
 				t.Fatal(err)
 			}
-			if session, last := r.starts(); session != "T01 "+workflow.Build {
-				t.Errorf("the loop starts %q, with the last line %s", session, last)
-			}
+			r.startsWith("T01 " + workflow.Build)
 
 			if name == "killed" { // the loop has to look at it first
 				again.starts()
 			}
 			again.follow(ended, "tests are missing")
-			if session, last := again.starts(); session != "T01 "+workflow.Test {
-				t.Errorf("after the revert the loop starts %q, with the last line %s", session, last)
-			}
+			again.startsWith("T01 " + workflow.Test)
 			if text := strings.Join((&workflow.Service{Root: again.root}).Recovery(t.Context(), ended), "\n"); strings.Contains(text, "stage 3") {
 				t.Errorf("after the revert the text is\n%s", text)
 			}
@@ -334,7 +335,5 @@ func TestAFileThatAPersonCommittedAfterAKill(t *testing.T) {
 	ended := endedAs(t, last)
 	contains(t, "the reason", ended.Reason, "changed protected files")
 	r.follow(ended, "one more commit")
-	if session, last := r.starts(); session != "T01 "+workflow.Build {
-		t.Errorf("the loop starts %q, with the last line %s", session, last)
-	}
+	r.startsWith("T01 " + workflow.Build)
 }

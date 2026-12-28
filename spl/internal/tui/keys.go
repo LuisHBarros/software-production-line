@@ -58,6 +58,8 @@ const (
 	endKeys      = "end or G"
 	lastPartKeys = "shift+tab"
 
+	scrollUp    = "scroll up"
+	scrollDown  = "scroll down"
 	onePageUp   = "one page up"
 	onePageDown = "one page down"
 	toTheStart  = "go to the start"
@@ -90,8 +92,8 @@ var decisionHelp = [][2]string{
 	{"c", "ask for changes, with a text. The status is PROPOSED then"},
 	{"r", "reject. A plan and requirements need a reason"},
 	{"d", "defer a finding or a learning"},
-	{upKeys, "scroll up"},
-	{downKeys, "scroll down"},
+	{upKeys, scrollUp},
+	{downKeys, scrollDown},
 	{pageUpKeys, onePageUp},
 	{pageDownKeys, onePageDown},
 	{startKeys, toTheStart},
@@ -106,8 +108,8 @@ var decisionHelp = [][2]string{
 // followHelp is the same for the screen with the log of a session.
 var followHelp = [][2]string{
 	{"x", "cancel the session, after a question. y cancels it, and n or esc does not"},
-	{upKeys, "scroll up"},
-	{downKeys, "scroll down"},
+	{upKeys, scrollUp},
+	{downKeys, scrollDown},
 	{pageUpKeys, onePageUp},
 	{pageDownKeys, onePageDown},
 	{startKeys, toTheStart},
@@ -145,8 +147,8 @@ var metricsHelp = [][2]string{
 
 // attemptHelp is the same for the screen with an attempt.
 var attemptHelp = [][2]string{
-	{upKeys, "scroll up"},
-	{downKeys, "scroll down"},
+	{upKeys, scrollUp},
+	{downKeys, scrollDown},
 	{pageUpKeys, onePageUp},
 	{pageDownKeys, onePageDown},
 	{startKeys, toTheStart},
