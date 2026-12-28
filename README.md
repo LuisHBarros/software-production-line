@@ -338,6 +338,7 @@ stage: read them, and revert what is wrong.
 | `enter` | Decision | What you have to decide next, if that is the next step. See [Deciding](#deciding) |
 | `enter` | Conversation | The one with the agent about the requirements and the plan, if that is the next step. See [Planning](#planning) |
 | `m` | Metrics | The figures, the attempts and the decisions. `enter` opens an attempt with its log |
+| `l` | Log | What the session does that the app started. See [Following a session](#following-a-session) |
 
 `?` shows all keys of a screen, `esc` goes back and `q` quits. The home screen reads the status again when
 you come back to it, and when you press `r`.
@@ -375,9 +376,10 @@ commit to go back to. If nothing is wrong, `git commit --allow-empty -m "I have 
 not know it, so look before you start that. `spl` does not see a commit that a session makes in another worktree.
 
 If a version is missing or not complete, the next action stays where it is, and the screen says what is missing. The agent
-goes on when you leave the screen with `esc`, and stops when you quit `spl`. As long as the conversation is open, `enter` on
-the home screen leads back to it, also for a decision. If a session fails, nobody knows if it has read
-your message, so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
+goes on when you leave the screen with `esc`. `x` cancels it, after one question that only `y` answers with yes. While it
+works, `q` and Ctrl+C ask the same question, and `spl` stays open. As long as the conversation is open, `enter` on the home
+screen leads back to it, also for a decision. If a session fails or you cancel it, nobody knows if it has read your message,
+so the message is there to send it again. If you start `spl` again, a new conversation goes on with what the
 files have. `spl` records every turn as a session of its stage.
 
 After a new start, `spl` knows only the files, the commits and which of them a session made:
@@ -394,6 +396,28 @@ You talk with the agent on its own screen, and are back in `spl` once you leave 
 next stage is a new session. The `Stage timeout` does not end an agent while it has the terminal, because you would lose
 the conversation while you write. If the adapter can do neither, `spl` names it and starts nothing. `RUN.md` or
 [your own default](#which-agent-runs-a-session) can choose another tool for `Planning`.
+
+### Following a session
+
+While the app runs the loop or a stage, the log shows what the agent says and uses, the verdicts of the loop and its
+warnings. It goes on at its end, unless you scroll up. `esc` only goes back: the session goes on, and `l` on the home
+screen opens the same log again.
+
+`x` cancels, after one question that only `y` answers with yes. `spl` then ends all processes of the session, which can
+take a few seconds, and the metrics have it as cancelled. While a session runs, `q` and Ctrl+C ask the same question, and
+the app stays open. If you close the terminal or end `spl` with a signal, it cancels the session first.
+
+After every end the log says what you can do now, for example how to revert the commits of a task whose red was rejected.
+If stage 2 ended early after it had committed a test, the next run goes on with stage 3, so the text also says what to do
+if tests are missing. It also names the files that a session left, and how to put them away, because the loop does not
+start with them. If a merge is among the commits of a session, the text goes back to the commit before the session in place
+of a revert, keeps everything in another branch first, and says how your own commits come back. If somebody kills only the
+loop, its session goes on, and `x` still ends it.
+
+What an adapter without events prints is in this log too, and so is what the checks print after it. With events, the
+checks and the test report show there only after a failure, with their last lines. The log of the attempt in the metrics
+has all that they print. If a log gets very long, the screen keeps only its last part. If an adapter prints faster than
+`spl` can read, the log leaves out the lines from there to the next session, and says how many.
 
 ### Deciding
 

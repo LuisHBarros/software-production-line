@@ -40,6 +40,8 @@ func (m model) View() tea.View {
 func (m model) cover() (text string, ok bool) {
 	switch {
 	case m.help:
+	case m.following:
+		return m.follow.view(), true
 	case m.deciding:
 		if m.decision.ready() {
 			return m.decision.view(), true
@@ -80,6 +82,10 @@ func (m model) body() (lines []string, chosen int) {
 	switch {
 	case m.help:
 		return keysPanel(m.keys(), inner(width)).draw(width), 0
+	case !m.isCovered() && m.follow.session != nil:
+		about := m.follow.about(width)
+		lines, chosen = m.home(width)
+		return append(about, lines...), len(about) + chosen
 	case m.deciding:
 		return m.decision.body(width), 0
 	case m.talking:
@@ -90,6 +96,13 @@ func (m model) body() (lines []string, chosen int) {
 		return m.findings.body(width)
 	case m.measuring:
 		return m.metrics.body(width)
+	}
+	return m.home(width)
+}
+
+// home is the home screen itself.
+func (m model) home(width int) (lines []string, chosen int) {
+	switch {
 	case m.err != nil:
 		return errorPanel(m.err, inner(width)).draw(width), 0
 	case m.status == nil:
@@ -121,6 +134,8 @@ func (m model) body() (lines []string, chosen int) {
 // keys is the help of the screen.
 func (m model) keys() [][2]string {
 	switch {
+	case m.following:
+		return followHelp
 	case m.deciding:
 		return decisionHelp
 	case m.talking:

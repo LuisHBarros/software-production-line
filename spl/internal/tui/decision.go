@@ -486,7 +486,7 @@ func (m model) canDecide() bool {
 // quit ends the app. While spl writes a decision, it takes that back first, because half of it would be left.
 func (m model) quit() (tea.Model, tea.Cmd) {
 	if m.decision.writing == nil {
-		return m, tea.Quit
+		return m.leave()
 	}
 	m.decision.writing.stop()
 	m.decision.quitting = true
@@ -503,9 +503,14 @@ func (m model) setDecided(msg decidedMsg) (tea.Model, tea.Cmd) {
 		m, cmd = m.goOn(msg.decided.Value)
 		quitting = quitting || m.alone
 	}
-	if quitting {
-		return m, tea.Quit
+	if !quitting {
+		return m, cmd
 	}
+	m, ends := m.leave()
+	if ends != nil {
+		return m, ends
+	}
+	m.decision.quitting = false // a session keeps the app here, so the person goes on with the screen as it is now
 	return m, cmd
 }
 

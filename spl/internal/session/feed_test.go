@@ -137,6 +137,80 @@ func TestTheEventsOfAnAgentDoNotWaitForEver(t *testing.T) {
 	}
 }
 
+// The writer that hides secrets holds lines back. They still are of the session that printed them.
+func TestAPrintedLineIsOfItsSession(t *testing.T) {
+	w := newWatched(t, true)
+	w.session.secrets = redact.New([]string{"BILL_TOKEN=one\ntwo\nthree"})
+	w.says(loop.Session, "2-test")
+	w.prints("the last word")
+	w.prints("one")
+	w.says(loop.Session, "3-build")
+	w.prints("the first word")
+	w.prints(strings.Repeat("x", longestLine+1))
+	w.passes()
+	w.passes() // nothing came, so nothing is held back
+	var got []string
+	for _, event := range w.session.events {
+		if event.Printed != nil {
+			got = append(got, event.Stage+": "+*event.Printed)
+		}
+	}
+	want := fmt.Sprintf("2-test: the last word|2-test: one|3-build: the first word|3-build: [a line of %d bytes is left out]", longestLine+1)
+	if strings.Join(got, "|") != want {
+		t.Errorf("the lines are\n%s\nwant\n%s", strings.Join(got, "|"), want)
+	}
+}
+
+// printed are the last lines of the loop that are events.
+func (w watched) printed(last int) string {
+	var lines []string
+	for _, event := range w.session.events {
+		if event.Printed != nil {
+			lines = append(lines, event.Stage+": "+*event.Printed)
+		}
+	}
+	return strings.Join(lines[max(len(lines)-last, 0):], "|")
+}
+
+// An adapter can print without an end, and faster than spl reads. The lines after a gap could be the rest of a private key.
+func TestTooManyLines(t *testing.T) {
+	w := newWatched(t, true)
+	w.says(loop.Session, "2-test")
+	const fit = most/(aboutALine+1) - 2
+	for range fit {
+		w.prints("x")
+	}
+	w.prints("-----BEGIN PRIVATE KEY-----")
+	for range 10 {
+		w.prints("the rest of it")
+	}
+	if len(w.lines) > fit+3 {
+		t.Errorf("%d lines wait, want at most %d", len(w.lines), fit+3)
+	}
+	w.passes()
+	w.prints("the rest of it, later")
+	w.passes()
+	if text := w.printed(5); strings.Contains(text, "the rest of it") || !strings.Contains(text, "2-test: "+tooFast) {
+		t.Errorf("the last lines are %s", text)
+	}
+	w.says(loop.Session, "3-build")
+	w.prints("another one")
+	w.passes()
+	w.passes()
+	if got, want := w.printed(2), "2-test: [11 lines are left out]|3-build: another one"; got != want {
+		t.Errorf("the last lines are %s, want %s", got, want)
+	}
+
+	for range fit + 5 {
+		w.prints("x")
+	}
+	go w.run()
+	w.finish()
+	if got, want := w.printed(2), "3-build: "+tooFast+"|3-build: [3 lines are left out]"; got != want {
+		t.Errorf("at the end the last lines are %s, want %s", got, want)
+	}
+}
+
 // Whoever comes too late for the first events learns how many are gone.
 func TestASessionKeepsOnlySoManyEvents(t *testing.T) {
 	one := newSession(&Stage{}, redact.New(nil))

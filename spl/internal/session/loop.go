@@ -44,6 +44,7 @@ func (s *Service) runLoop(l Loop, release func()) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	unseen := l.Stdout == nil
 	for _, stream := range []**os.File{&l.Stdin, &l.Stdout, &l.Stderr} {
 		if *stream == nil {
 			*stream = nothing
@@ -58,6 +59,9 @@ func (s *Service) runLoop(l Loop, release func()) (*Session, error) {
 	}
 	feed := newFeed(session, file, l.Recorder != nil)
 	l.Heard = feed.hears
+	if unseen {
+		l.Printed = feed.prints
+	}
 	stop := make(chan os.Signal, 2)
 	l.Stop = stop
 	session.clean = func() error { return mark.clean(0) }

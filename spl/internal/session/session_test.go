@@ -372,9 +372,10 @@ func endsWithAll(t *testing.T, root, file, start string, stop bool) {
 
 // Everything in the group can end by itself first, as with the time limit of the loop.
 func TestStopAsksTheWholeGroup(t *testing.T) {
+	// A trap that waits for all processes can ask Bash for one that has ended already, again and again.
 	root := testrepo.New(t, "go")
 	var service session.Service
-	one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, `trap 'wait; echo "the adapter too"; exit 7' TERM
+	one := stage(t, &service, session.Stage{Root: root, Stage: workflow.Review, Adapter: scripted(t, `trap 'wait $! 2>/dev/null; echo "the adapter too"; exit 7' TERM
 bash -c 'exec 2>/dev/null; trap "echo it says goodbye; exit" TERM; echo ready; while :; do sleep 0.05; done' & wait`)})
 	until(t, one, func(event session.Event) bool { return event.Printed != nil })
 	must(t, one.Stop())

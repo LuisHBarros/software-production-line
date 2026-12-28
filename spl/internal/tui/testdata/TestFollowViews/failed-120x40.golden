@@ -1,0 +1,40 @@
+✗ FAILED T01 2-test: the session failed (exit 1)
+00:00:00 T01 2-test
+00:00:00 ✗ The quota is used up.
+╭─ What to do now ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ FAILED T01 2-test: the session failed (exit 1)                                                                       │
+│ - The quota of the tool is used up. Wait until there is a new one, or name another tool for the session in RUN.md or │
+│   with --agent.                                                                                                      │
+│ - Start the loop again. It first checks what the session did, and then does the stage that is missing.               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑/↓ scroll • esc back • ? help • q quit

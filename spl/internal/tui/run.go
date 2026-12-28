@@ -6,27 +6,28 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"golang.org/x/term"
 )
 
 // stopMsg is a signal that ends spl: somebody ends the program, or the terminal is closed.
 type stopMsg struct{ signal os.Signal }
 
 // Run shows the app until it ends, and returns the last decision or an empty text. If spl is writing a decision when a
-// signal comes, or when the terminal is gone, it takes that back first. The error says why spl ended, why nothing was
-// decided, or what is left to do after the decision.
+// signal comes, or when the terminal is gone, it takes that back first. A session that still runs then is cancelled, because
+// nobody would see it any more. The error says why spl ended, why nothing was decided, or what is left to do after the
+// decision or the session.
 func Run(app tea.Model) (decided string, err error) {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer signal.Stop(signals) // after everything else, so no second one ends spl in the middle of it
 	program := tea.NewProgram(app, tea.WithoutSignalHandler())
 	ended := make(chan struct{})
 	go func() {
-		select {
-		case got := <-signals:
+		if got := stopped(signals, ended); got != nil {
 			program.Send(stopMsg{got})
-		case <-ended:
 		}
 	}()
 	last, err := program.Run()
@@ -36,11 +37,34 @@ func Run(app tea.Model) (decided string, err error) {
 		return "", err
 	}
 	m = m.settle()
-	m.talk.stop()
 	if m.stopped != nil { // what the terminal says after that is no news
 		err = fmt.Errorf("stopped by a signal: %s", m.stopped)
 	}
-	return m.decided.text, errors.Join(err, m.left())
+	return m.decided.text, errors.Join(err, m.left(), m.talk.stop(), m.follow.stop())
+}
+
+// often is how long the app can go on without its terminal.
+const often = time.Second
+
+// stopped waits for a signal, and is nil if the app ends before it. If the program that has the terminal lives on after
+// it, nobody gets a signal, so a terminal that is gone counts as one.
+func stopped(signals <-chan os.Signal, ended <-chan struct{}) os.Signal {
+	stdin := int(os.Stdin.Fd())
+	hadTerminal := term.IsTerminal(stdin)
+	ticker := time.NewTicker(often)
+	defer ticker.Stop()
+	for {
+		select {
+		case got := <-signals:
+			return got
+		case <-ended:
+			return nil
+		case <-ticker.C:
+			if hadTerminal && !term.IsTerminal(stdin) {
+				return syscall.SIGHUP
+			}
+		}
+	}
 }
 
 // settle waits for the end of a decision that the app has left behind, because it ends at once without a terminal.
@@ -49,7 +73,8 @@ func (m model) settle() model {
 		writing.stop()
 		m.decision.quitting = true
 		next, _ := m.setDecided(writing.wait())
-		return next.(model)
+		m = next.(model)
+		m.decision.quitting = true // whatever still runs
 	}
 	return m
 }

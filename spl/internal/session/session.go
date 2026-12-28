@@ -23,11 +23,13 @@ type Event struct {
 	// the task also in a stage that has none.
 	Task, Stage string
 
-	Agent   *agents.Event // what the agent does
-	Loop    *loop.Line    // what the loop does, if spl can record it, and what spl says in its place about a stage
-	Printed *string       // a line that the adapter of a stage or a turn printed. It says again what the agent said
-	Missed  int           // how many earlier events are gone, because the listener came too late for them
-	End     *End          // always the last event
+	Agent *agents.Event // what the agent does
+	Loop  *loop.Line    // what the loop does, if spl can record it, and what spl says in its place about a stage
+	// A line that the adapter of a stage or a turn printed, which says again what the agent said. In a loop that nobody
+	// sees otherwise, it is any line of its output, also of the checks and of the loop itself.
+	Printed *string
+	Missed  int  // how many earlier events are gone, because the listener came too late for them
+	End     *End // always the last event
 }
 
 // End is how a session ended. By then all its processes are gone, unless Problem names some. That is so if somebody
@@ -104,6 +106,9 @@ func (s *Session) ID() string {
 	defer s.mutex.Unlock()
 	return s.id
 }
+
+// IsLoop says if it is the loop, and not a stage or a turn.
+func (s *Session) IsLoop() bool { return s.stage == nil }
 
 // over says if everybody can have the last event, and another session can start.
 func (s *Session) over() bool {

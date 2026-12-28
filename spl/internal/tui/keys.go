@@ -26,6 +26,10 @@ var (
 	filterKey   = bind("f")      // on the screen with the metrics
 	commitKey   = bind(sendKeys) // while a person types why, or a message
 	writeKey    = bind("w")      // in a conversation
+	logKey      = bind("l")      // on the home screen
+	cancelKey   = bind("x")
+	yesKey      = bind("y")
+	noKey       = bind("n", "esc")
 
 	pageUpKey    = bind("pgup", "b")
 	pageDownKey  = bind("pgdown", "space")
@@ -55,6 +59,7 @@ const (
 	endKeys      = "end or G"
 	lastPartKeys = "shift+tab"
 	sendKeys     = "ctrl+s"
+	quitKeys     = "q or ctrl+c"
 
 	oneLineUp   = "scroll up"
 	oneLineDown = "scroll down"
@@ -67,7 +72,7 @@ const (
 
 var (
 	helpOfHelp = [2]string{"?", "open or close the help"}
-	helpOfQuit = [2]string{"q or ctrl+c", "quit"}
+	helpOfQuit = [2]string{quitKeys, "quit"}
 )
 
 // homeHelp is the text of the help on the home screen: every key, and what it does.
@@ -79,6 +84,7 @@ var homeHelp = [][2]string{
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
 	{"r", "read the status again"},
+	{"l", "show the log of the session that spl started"},
 	{"esc", "close the help, or go back to the features"},
 	helpOfHelp, helpOfQuit,
 }
@@ -102,6 +108,20 @@ var decisionHelp = [][2]string{
 	helpOfHelp, helpOfQuit,
 }
 
+// followHelp is the same for the screen with the log of a session.
+var followHelp = [][2]string{
+	{"x", "cancel the session, after a question. y cancels it, and n or esc does not"},
+	{upKeys, oneLineUp},
+	{downKeys, oneLineDown},
+	{pageUpKeys, onePageUp},
+	{pageDownKeys, onePageDown},
+	{startKeys, toTheStart},
+	{endKeys, toTheEnd + ", and follow the log there"},
+	{"esc", goBack + ". The session goes on"},
+	helpOfHelp,
+	{quitKeys, "quit. If the session runs, spl asks first if it should be cancelled"},
+}
+
 // talkHelp is the same for the screen with the conversation.
 var talkHelp = [][2]string{
 	{"enter", "go on: write the request or an answer, let the agent start, or open the decision"},
@@ -115,8 +135,10 @@ var talkHelp = [][2]string{
 	{endKeys, toTheEnd},
 	{"tab", "next message"},
 	{lastPartKeys, "message before"},
-	{"esc", "leave the text, or go back. The agent goes on until you quit"},
-	helpOfHelp, helpOfQuit,
+	{"x", "cancel the agent, after a question. y cancels it, and n or esc does not"},
+	{"esc", "leave the text, or go back. The agent goes on"},
+	helpOfHelp,
+	{quitKeys, "quit. If the agent works, spl asks first if it should be cancelled"},
 }
 
 // findingsHelp is the same for the screen with the findings.
@@ -199,8 +221,16 @@ func hint(name, does string) key.Binding {
 func (m model) footer(overflows bool) string {
 	var hints []key.Binding
 	switch {
+	case m.follow.asking:
+		return questionAbout(m.follow.name(), m.width)
+	case m.talk.asking:
+		return questionAbout("the agent", m.width)
+	case m.talk.stopping && !m.showsTalk():
+		return faint.Render(cancellingIt)
 	case m.help:
 		hints = append(scrollHint(overflows), hint("?", "close"), quitHint)
+	case m.following:
+		hints = append(m.follow.hints(), helpHint, quitHint)
 	case m.deciding, m.decision.writing != nil:
 		hints = m.decision.hints(overflows)
 	case m.talking:
@@ -217,9 +247,13 @@ func (m model) footer(overflows bool) string {
 	default:
 		hints = append(m.homeHints(overflows), helpHint, quitHint)
 	}
+	return footerOf(hints, m.width)
+}
+
+func footerOf(hints []key.Binding, width int) string {
 	view := help.New()
 	view.Styles = help.Styles{ShortKey: bold, ShortDesc: faint, ShortSeparator: faint, Ellipsis: faint}
-	view.SetWidth(m.width)
+	view.SetWidth(width)
 	return view.ShortHelpView(hints)
 }
 
@@ -267,6 +301,8 @@ func (m model) screenHints() []key.Binding {
 var (
 	helpHint = hint("?", "help")
 	quitHint = hint("q", "quit")
+	// cancelHint is for a session and for a turn.
+	cancelHint = hint("x", "cancel")
 )
 
 func scrollHint(overflows bool) []key.Binding {

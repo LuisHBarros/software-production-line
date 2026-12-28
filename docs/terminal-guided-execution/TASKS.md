@@ -317,7 +317,7 @@ and the quality gates pass.
   Verification:
   - Tests on a copy of a fixture without `PROJECT.md`, and on a protected branch.
 
-- [ ] T12 — Stream logs, cancel and explain recovery
+- [x] T12 — Stream logs, cancel and explain recovery
 
   Requirements: AC-06
   Depends on: T07, T15, T17
