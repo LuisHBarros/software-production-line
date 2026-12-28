@@ -4,13 +4,13 @@
 │ Feature none                                             │
 ╰──────────────────────────────────────────────────────────╯
 ╭─ Features ───────────────────────────────────────────────╮
-│ None has the name of the branch. Choose one:             │
+│ None has the name of the branch. Choose one, or press n  │
+│ for a new one:                                           │
 │                                                          │
 │ > docs/archive                                           │
 │   docs/search                                            │
 │   docs/unique-slugs                                      │
 ╰──────────────────────────────────────────────────────────╯
-
 
 
 

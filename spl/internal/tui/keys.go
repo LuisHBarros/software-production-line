@@ -23,6 +23,7 @@ var (
 	findingsKey = bind("f")
 	metricsKey  = bind("m")
 	againKey    = bind("r")
+	newKey      = bind("n")      // on the home screen
 	filterKey   = bind("f")      // on the screen with the metrics
 	commitKey   = bind(sendKeys) // while a person types why, or a message
 	writeKey    = bind("w")      // in a conversation
@@ -83,6 +84,7 @@ var homeHelp = [][2]string{
 	{"d", "show what the feature changes"},
 	{"f", "show what the review found"},
 	{"m", "show the metrics of the feature, or of the project"},
+	{"n", "start a new feature: its branch, its directory and your request"},
 	{"r", "read the status again"},
 	{"l", "show the log of the session that spl started"},
 	{"esc", "close the help, or go back to the features"},
@@ -105,6 +107,13 @@ var decisionHelp = [][2]string{
 	{lastPartKeys, "file before"},
 	{sendKeys, "commit with the text that you typed"},
 	{"esc", "leave the text, or go back. It decides nothing"},
+	helpOfHelp, helpOfQuit,
+}
+
+// beginningHelp is the same for the screen that asks for the name of a new feature.
+var beginningHelp = [][2]string{
+	{"enter", "make the branch and the directory, and go on with the request"},
+	{"esc", goBack},
 	helpOfHelp, helpOfQuit,
 }
 
@@ -255,6 +264,8 @@ func (m model) footer(overflows bool) string {
 		hints = m.talk.hints(overflows)
 	case m.stepping:
 		hints = append(m.step.hints(overflows), helpHint, quitHint)
+	case m.beginning:
+		hints = m.begin.hints(overflows)
 	case m.comparing:
 		if m.diff.search.typing {
 			return m.diff.search.line(m.width)
@@ -314,6 +325,9 @@ func (m model) screenHints() []key.Binding {
 	}
 	if m.canMeasure() {
 		hints = append(hints, hint("m", "metrics"))
+	}
+	if m.canBegin() && (m.width >= widest || m.status.Next == nil && len(m.status.Features) == 0) { // else a panel says it, or the help
+		hints = append(hints, hint("n", "new"))
 	}
 	return hints
 }

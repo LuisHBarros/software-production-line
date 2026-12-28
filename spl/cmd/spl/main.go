@@ -27,6 +27,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return ended(decided, err, stderr)
 	case len(args) == 1 && args[0] == "version":
 		return version(stdout, stderr)
+	case len(args) == 1 && args[0] == "init":
+		return onboard(stdout, stderr)
+	case len(args) == 3 && args[0] == "feature" && args[1] == "new" && !strings.HasPrefix(args[2], "-"):
+		return newFeature(args[2], stdout, stderr)
 	case len(args) > 0 && args[0] == "status":
 		return status(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "diff":
@@ -78,7 +82,10 @@ func version(stdout, stderr io.Writer) int {
 }
 
 func usage(stderr io.Writer) int {
-	show(stderr, "%s", "usage: spl version\n       spl status [--json] [feature-dir]\n"+
+	show(stderr, "%s", "usage: spl version\n"+
+		"       spl init (in a terminal: an agent writes PROJECT.md if there is none, and a key of yours approves it)\n"+
+		"       spl feature new <slug> (makes the branch and the directory. In a terminal the app asks for the request)\n"+
+		"       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+
 		"       spl decide <file> <id> <status> (in a terminal: shows the file, and a key of yours decides)\n"+
 		"       spl continue [feature-dir] (in a terminal: opens what is next, and a key of yours starts a session)\n"+

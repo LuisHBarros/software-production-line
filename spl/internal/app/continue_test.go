@@ -168,6 +168,20 @@ func TestTheNextStepOfANewProject(t *testing.T) {
 	same(t, a.changes(), "?? "+projectFile)
 }
 
+// What such a session writes waits for a decision, which is a commit.
+func TestContinueNamesWhatWouldStopTheDecision(t *testing.T) {
+	a := goingOn(t).built()
+	a.write("other.txt", "")
+	a.git("add", "other.txt")
+	has(t, theWarning, strings.Join(a.nextIs(workflow.Review, viewRoute).Warnings, "\n"), "other files are staged: other.txt")
+	a.git("rm", "-q", projectFile)
+	a.git("commit", "-qm", "a new project")
+	a.git("switch", "-q", "--detach")
+	if _, err := app.PlanNext(t.Context(), a.root, ""); err == nil || !strings.Contains(err.Error(), "HEAD is on no branch") {
+		t.Errorf(theError, err)
+	}
+}
+
 func TestTheNextStepIsBlocked(t *testing.T) {
 	a := goingOn(t)
 	a.write("bill.go", "package bill\n")

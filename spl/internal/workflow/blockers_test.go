@@ -159,6 +159,14 @@ func TestNextHasTheBlockersOfTheLoop(t *testing.T) {
 			r.git("add", projectFile)
 			return []blocker{{workflow.Uncommitted, projectFile + ": not committed"}}
 		},
+		"a script of the checks that is not committed": func(r repo) []blocker {
+			r.write("new.sh", "#!/bin/sh\n")
+			r.set("- Check: ", "bash new.sh")
+			r.describe()
+			r.git("rm", "-q", "--cached", "new.sh")
+			r.git("commit", "-qm", "without it")
+			return []blocker{{workflow.Uncommitted, "new.sh: not committed"}}
+		},
 		"the base branch": func(r repo) []blocker {
 			r.git("branch", "-f", "main", "HEAD")
 			r.git("switch", "-q", "main")

@@ -58,6 +58,11 @@ func PlanNext(ctx context.Context, directory, feature string) (*NextStep, error)
 	if next == nil || !next.IsSession() || len(next.Blockers) > 0 {
 		return step, nil
 	}
+	if next.Stage == workflow.Discovery {
+		if _, err := ReadOnboarding(ctx, directory); err != nil { // nobody could approve what the session writes
+			return nil, err
+		}
+	}
 	for _, question := range next.questions(step.Status.Feature) {
 		preview, err := PreviewRoute(ctx, directory, question)
 		if err != nil {
@@ -102,6 +107,11 @@ func (s *NextStep) look(ctx context.Context, root string) error {
 		s.warns("spl cannot say how the last session ended: " + err.Error())
 	} else if said != "" {
 		s.warns(said)
+	}
+	if slices.Contains([]string{workflow.Review, workflow.FixPlanning, workflow.Learn}, s.Status.Next.Stage) {
+		if err := takesADecision(gitx.Repository{Root: root}, nil, func(string) bool { return false }); err != nil {
+			s.warns("You decide about what this session writes, and spl could not commit that now: " + err.Error())
+		}
 	}
 	if s.Status.Feature == "" || s.Status.Next.Stage == workflow.Verification { // that one writes it again
 		return nil

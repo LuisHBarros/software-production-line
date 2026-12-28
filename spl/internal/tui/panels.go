@@ -132,9 +132,9 @@ func blockersPanel(blockers []app.Blocker, width int) panel {
 func featuresPanel(features []string, cursor int) func(width int) (panel, int) {
 	return func(width int) (panel, int) {
 		if len(features) == 0 {
-			return panel{"Features", []string{"There is no feature yet"}}, 0
+			return panel{"Features", append([]string{"There is no feature yet"}, app.Wrap("n starts one", width)...)}, 0
 		}
-		lines := append(app.Wrap("None has the name of the branch. Choose one:", width), "")
+		lines := append(app.Wrap("None has the name of the branch. Choose one, or press n for a new one:", width), "")
 		chosen := 0
 		for i, feature := range features {
 			mark := "  "

@@ -112,15 +112,11 @@ func isFree(ctx context.Context, service workflow.Service, question RouteQuestio
 	if err != nil {
 		return err
 	}
-	var reasons []string
-	for _, blocker := range blockers {
-		if blocker.Kind == workflow.Locked {
-			return session.ErrBusy
+	if err := reasonsOf(blockers); err != nil {
+		if errors.Is(err, session.ErrBusy) {
+			return err
 		}
-		reasons = append(reasons, blocker.Reason)
-	}
-	if len(reasons) > 0 {
-		return fmt.Errorf("%s cannot start: %s", question.Stage, strings.Join(reasons, "; "))
+		return fmt.Errorf("%s cannot start: %w", question.Stage, err)
 	}
 	return nil
 }

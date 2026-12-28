@@ -12,7 +12,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/session"
 )
 
-// Turn is a turn of a conversation, from the message on.
+// Turn is a turn of a conversation, from the message on, or a stage that a person follows in the same way.
 type Turn struct {
 	session *session.Session
 	watcher *stageWatcher
@@ -105,6 +105,9 @@ func (t *Turn) ends(end session.End) (said []Said) {
 // Heard waits for the end of the turn, and says if the agent got to its end. If it did not, nobody knows if it read the
 // message.
 func (t *Turn) Heard() bool { return t.session.Wait().Code == 0 }
+
+// Failed is why spl does not accept what the agent left, or nil. It waits for the end of the turn.
+func (t *Turn) Failed() error { return t.session.Wait().Failed }
 
 // Stop ends all processes of the turn, and returns once they are gone.
 func (t *Turn) Stop() error { return t.session.Stop() }

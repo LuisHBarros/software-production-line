@@ -31,6 +31,8 @@ type Question struct {
 	Title   string // of the finding or the learning
 	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
 	Changes []Hunk
+	// Settings are the ones of PROJECT.md that a person looks at first, or nil if it is about another file.
+	Settings []Setting
 
 	root, of string
 	feature  string // its directory, and empty for what all features share
@@ -90,6 +92,7 @@ var verbs = map[string]string{
 
 // The files with the decisions about a feature. artifacts.Decisions knows the same.
 const (
+	projectName      = "PROJECT.md" // for all of them
 	requirementsName = "REQUIREMENTS.md"
 	planName         = "PLAN.md"
 	tasksName        = "TASKS.md"
@@ -165,6 +168,9 @@ func (q *Question) read(file string) error {
 	}
 	if path.Base(file) == requirementsName {
 		q.aboutThePlan()
+	}
+	if q.What == projectName {
+		return q.aboutTheProject()
 	}
 	return nil
 }
@@ -251,7 +257,7 @@ func (q *Question) about(file string) (names []string, err error) {
 	projectFile, learnings := sharedFiles(q.root)
 	switch file {
 	case projectFile:
-		q.What, q.Choices = "PROJECT.md", []Choice{{Approved, false}}
+		q.What, q.Choices = projectName, []Choice{{Approved, false}}
 		return []string{file}, nil
 	case learnings:
 		q.What, q.Choices = q.of, each
@@ -346,6 +352,8 @@ func (q *Question) Decide(ctx context.Context, value, reason string) (*Decided, 
 	decided := &Decided{What: what, Value: value, SHA: sha}
 	if err != nil {
 		decided.Problem = err.Error()
+	} else if q.What == projectName {
+		decided.Problem = q.leftToCommit()
 	}
 	return decided, nil
 }
@@ -403,23 +411,7 @@ func (q *Question) canCommit(ctx context.Context, text string) error {
 	if _, err := nothingUnseen(ctx, q.root); err != nil {
 		return err
 	}
-	branch, _, err := repository.Head()
-	if err != nil {
-		return err
-	}
-	if branch == "" {
-		return errors.New("HEAD is on no branch, so the commit would get lost. Go back to one first")
-	}
-	staged, err := repository.Staged()
-	if err != nil {
-		return err
-	}
-	staged = slices.DeleteFunc(staged, func(file string) bool { return slices.Contains(names, file) })
-	if len(staged) > 0 {
-		return fmt.Errorf("other files are staged: %s. Commit them, or take them back with git restore --staged",
-			strings.Join(staged, ", "))
-	}
-	if err := repository.CanCommit(names); err != nil {
+	if err := takesADecision(repository, names, func(file string) bool { return slices.Contains(names, file) }); err != nil {
 		return err
 	}
 	if text != q.Files[0].Text {
@@ -434,6 +426,27 @@ func (q *Question) canCommit(ctx context.Context, text string) error {
 			"Reject it instead: that takes a reason too, and leads to a new version")
 	}
 	return fmt.Errorf("this version is as in the last commit, and %s already", q.Value)
+}
+
+// takesADecision is an error if the last commit is no place for one about these files. Other files that are staged would
+// be in its way, but not those that belong to it.
+func takesADecision(repository gitx.Repository, names []string, belongs func(file string) bool) error {
+	branch, _, err := repository.Head()
+	if err != nil {
+		return err
+	}
+	if branch == "" {
+		return errors.New("HEAD is on no branch, so the commit would get lost. Go back to one first")
+	}
+	staged, err := repository.Staged()
+	if err != nil {
+		return err
+	}
+	if staged = slices.DeleteFunc(staged, belongs); len(staged) > 0 {
+		return fmt.Errorf("other files are staged: %s. Commit them, or take them back with git restore --staged",
+			strings.Join(staged, ", "))
+	}
+	return repository.CanCommit(names)
 }
 
 // unchanged compares the files with what the person saw. The one with the decision can have another text by now.

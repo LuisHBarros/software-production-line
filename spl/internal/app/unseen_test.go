@@ -83,6 +83,30 @@ func TestNoLoopAfterACommitOfTheAgent(t *testing.T) {
 	}
 }
 
+// A stage without a conversation may not commit either, and nothing goes on from what it says there.
+func TestACommitOfAStageThatMayNotMakeOne(t *testing.T) {
+	for _, stage := range []string{workflow.Review, workflow.Learn} {
+		t.Run(stage, func(t *testing.T) {
+			a := newAlone(t, testagent.Step{Commits: true, Writes: map[string]string{"new.go": "package bill\n"}})
+			atTerminal(t)
+			start := a.says("rev-parse", "HEAD")
+			if end := a.runs(stage); end.Failed == nil || a.says("rev-parse", "HEAD") == start {
+				t.Fatalf("the end is %+v", end)
+			}
+			a.blocked(true)
+			a.asksNothing(goPlan)
+			if _, err := a.starts(stage); err == nil || !strings.Contains(err.Error(), seen) {
+				t.Errorf("the stage again: the error is %v, want one with %q", err, seen)
+			}
+			if err := a.loops(goTips); err == nil || !strings.Contains(err.Error(), seen) {
+				t.Errorf("the loop: the error is %v, want one with %q", err, seen)
+			}
+			a.git("reset", "-q", "--hard", start)
+			a.blocked(false)
+		})
+	}
+}
+
 // Stage 9 commits what it does, so that is not left over.
 func TestACommitThatAStageMayMake(t *testing.T) {
 	a := newAlone(t)
@@ -118,16 +142,16 @@ func TestADecisionWithoutTheDatabase(t *testing.T) {
 }
 
 // afterItsCommit lets the agent go on with Git after its commit. The hook is there before the session, and gone after goes.
-func (k *talk) afterItsCommit(script string) (goes func()) {
-	k.Helper()
-	hook := filepath.Join(k.root, ".git", "hooks", "post-commit")
+func (r repo) afterItsCommit(script string) (goes func()) {
+	r.Helper()
+	hook := filepath.Join(r.root, ".git", "hooks", "post-commit")
 	text := "#!/bin/sh\n[ \"$(git log -1 --format=%s)\" != 'a commit of the agent' ] || { " + script + "; }\n"
 	if err := errors.Join(os.MkdirAll(filepath.Dir(hook), 0o755), os.WriteFile(hook, []byte(text), 0o755)); err != nil {
-		k.Fatal(err)
+		r.Fatal(err)
 	}
 	return func() {
 		if err := os.Remove(hook); err != nil {
-			k.Fatal(err)
+			r.Fatal(err)
 		}
 	}
 }

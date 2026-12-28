@@ -301,7 +301,7 @@ and the quality gates pass.
   Verification:
   - A test with stage 5 played by the fake agent.
 
-- [ ] T11 — Onboard a project and create a feature
+- [x] T11 — Onboard a project and create a feature
 
   Requirements: AC-01, AC-02
   Depends on: T07, T08, T09
