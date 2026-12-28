@@ -108,10 +108,10 @@ func nextPanel(next *app.Next, other bool) func(width int) panel {
 		case other:
 		case next.File != "":
 			lines = append(lines, bold.Render("enter")+" opens the decision")
-		case next.Stage == app.Discovery:
-			lines = append(lines, bold.Render("spl init")+" on the command line does that")
 		case next.IsConversation():
 			lines = append(lines, bold.Render("enter")+" opens the conversation")
+		case next.IsSession() && len(next.Blockers) == 0:
+			lines = append(lines, bold.Render("enter")+" goes on with it")
 		}
 		return panel{"Next action", lines}
 	}

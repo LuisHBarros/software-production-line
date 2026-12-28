@@ -339,7 +339,7 @@ and the quality gates pass.
   - A test that leaves the pane with Escape and comes back to the same session, which was started once.
   - A test that every reason in the loop's tests has a recovery text.
 
-- [ ] T13 — Continue to the next action
+- [x] T13 — Continue to the next action
 
   Requirements: AC-03, AC-04, AC-06
   Depends on: T05, T08, T10, T12, T15

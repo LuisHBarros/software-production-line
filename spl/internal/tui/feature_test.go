@@ -191,7 +191,7 @@ func TestHomeWithoutAProject(t *testing.T) {
 	git(t, project, "rm", "-qr", ".production-line")
 	git(t, project, "commit", "-qm", "a new project")
 	p := use(t, project, sizes[0])
-	contains(t, p.screen(), "project-discovery", "spl init on the command line does that")
+	contains(t, p.screen(), "project-discovery", continues)
 	p.press(letter('n'))
 	contains(t, p.screen(), "Next action")
 }

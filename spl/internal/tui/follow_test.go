@@ -1,7 +1,9 @@
 package tui_test
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,6 +125,9 @@ func TestHelpOfTheLog(t *testing.T) {
 func expectFree(t *testing.T, project string) {
 	t.Helper()
 	file, err := os.Open(filepath.Join(project, ".git", "production-line.lock"))
+	if errors.Is(err, fs.ErrNotExist) { // nothing has ever run there
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

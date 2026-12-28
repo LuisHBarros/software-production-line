@@ -85,21 +85,26 @@ func (f *facts) protectedToo(name string, add adder) {
 	}
 }
 
-// missing has the artifacts that are not in Git: require_committed.
+// missing has the artifacts and the scripts of the checks that are not in Git: require_committed.
 func (f *facts) missing(task string, add adder) []string {
 	names := []string{f.projectFile, f.name("PLAN.md"), f.name("TASKS.md")}
 	if strings.HasPrefix(task, "FIX-") {
 		names = append(names, f.name("REVIEW.md"))
 	}
+	scripts := f.scripts()
 	var missing []string
-	for _, name := range names {
+	for i, name := range slices.Concat(names, scripts) {
 		if !f.ok() {
 			return nil
 		}
 		_, committed, err := f.repository.File("HEAD", name)
 		f.keep(err)
 		if !committed {
-			add(Uncommitted, name+": not committed")
+			reason := name + ": not committed"
+			if i >= len(names) {
+				reason += ". The loop runs it, so read it and commit it yourself"
+			}
+			add(Uncommitted, reason)
 			missing = append(missing, name)
 		}
 	}

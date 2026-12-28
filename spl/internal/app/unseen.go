@@ -20,7 +20,7 @@ import (
 const (
 	// unseenKind is the kind of the blocker for a commit of a session that a person has not looked at.
 	unseenKind = "unseen"
-	// movedKind is the kind of the event of a session that moved HEAD, which it may not do.
+	// movedKind is the kind of the event of a session that moved HEAD and that spl did not accept.
 	movedKind = "moved"
 
 	lookAtIt = "Look at that and take back what is wrong. " + seenIt
@@ -35,7 +35,7 @@ func headOf(root string) (place, error) {
 	return place{branch, sha}, err
 }
 
-// moved is what one session did with HEAD that may not commit.
+// moved is what one session did with HEAD that spl did not accept.
 type moved struct {
 	start   string   // where it was before
 	commits []string // that the session made, wherever they are now
@@ -44,7 +44,7 @@ type moved struct {
 
 func movedIn(left *workflow.Left) moved { return moved{left.Start, left.Made, left.Head} }
 
-// isNothing says if HEAD stayed where it was. Of a stage that commits nobody asks it.
+// isNothing says if HEAD stayed where it was.
 func (m moved) isNothing() bool { return m.start == "" || len(m.commits) == 0 && m.end == m.start }
 
 // text is what the event says. movedBy reads it.
@@ -61,19 +61,23 @@ func movedBy(text string) moved {
 	return moved{}
 }
 
-// recordedMoves has the sessions that moved HEAD, as the database knows them, also those before a new start of spl. If
-// spl was killed during a session, nobody has written it down.
-func recordedMoves(ctx context.Context, root string) ([]moved, error) {
+// openRecorded opens the database, or is nil if there is none: whoever only reads must not make one.
+func openRecorded(ctx context.Context, root string) (*store.Store, error) {
 	directory, err := store.Directory(root)
 	if err != nil {
 		return nil, err
 	}
-	// Whoever only reads must not make a database.
 	if _, err := os.Stat(filepath.Join(directory, "spl.db")); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	db, err := store.Open(ctx, root)
-	if err != nil {
+	return store.Open(ctx, root)
+}
+
+// recordedMoves has the sessions that moved HEAD, as the database knows them, also those before a new start of spl. If
+// spl was killed during a session, nobody has written it down.
+func recordedMoves(ctx context.Context, root string) ([]moved, error) {
+	db, err := openRecorded(ctx, root)
+	if db == nil || err != nil {
 		return nil, err
 	}
 	defer db.Close()
@@ -102,17 +106,17 @@ func lastUnseen(root string, moves []moved) error {
 	var all []string
 	for _, one := range slices.Backward(moves) {
 		if slices.Contains(one.commits, now.sha) {
-			return fmt.Errorf("the last commit (%.7s) is of %w, which may not commit. Look at all that came with it: git diff %.7[3]s HEAD. "+
+			return fmt.Errorf("the last commit (%.7s) is of %w, and spl did not accept that one. Look at all that came with it: git diff %.7[3]s HEAD. "+
 				"To take it back and keep the files: git reset %.7[3]s. %[4]s", now.sha, errUnseen, one.start, seenIt)
 		}
 		all = append(all, one.commits...)
 	}
 	if copied, err := (gitx.Repository{Root: root}).IsCopy(all); err != nil || copied {
-		return cmp.Or(err, fmt.Errorf("the last commit (%.7s) is a copy of a commit of %w, which may not commit. %s", now.sha, errUnseen, lookAtIt))
+		return cmp.Or(err, fmt.Errorf("the last commit (%.7s) is a copy of a commit of %w, and spl did not accept that one. %s", now.sha, errUnseen, lookAtIt))
 	}
 	for _, one := range slices.Backward(moves) {
 		if one.end == now.sha && one.end != one.start {
-			return fmt.Errorf("%w left HEAD at the last commit (%.7s), which it may not do. It was at %.7s before. %s", errUnseen, now.sha, one.start, seenIt)
+			return fmt.Errorf("%w left HEAD at the last commit (%.7s), and spl did not accept it. It was at %.7s before. %s", errUnseen, now.sha, one.start, seenIt)
 		}
 	}
 	return nil

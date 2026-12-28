@@ -94,14 +94,21 @@ func (s *Service) LooseScripts() ([]string, error) {
 	return f.looseScripts(), f.err
 }
 
-// looseScripts looks at the files that command_files in scripts/loop/checks.sh finds, without those that only a link or PATH
-// leads to.
-func (f *facts) looseScripts() []string {
+// scripts are the files that command_files in scripts/loop/checks.sh finds, without those that only a link or PATH leads to.
+func (f *facts) scripts() []string {
 	var found []string
 	for _, name := range append(f.filesIn("Check"), f.filesIn("Test report")...) {
-		if slices.Contains(found, name) {
-			continue
+		if !slices.Contains(found, name) {
+			found = append(found, name)
 		}
+	}
+	return found
+}
+
+// looseScripts are the ones that are not as in the last commit.
+func (f *facts) looseScripts() []string {
+	var found []string
+	for _, name := range f.scripts() {
 		loose, err := f.repository.Differ([]string{name})
 		if f.keep(err); loose {
 			found = append(found, name)

@@ -56,16 +56,19 @@ type talkMsg struct {
 	does  func(m model) (model, tea.Cmd)
 }
 
-// launch starts a turn, unless spl has ended before that.
-type launch struct {
-	start func() (*app.Turn, error)
+// launching starts a turn or a session, unless somebody has cancelled that before or spl has ended.
+type launching[T interface{ *app.Turn | *app.Session }] struct {
+	start  func() (T, error)
+	cancel func() // ends start before there is one, or nil if nothing does
 
 	lock sync.Mutex
 	over bool
-	turn *app.Turn // nil if it could not start
+	turn T // nil if it could not start
 }
 
-func (l *launch) do() (*app.Turn, error) {
+type launch = launching[*app.Turn]
+
+func (l *launching[T]) do() (T, error) {
 	l.lock.Lock()
 	defer l.lock.Unlock()
 	if l.over {
@@ -80,11 +83,14 @@ func (l *launch) do() (*app.Turn, error) {
 var errCancelled = errors.New("the agent was cancelled before it started")
 
 // stop ends the turn. If it is starting at this moment, it waits for that. The error says what is still there.
-func (l *launch) stop() error {
+func (l *launching[T]) stop() error {
+	if l.cancel != nil {
+		l.cancel()
+	}
 	l.lock.Lock()
 	defer l.lock.Unlock()
 	if l.over = true; l.turn != nil {
-		return l.turn.Stop()
+		return any(l.turn).(interface{ Stop() error }).Stop()
 	}
 	return nil
 }
@@ -95,11 +101,7 @@ const noted app.Speaker = "spl"
 func (t talk) open(directory, feature string) (talk, tea.Cmd) {
 	t = talk{width: t.width, height: t.height, asked: t.asked + 1, busy: "Reading the project…", text: newText()}
 	return t, t.after(func() func(m model) (model, tea.Cmd) {
-		spl, err := os.Executable()
-		if err != nil {
-			spl = "" // then nobody can read what a real agent says, and its session fails with a reason
-		}
-		conversation, err := app.OpenConversation(context.Background(), directory, app.ConversationStart{Feature: feature, Spl: spl})
+		conversation, err := app.OpenConversation(context.Background(), directory, app.ConversationStart{Feature: feature, Spl: ownProgram()})
 		var now app.Standing
 		if err == nil {
 			now, err = conversation.Look(context.Background())
@@ -109,6 +111,16 @@ func (t talk) open(directory, feature string) (talk, tea.Cmd) {
 			return m, nil
 		}
 	})
+}
+
+// ownProgram is what an adapter starts for app.RunSession. If it is empty, nobody can read what a real agent says, and its
+// session fails with a reason.
+func ownProgram() string {
+	spl, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return spl
 }
 
 // after does something without stopping the app. What that returns changes the model.
@@ -586,6 +598,9 @@ func (m model) pressTalk(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		m.decision, cmd = m.decision.open(m.directory, t.now.File, t.now.Of)
 		return m.fit(), cmd
 	case t.now.Due && !t.hasText():
+		if m.last.repeat { // it can be the enter that opened the conversation, and the agent costs something
+			return m, nil
+		}
 		m.talk, cmd = t.send("")
 	default:
 		m.talk = t.write()

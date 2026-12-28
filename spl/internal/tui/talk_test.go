@@ -17,6 +17,7 @@ import (
 
 const (
 	requirementsFile = tips + "/REQUIREMENTS.md"
+	runFile          = ".production-line/RUN.md"
 
 	wish  = "Split a tip."
 	whole = "Whole percent only?"
@@ -27,8 +28,9 @@ const (
 	stillOpen = "enter goes back to it"
 )
 
-// planned is the Go fixture with a new feature, and with an agent that plays these steps. The person sits at a terminal.
-func planned(t *testing.T, rules string, script testagent.Script) (project string, agent testagent.Agent) {
+// framework gives spl a framework whose adapters are those of an agent that plays this script, and no settings of the
+// person who runs the tests.
+func framework(t *testing.T, script testagent.Script) testagent.Agent {
 	t.Helper()
 	clone, err := filepath.Abs("../../..")
 	if err != nil {
@@ -38,25 +40,51 @@ func planned(t *testing.T, rules string, script testagent.Script) (project strin
 	if out, err := exec.Command("go", "build", "-o", program, "../../cmd/spl-fake-agent").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	script.Fixture, script.Limit = "go", 60
-	project, agent = testrepo.New(t, "go"), testagent.Install(t, program, script)
-	framework := t.TempDir()
-	for _, part := range []string{"scripts", "prompts", "skills", "templates", "production-line.md"} {
-		if err := os.Symlink(filepath.Join(clone, part), filepath.Join(framework, part)); err != nil {
+	script.Limit = 60
+	agent, directory := testagent.Install(t, program, script), t.TempDir()
+	// The loop finds the adapters beside its own directory, also behind a link.
+	if err := os.CopyFS(filepath.Join(directory, "scripts"), os.DirFS(filepath.Join(clone, "scripts"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"prompts", "skills", "templates", "production-line.md"} {
+		if err := os.Symlink(filepath.Join(clone, part), filepath.Join(directory, part)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(filepath.Dir(agent.Adapter(t, "first")), filepath.Join(framework, "adapters")); err != nil {
+	agent.Adapter(t, "second")
+	if err := os.Symlink(filepath.Dir(agent.Adapter(t, "first")), filepath.Join(directory, "adapters")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SPL_FRAMEWORK_DIR", framework)
+	t.Setenv("SPL_FRAMEWORK_DIR", directory)
+	for _, name := range []string{"GOCACHE", "GOMODCACHE"} { // which Go would look for in the new home
+		cache, err := exec.Command("go", "env", name).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(name, strings.TrimSpace(string(cache)))
+	}
 	t.Setenv("HOME", t.TempDir()) // the person who runs the tests can have a default route
+	return agent
+}
+
+// planned is the Go fixture with a new feature, and with an agent that plays these steps. The person sits at a terminal.
+func planned(t *testing.T, rules string, script testagent.Script) (project string, agent testagent.Agent) {
+	t.Helper()
+	script.Fixture = "go"
+	return plannedFor(t, tips, rules, script)
+}
+
+// plannedFor is the same for the fixture of the script, where the feature has this directory.
+func plannedFor(t *testing.T, feature, rules string, script testagent.Script) (project string, agent testagent.Agent) {
+	t.Helper()
+	project = testrepo.New(t, script.Fixture)
+	agent = framework(t, script)
 	atTerminal(t)
-	git(t, project, "switch", "-q", "-c", "feature/tips")
-	write(t, project, ".production-line/RUN.md", "# Run\n\n## Routing\n\n"+rules)
-	git(t, project, "rm", "-qr", tips)
+	git(t, project, "switch", "-q", "-c", "feature/"+filepath.Base(feature))
+	write(t, project, runFile, "# Run\n\n## Routing\n\n"+rules)
+	git(t, project, "rm", "-qr", feature)
 	commit(t, project, "docs: a new feature")
-	if err := os.MkdirAll(filepath.Join(project, tips), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(project, feature), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return project, agent
@@ -99,6 +127,9 @@ func (p *person) begins(key tea.KeyPressMsg) (answer tea.Cmd) {
 	}
 	return answer
 }
+
+// letsGo is how long a person takes to press a key anew. A key that comes again earlier is held down, and lets no agent start.
+func letsGo() { time.Sleep(time.Second) }
 
 func turns(t *testing.T, agent testagent.Agent) []testagent.Turn {
 	t.Helper()
@@ -429,6 +460,7 @@ func TestCancelTheAgentDuringADecision(t *testing.T) {
 	write(t, project, requirementsFile, "# Requirements — tips\n\n- Status: PROPOSED\n\n## Request\n\n> Split a tip.\n")
 	commit(t, project, "docs: new requirements")
 	p := talks(t, project, sizes[0])
+	letsGo()
 	answer := p.begins(enter)
 	works(t, agent, 1)
 	p.press(escape, letter('f'), enter, enter)

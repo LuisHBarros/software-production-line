@@ -48,6 +48,8 @@ func (m model) cover() (text string, ok bool) {
 		}
 	case m.talking:
 		return m.talk.view(), m.talk.ready()
+	case m.stepping:
+		return m.step.view(), m.step.ready()
 	case m.comparing && m.diff.ready():
 		text = m.diff.view()
 		if m.diff.below() > 0 {
@@ -92,6 +94,8 @@ func (m model) body() (lines []string, chosen int) {
 		return m.talk.body(width), 0
 	case m.beginning:
 		return m.begin.body(width)
+	case m.stepping:
+		return m.step.body(width), 0
 	case m.comparing:
 		return m.diff.body(width)
 	case m.reviewing:
@@ -151,6 +155,8 @@ func (m model) keys() [][2]string {
 		return talkHelp
 	case m.beginning:
 		return beginningHelp
+	case m.stepping:
+		return stepHelp
 	case m.comparing && m.diff.finding != nil:
 		return findingHelp
 	case m.comparing:

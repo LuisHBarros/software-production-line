@@ -14,8 +14,8 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// model is the home screen, and the findings, the metrics, the diff, the conversation, the decision, the name of a new feature
-// and the log of a session that can be over it.
+// model is the home screen, and the findings, the metrics, the diff, the conversation, the decision, the name of a new feature,
+// the next session and the log of one that can be over it.
 type model struct {
 	directory     string
 	width, height int
@@ -48,6 +48,10 @@ type model struct {
 	begin     beginning
 	following bool // the screen is the log of the session, over all others
 	follow    follow
+	stepping  bool // the screen is the session that is next
+	step      step
+	atOnce    bool    // the app does the next action as soon as it knows one
+	last      held    // the last key
 	first     tea.Cmd // what the app does at its start beside reading the status, or nil
 
 	stopped os.Signal // what ends the app, or nil
@@ -138,9 +142,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.metrics = m.metrics.resize(msg.Width, msg.Height)
 		m.follow = m.follow.resize(msg.Width, msg.Height)
 		m.talk = m.talk.resize(msg.Width, msg.Height)
+		m.step = m.step.resize(msg.Width, msg.Height)
 		m = m.fit().scroll(0)
 	case statusMsg:
-		m = m.set(msg)
+		if m = m.set(msg); m.atOnce && msg.asked == m.asked && m.err == nil && m.status.Next != nil {
+			m.atOnce = false
+			return m.goesOn()
+		}
 	case reviewMsg:
 		m.findings = m.findings.setReview(msg)
 	case laterPointsMsg:
@@ -153,6 +161,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.setQuestion(msg)
 	case decidedMsg:
 		return m.setDecided(msg)
+	case stepMsg:
+		return m.setStep(msg)
+	case startedMsg:
+		return m.setStarted(msg)
 	case newsMsg:
 		return m.setNews(msg)
 	case stoppedMsg:
@@ -191,12 +203,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	typing := m.comparing && m.diff.search.typing || m.deciding && m.decision.typing() ||
 		m.talking && !m.deciding && m.talk.typing() || m.beginning && m.begin.typing()
+	m.last = m.last.press(msg)
 	switch {
 	case key.Matches(msg, stopKey):
 		return m.quit()
 	case m.decision.writing != nil, m.begin.making != nil: // no other key does something now
 		return m, nil
-	case m.follow.asking, m.talk.asking:
+	case m.follow.asking, m.talk.asking, m.step.asking:
 		return m.answer(msg)
 	case key.Matches(msg, quitKey) && !typing:
 		return m.leave()
@@ -216,7 +229,7 @@ func (m model) press(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 // isCovered says if another screen is over the home screen.
 func (m model) isCovered() bool {
-	return m.comparing || m.reviewing || m.measuring || m.deciding || m.talking || m.beginning || m.following
+	return m.comparing || m.reviewing || m.measuring || m.deciding || m.talking || m.beginning || m.stepping || m.following
 }
 
 // pressCover handles a key on the screen that is over the home screen. The way back reads the status
@@ -252,6 +265,8 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.begin, cmd, m.beginning = m.begin.press(msg)
 		return m, cmd
+	case m.stepping:
+		return m.pressStep(msg)
 	case m.comparing:
 		return m.pressDiff(msg)
 	case m.reviewing:
@@ -263,15 +278,14 @@ func (m model) pressTop(msg tea.KeyPressMsg) (model, tea.Cmd) {
 func (m model) pressHome(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.decided = done{}
+	m.atOnce = m.atOnce && key.Matches(msg, openKey)
 	switch {
-	case key.Matches(msg, openKey) && m.canDecide() && !m.goesBack():
-		return m.openDecision()
-	case key.Matches(msg, openKey) && (m.goesBack() || m.canTalk()):
-		return m.openTalk()
 	case key.Matches(msg, openKey) && m.choosing():
 		feature := m.status.Features[m.cursor]
 		m.status, m.offset = nil, 0
 		return m.read(feature)
+	case key.Matches(msg, openKey):
+		return m.goesOn()
 	case key.Matches(msg, againKey):
 		return m.read(m.wanted)
 	case key.Matches(msg, newKey) && m.canBegin():
@@ -388,6 +402,8 @@ func (m model) scrollsLines(msg tea.KeyPressMsg) bool {
 		err = m.talk.err
 	case m.beginning:
 		err = m.begin.err
+	case m.stepping:
+		err = m.step.err
 	case m.comparing && m.diff.picker == nil:
 		err = m.diff.err
 	case m.comparing:

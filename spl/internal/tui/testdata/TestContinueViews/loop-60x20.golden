@@ -1,0 +1,20 @@
+Next: T01 2-test
+╭─ Next action ────────────────────────────────────────────╮
+│ .production-line/features/tips/TASKS.md:10: T01 is open  │
+╰──────────────────────────────────────────────────────────╯
+╭─ T01 2-test ─────────────────────────────────────────────╮
+│ agent    first ($PRODUCTION_LINE_AGENT), the tool        │
+│          decides, the tool decides                       │
+╰──────────────────────────────────────────────────────────╯
+╭─ T01 3-build ────────────────────────────────────────────╮
+│ agent    first ($PRODUCTION_LINE_AGENT), the tool        │
+│          decides, the tool decides                       │
+╰──────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+y start it • esc back • ? help • q quit

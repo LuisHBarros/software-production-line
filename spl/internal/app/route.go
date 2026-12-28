@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/agents"
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
@@ -339,6 +340,7 @@ func (d dryRun) asks(ctx context.Context, adapter string, args []string, variabl
 	// Whatever else is in the environment for an adapter is about another session.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "PL_") })
 	cmd.Env = append(cmd.Env, variables...)
+	cmd.WaitDelay = time.Second // what the adapter started can outlive it
 	var printed, said bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &printed, &said
 	err = cmd.Run()

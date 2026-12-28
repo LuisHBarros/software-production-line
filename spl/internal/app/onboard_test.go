@@ -162,7 +162,7 @@ func TestADiscoveryThatCommits(t *testing.T) {
 			if err == nil {
 				t.Fatal("spl init goes on")
 			}
-			has(t, "the error", err.Error(), "of a session of an agent, which may not commit", "git diff "+start[:7]+" HEAD", "git reset "+start[:7])
+			has(t, "the error", err.Error(), "of a session of an agent, and spl did not accept that one", "git diff "+start[:7]+" HEAD", "git reset "+start[:7])
 
 			a.git("commit", "-q", "--allow-empty", "-m", "seen")
 			a.goesOn(true)

@@ -26,8 +26,8 @@ type Ended struct {
 // The steps that end most of the texts.
 const (
 	loopAgain  = "Start the loop again."
-	stageAgain = "Start the stage again."
-	whatIsNext = "The home screen of spl, or spl status, says what comes next."
+	stageAgain = "Start the stage again: enter on the home screen of spl does that while it is still the next step."
+	whatIsNext = "enter on the home screen of spl goes on with what comes next, and spl status names it."
 )
 
 // Recovery says what a person can do after that, one step after the other. It looks at Git for what the session left, and
@@ -43,7 +43,7 @@ func (s *Service) Recovery(ctx context.Context, ended Ended) []string {
 	case "DONE":
 		return []string{"Every task is done. " + whatIsNext}
 	case "LIMIT":
-		return []string{loopAgain + " It goes on with the next task."}
+		return []string{loopAgain + " It goes on with the next task, and enter on the home screen of spl does the same."}
 	case "USAGE":
 		return []string{"The loop did not take its arguments, as the reason says. Start it with others."}
 	case "FAILED", "CANCELLED":
@@ -457,11 +457,9 @@ var afterAStage = []advice{
 	after(`^history was rewritten`, historyRewritten),
 	after(`^nothing was committed`, readTheLog),
 	after(`^changes that are not committed`, "Look at the files that the reason names. Commit what belongs to the work, and take back the rest: git restore <file>."),
-	after(` may not commit, but it made `, "Look at what the session committed. Until you have done that, spl takes no decision and starts nothing: "+
+	after(`( may not commit, but it made |^changed protected files|^committed changes that were there)`, "Look at what the session committed. Until you have done that, spl takes no decision and starts nothing: "+
 		"spl status names the commit to go back to with git reset, which keeps the files. If nothing is wrong, a commit on top says that you have "+
 		"seen it: git commit --allow-empty -m seen"),
-	after(`(^changed protected files|^committed changes that were there)`,
-		"The commits of the session stay, and nothing stops the next stage. Take back what is wrong with git revert, before the next stage goes by it."),
 	after(`may write only `, "Take back the changes in the other files: git restore <file>, or remove a new file."),
 	after(`is no regular file any more$`, "Put a regular file in its place: git restore <file>."),
 	after(`^the session did not write `, readTheLog),
@@ -483,6 +481,9 @@ func (e Ended) afterStage() []string {
 	}
 	switch e.Outcome {
 	case "DONE":
+		if e.Stage == Verification {
+			return []string{"Read " + e.Feature + "/VERIFICATION.md, and commit it yourself: spl commits no report.", whatIsNext}
+		}
 		return []string{whatIsNext}
 	case "FAILED", "CANCELLED":
 	default:

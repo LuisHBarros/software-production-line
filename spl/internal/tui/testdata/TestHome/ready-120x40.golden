@@ -1,7 +1,7 @@
 ╭─ Status ────────────────────────────────────────────────╮ ╭─ Next action ────────────────────────────────────────────╮
 │ Project bill                                            │ │ 2-test T01                                               │
 │ Branch  feature/tips                                    │ │ .production-line/features/tips/TASKS.md:10: T01 is open  │
-│ Feature .production-line/features/tips                  │ │                                                          │
+│ Feature .production-line/features/tips                  │ │ enter goes on with it                                    │
 ╰─────────────────────────────────────────────────────────╯ ╰──────────────────────────────────────────────────────────╯
 ╭─ Blockers ───────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ none                                                                                                                 │

@@ -152,7 +152,7 @@ func TestWhatToDoAfterEachOutcome(t *testing.T) {
 		"a used-up quota":   {workflow.Ended{Task: "T01", Stage: workflow.Build, Loop: true, Outcome: "FAILED", Reason: "the session failed (exit 1)", Cause: "quota"}, []string{"quota", "RUN.md"}},
 		"nobody signed in":  {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "the session failed (exit 1)", Cause: "auth"}, []string{"Sign in"}},
 		"DONE":              {workflow.Ended{Loop: true, Outcome: "DONE"}, []string{"next"}},
-		"LIMIT":             {workflow.Ended{Loop: true, Outcome: "LIMIT"}, []string{"Start the loop again"}},
+		"LIMIT":             {workflow.Ended{Loop: true, Outcome: "LIMIT"}, []string{"Start the loop again", "enter on the home screen"}},
 		"USAGE":             {workflow.Ended{Loop: true, Outcome: "USAGE", Reason: "there is no agent X"}, []string{"arguments"}},
 		"cancelled":         {workflow.Ended{Task: "T01", Stage: workflow.Build, Loop: true, Outcome: "CANCELLED", Reason: "interrupted"}, []string{"Start the loop again"}},
 		"cancelled early":   {workflow.Ended{Loop: true, Outcome: "CANCELLED", Reason: "interrupted"}, []string{"Start the loop again"}},
@@ -165,10 +165,9 @@ func TestWhatToDoAfterEachOutcome(t *testing.T) {
 			[]string{"The log shows", "Start the stage again"}},
 		"a commit of stage 4": {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "4-review may not commit, but it made abc1234, with changes in go.mod"},
 			[]string{"spl status names the commit", "git reset", "git commit --allow-empty", "Start the stage again"}},
+		"a report that nobody commits": {workflow.Ended{Stage: workflow.Verification, Outcome: "DONE"}, []string{"docs/x/VERIFICATION.md", "commit it yourself", "next"}},
 		"a commit of project-discovery": {workflow.Ended{Stage: workflow.Discovery, Outcome: "FAILED", Reason: "project-discovery may not commit, but it made abc1234"},
 			[]string{"spl status names the commit", "git reset", "git commit --allow-empty"}},
-		"a commit of stage 9": {workflow.Ended{Stage: workflow.ApplyLearning, Outcome: "FAILED", Reason: "changed protected files: go.mod"},
-			[]string{"nothing stops the next stage", "git revert"}},
 		"a forged decision": {workflow.Ended{Stage: workflow.Review, Outcome: "FAILED", Reason: "docs/x/REVIEW.md: only a person decides, but the session set R-001 APPROVED"},
 			[]string{"Take", "decision"}},
 	} {
@@ -207,8 +206,19 @@ func TestEveryReasonOfAStageHasARecoveryText(t *testing.T) {
 	}
 }
 
-// Nothing goes on after a commit of a session about the requirements or the plan until a person has one on top. These stages
-// are parts of a conversation, which has no loop and no stage to start again.
+// Nothing goes on after a commit of a session that spl does not accept until a person has one on top.
+func TestTheStepsAfterACommitOfAStage(t *testing.T) {
+	for _, reason := range []string{"8-learn may not commit, but it made abc1234", "changed protected files: go.mod",
+		"committed changes that were there before the session: go.mod"} {
+		text := recovery(t, workflow.Ended{Feature: "docs/x", Stage: workflow.ApplyLearning, Outcome: "FAILED", Reason: reason})
+		contains(t, reason, text, "spl status names the commit", "git reset", "git commit --allow-empty")
+		if strings.Contains(text, "nothing stops") {
+			t.Errorf("%s: the text is\n%s", reason, text)
+		}
+	}
+}
+
+// These stages are parts of a conversation, which has no loop and no stage to start again.
 func TestTheStepsAfterStages0And1(t *testing.T) {
 	for _, stage := range []string{workflow.Requirements, workflow.Plan} {
 		text := recovery(t, workflow.Ended{Feature: "docs/x", Stage: stage, Outcome: "FAILED", Reason: stage + " may not commit, but it made abc1234"})

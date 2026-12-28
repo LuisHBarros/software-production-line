@@ -46,8 +46,7 @@ type Left struct {
 	Missing  string   // what the session had to leave and did not, or empty
 	History  bool     // it changed the commits, the branch or the settings of Git
 	Request  string   // what a turn of stage 0 left of the request
-	// Made are the commits of a session that may not make any. Start is where HEAD was before it. Stage 9 has neither,
-	// because its result is a commit.
+	// Made are the commits of the session. Start is where HEAD was before it.
 	Made  []string
 	Start string
 }
@@ -290,9 +289,7 @@ func (o *Outside) Left() (*Left, error) {
 	} else {
 		o.written(changes, left, add)
 	}
-	if !o.commits {
-		left.Start, left.Made = o.before.Head, changes.Made
-	}
+	left.Start, left.Made = o.before.Head, changes.Made
 	if o.turn {
 		return left, o.ofATurn(left, add)
 	}
