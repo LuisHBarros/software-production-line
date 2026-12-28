@@ -32,7 +32,7 @@ func textsIn(t *testing.T, files, before string) []string {
 	if err != nil || len(names) == 0 {
 		t.Fatalf("%s: there are %d files, %v", files, len(names), err)
 	}
-	pattern := regexp.MustCompile(`(?m)` + before + `"((?:[^"\\]|\\.)*)"`)
+	pattern := regexp.MustCompile(`(?m)` + before + `"((?:[^"\\\n]|\\.)*)"`)
 	var found []string
 	for _, name := range names {
 		text, err := os.ReadFile(name)
@@ -75,7 +75,8 @@ func TestEveryReasonOfTheLoopHasARecoveryText(t *testing.T) {
 		reasons = slices.DeleteFunc(reasons, func(reason string) bool { return reason == only })
 	}
 	reasons = slices.DeleteFunc(reasons, func(reason string) bool {
-		return !strings.Contains(reason, " ") || strings.HasPrefix(reason, "X: ") && !strings.Contains(reason, "the checks pass")
+		// Of lib.sh only the one about the file is a reason. The others come before an unexpected error.
+		return !strings.Contains(reason, " ") || strings.HasSuffix(reason, "is missing") || strings.HasPrefix(reason, "X: ") && !strings.Contains(reason, "the checks pass")
 	})
 	reasons = append(reasons, "red is not valid: a new test did not fail, it is passed: X")
 	if len(reasons) < 50 {
@@ -187,7 +188,7 @@ func TestEveryReasonOfAStageHasARecoveryText(t *testing.T) {
 		"docs/x/REVIEW.md: only a person decides, but the session set R-001 APPROVED",
 		"docs/x/LEARNINGS.md: only stage 9 sets ENFORCED, and only for a learning that is APPROVED, but the session set it for L-001",
 		"docs/x/LEARNINGS.md: the session took back decisions of a person: L-001 APPROVED",
-		"docs/x/REVIEW.md:7: the Severity of R-001 is missing", "the process 12 is still there",
+		"docs/x/REVIEW.md:7: the Severity of R-001 is missing", "these processes of the session do not end: sh (12)",
 	} {
 		for _, stage := range []string{workflow.Review, workflow.ApplyLearning, workflow.Discovery} {
 			text := recovery(t, workflow.Ended{Feature: "docs/x", Stage: stage, Outcome: "FAILED", Reason: reason})
@@ -233,7 +234,7 @@ func endedAs(t *testing.T, line string) workflow.Ended {
 
 // What the text says about the next run is what the real loop does.
 func TestAStage2ThatEndedEarlyAfterItsTests(t *testing.T) {
-	const second = `echo two >tests/T01b; commit test; `
+	const second = `echo two >tests/T01b; commit test; echo three >tests/T01b; commit test; ` // which only a revert in order takes back
 	for name, end := range map[string]string{
 		"cancelled": `kill -TERM "$PPID"; sleep 20`, // timeout, which the loop started, is not the loop
 		"failed":    `exit 3`,
@@ -305,7 +306,7 @@ func TestTheStepsLeadToTheNextSession(t *testing.T) {
 	}{
 		"a rejected test":          {badTest, "Revert the commits", "T01 " + workflow.Test},
 		"two rejected tests":       {goodTest + badTest, "Revert the commits", "T01 " + workflow.Test},
-		"a test without a trailer": {goodTest + `git commit -q --allow-empty -m untagged`, "only that commit", "T01 " + workflow.Build},
+		"a test without a trailer": {goodTest + `echo >note.txt; git add -A; git commit -qm untagged`, "only that commit", "T01 " + workflow.Build},
 		"a changed gate":           {stage2 + `echo >>gate.txt; commit build`, "Revert the commits", "T01 " + workflow.Test},
 	} {
 		r := newRepo(t)

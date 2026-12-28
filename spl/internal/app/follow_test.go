@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 // follows reads the log of a session until its end, and has a line for each entry.
 func follows(t *testing.T, root, feature string, one *app.Session) (log string, ending app.Ending) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	follower := app.Follow(root, feature, one)
 	var lines []string
@@ -35,7 +36,7 @@ func follows(t *testing.T, root, feature string, one *app.Session) (log string, 
 			}
 			return strings.Join(lines, "\n"), *end
 		}
-		if ctx.Err() != nil || len(entries) == 0 {
+		if len(entries) == 0 {
 			t.Fatalf("the log has no end:\n%s", strings.Join(lines, "\n"))
 		}
 	}
@@ -130,18 +131,39 @@ func TestTheEndAfterAStop(t *testing.T) {
 			heard = heard || entry.Kind == app.EntrySession
 		}
 	}
+	ends := make(chan *app.Ending, 2)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	for range cap(ends) { // at its end the app asks too, while the screen that is gone still waits
+		go func() {
+			var ending *app.Ending
+			for ending == nil && ctx.Err() == nil {
+				_, ending = follower.Next(ctx)
+			}
+			ends <- ending
+		}()
+	}
 	if err := one.Stop(); err != nil {
 		t.Fatal(err)
 	}
-	_, ending := follows(t, root, goTips, one)
-	same(t, ending.Outcome+": "+ending.Text, "CANCELLED: CANCELLED T01 2-test: interrupted")
+	for range cap(ends) {
+		if ending := <-ends; ending == nil {
+			t.Error("one of them does not hear of the end")
+		} else {
+			same(t, ending.Outcome+": "+ending.Text, "CANCELLED: CANCELLED T01 2-test: interrupted")
+		}
+	}
+	if _, ending := follower.Next(ctx); ending == nil {
+		t.Error("who asks after the end does not hear of it")
+	}
 }
 
-// An adapter of a project can have no events. Then what it prints is the log.
+// An adapter of a project can have no events. Then what it prints is the log, also while it still runs.
 func TestTheLogOfAnAdapterWithoutEvents(t *testing.T) {
 	a := newAlone(t)
 	r := repo{t, os.Getenv("SPL_FRAMEWORK_DIR")}
-	r.write("adapters/plain.sh", "#!/bin/sh\ncat >/dev/null\necho first\nprintf 'a\\033[31mb\\007\\n' >&2\nexit 3\n")
+	read := filepath.Join(t.TempDir(), "read")
+	r.write("adapters/plain.sh", "#!/bin/sh\ncat >/dev/null\necho first\nuntil [ -e '"+read+"' ]; do sleep 0.1; done\nprintf 'a\\033[31mb\\007\\n' >&2\nexit 3\n")
 	if err := os.Chmod(filepath.Join(r.root, "adapters/plain.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -151,17 +173,47 @@ func TestTheLogOfAnAdapterWithoutEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, ending := follows(t, a.root, goTips, one)
-	hasAll(t, log, "4-review printed: first", "4-review printed: ab?")
-	same(t, ending.Outcome, "FAILED")
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	follower := app.Follow(a.root, goTips, one)
+	for printed := false; !printed && ctx.Err() == nil; {
+		entries, _ := follower.Next(ctx)
+		printed = slices.ContainsFunc(entries, func(entry app.Entry) bool { return entry.Kind == app.EntryPrinted })
+	}
+	if ctx.Err() != nil {
+		t.Error("while it runs, the log does not have what it printed")
+	}
+	if err := os.WriteFile(read, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log, end := follows(t, a.root, goTips, one)
+	hasAll(t, log, "4-review printed: first", "4-review printed: ab")
+	if strings.ContainsAny(log, "\x1b\a") {
+		t.Errorf("the log has a command for the terminal: %q", log)
+	}
+	same(t, end.Outcome, "FAILED")
 }
 
-// Without a record spl does not hear what the loop does, but the person still learns how it ended.
-func TestTheEndOfALoopWithoutARecord(t *testing.T) {
+// A run that is not in the database says so, and has the same end.
+func TestTheEndOfALoopThatIsNotRecorded(t *testing.T) {
 	root, agent := simulated(t, "", testagent.Script{})
 	repo{t, root}.write(".git/spl", "no directory")
 	_, ending := follows(t, root, goTips, startsLoop(t, root, agent))
-	if ending.Outcome != "UNKNOWN" || ending.Missed == nil || !strings.Contains(ending.Text, "exit 0") || len(ending.Steps) == 0 {
+	if ending.Outcome != "LIMIT" || ending.Missed == nil {
 		t.Errorf("the end is %+v", ending)
+	}
+}
+
+// Without a repository spl cannot listen to the loop, which cannot do anything there either.
+func TestTheEndOfALoopThatSaysNothing(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(directory))
+	one, err := app.StartLoop(directory, []string{goTips}, "", nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, ending := follows(t, directory, goTips, one)
+	if ending.Outcome != "UNKNOWN" || !strings.HasPrefix(ending.Text, "The loop ended (exit ") || ending.Missed == nil {
+		t.Errorf("the end is %+v after\n%s", ending, log)
 	}
 }

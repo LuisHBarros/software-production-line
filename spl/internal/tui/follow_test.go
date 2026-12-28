@@ -184,7 +184,6 @@ func TestCancelTheSession(t *testing.T) {
 	agent := simulated(t, testagent.Step{Leaves: true, Hangs: true})
 	one := loops(t, project, agent.Adapter(t, "first"))
 	s := follow(t, project, one, sizes[1], "x cancel")
-	s.waitFor("T01 2-test")
 	for len(turnsOf(t, agent)) == 0 || turnsOf(t, agent)[0].Left == 0 {
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -251,7 +250,7 @@ until [[ -e `+more+` ]]; do sleep 0.05; done; says output "the last words"; slee
 	s.press(escape)
 	s.waitFor("T01 2-test is running")
 	s.press(letter('d')) // another screen changes nothing
-	s.waitFor("merge-base")
+	s.waitFor("Nothing differs")
 	s.press(escape)
 	write(t, directory, "more", "")
 	s.press(letter('l'))
@@ -327,7 +326,7 @@ func TestCancelWhatAKilledLoopLeft(t *testing.T) {
 	project := ready(t)
 	directory := t.TempDir()
 	one := loops(t, project, scripted(t, `echo $$ >`+directory+`/id; kill -9 "$(ps -o ppid= -p $PPID | tr -d ' ')"; sleep 60`))
-	s := follow(t, project, one, sizes[1], "still there")
+	s := follow(t, project, one, sizes[1], "still run")
 	text, err := os.ReadFile(filepath.Join(directory, "id"))
 	if err != nil {
 		t.Fatal(err)
@@ -339,14 +338,58 @@ func TestCancelWhatAKilledLoopLeft(t *testing.T) {
 	s.press(letter('q'))
 	s.waitFor(asks)
 	s.press(letter('y'))
-	s.waitFor("before you commit")
-	time.Sleep(time.Second)
+	s.waitFor("✗ The loop ended")
 	screen := s.quit()
-	lacks(t, screen, "still there", asks)
+	lacks(t, screen, "still run", asks)
 	if isAlive(id) {
 		t.Errorf("the process %d still runs", id)
 	}
 	expectFree(t, project)
+}
+
+// watcher uses the app without a terminal while its session goes on, so a test can look at whole screens.
+type watcher struct {
+	*person
+	answers chan tea.Msg
+}
+
+func watch(t *testing.T, project string, one *app.Session, size size) *watcher {
+	w := &watcher{&person{t, tui.Follow(project, tips, one), size}, make(chan tea.Msg, 100)}
+	w.goOn(w.app.Init())
+	w.send(tea.WindowSizeMsg{Width: size.width, Height: size.height})
+	return w
+}
+
+// goOn does something in the background, as a program does.
+func (w *watcher) goOn(cmd tea.Cmd) {
+	if cmd != nil {
+		go func() { w.answers <- cmd() }()
+	}
+}
+
+func (w *watcher) send(msg tea.Msg) {
+	if all, ok := msg.(tea.BatchMsg); ok {
+		for _, cmd := range all {
+			w.goOn(cmd)
+		}
+		return
+	}
+	app, cmd := w.app.Update(msg)
+	w.app = app
+	w.goOn(cmd)
+}
+
+// until waits for a text on the screen.
+func (w *watcher) until(text string) {
+	w.Helper()
+	for late := time.After(patience); !strings.Contains(w.screen(), text); {
+		select {
+		case msg := <-w.answers:
+			w.send(msg)
+		case <-late:
+			w.Fatalf("the screen never has %q:\n%s", text, w.screen())
+		}
+	}
 }
 
 // The log goes on at its end, but not under the eyes of a person who reads further up.
@@ -355,23 +398,53 @@ func TestReadTheLogWhileItGrows(t *testing.T) {
 	directory := t.TempDir()
 	one := loops(t, project, scripted(t, `for i in {1..100}; do says output "line $i of it"; done
 until [[ -e `+directory+`/more ]]; do sleep 0.05; done
-for i in {101..120}; do says output "line $i of it"; done
-until [[ -e `+directory+`/less ]]; do sleep 0.05; done
-for i in {121..130}; do says output "line $i of it"; done; sleep 60`))
-	s := follow(t, project, one, sizes[0], "line 100 of it")
-	s.press(up, up, up)
-	s.waitFor("line 85 of it")
+for i in {101..120}; do says output "line $i of it"; done; says output "the end of it"; sleep 60`))
+	w := watch(t, project, one, sizes[0])
+	w.until("line 100 of it")
+	for range 3 {
+		w.send(up)
+	}
+	place := w.screen()
+	contains(t, place, "line 80 of it", "line 97 of it")
+	lacks(t, place, "line 98 of it")
+
 	write(t, directory, "more", "")
-	time.Sleep(time.Second)
-	s.press(up)
-	s.waitFor("line 84 of it")
-	s.press(end)
-	s.waitFor("line 120 of it")
-	write(t, directory, "less", "")
-	s.waitFor("line 130 of it")
-	s.press(start)
-	s.waitFor("line 1 of it")
-	contains(t, s.leave(), "line 1 of it", "line 10 of it")
+	for heard := time.After(2 * time.Second); heard != nil; {
+		select {
+		case msg := <-w.answers:
+			w.send(msg)
+		case <-heard:
+			heard = nil
+		}
+	}
+	if screen := w.screen(); screen != place {
+		t.Errorf("the screen moved to\n%s\nfrom\n%s", screen, place)
+	}
+	w.send(end)
+	contains(t, w.screen(), "line 120 of it", "the end of it")
+	w.send(start)
+	contains(t, w.screen(), "T01 2-test", "line 17 of it")
+	w.send(pageDown)
+	contains(t, w.screen(), "line 18 of it")
+
+	// Another size keeps the line at the top.
+	w.size = sizes[1]
+	w.send(tea.WindowSizeMsg{Width: w.size.width, Height: w.size.height})
+	contains(t, w.row(1), "line 18 of it")
+}
+
+// A long session does not fill the memory. The person who reads it stays at the same line.
+func TestAVeryLongLog(t *testing.T) {
+	project := ready(t)
+	one := loops(t, project, scripted(t, `line=$(printf 'x%.0s' {1..1000}); for i in {1..2500}; do says output "$i $line"; done; says output "the end of it"; exit 1`))
+	w := watch(t, project, one, sizes[1])
+	w.until("What to do now")
+	w.send(start)
+	first := w.screen()
+	contains(t, first, "The start of the log is only in the metrics")
+	lacks(t, first, "T01 2-test\n", " 1 x")
+	w.send(end)
+	contains(t, w.screen(), "the end of it", "Start the loop again")
 }
 
 // Any text can come from a session. It must not leave its line, and nothing in it is a color or a command.
@@ -379,8 +452,9 @@ func TestTheLogDoesNoHarm(t *testing.T) {
 	project := ready(t)
 	one := loops(t, project, scripted(t, `says output 'a\u001b[2Jb\u0007\nthe second line \u202e'
 says output "$(printf 'long%.0s' {1..100})"; says tool x; says ended ""; exit 1`))
+	one.Wait()
 	for _, size := range append(sizes, size{20, 6}, size{7, 3}) {
-		s := follow(t, project, one, size, "FAILED")
+		s := follow(t, project, one, size, "✗ F")
 		s.press(start)
 		time.Sleep(200 * time.Millisecond)
 		s.app.Type("q")
