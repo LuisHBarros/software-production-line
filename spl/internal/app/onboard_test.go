@@ -59,7 +59,7 @@ func TestOnboardAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	has(t, "what is left", decided.Problem, "also runs "+checkScript+".")
-	same(t, a.says("show", "--format=%s", "--name-only", "HEAD"), "docs: approve PROJECT.md\n\n"+projectFile)
+	same(t, a.says("show", "--format=%s", "--name-only", "HEAD"), itsApproval)
 	same(t, a.changes(), "?? "+checkScript)
 	same(t, a.onboarding(), app.Onboarding{File: projectFile, Decided: true})
 }
@@ -380,12 +380,15 @@ func TestRefreshAProject(t *testing.T) {
 	if _, err := question.Decide(t.Context(), app.Approved, ""); err != nil {
 		t.Fatal(err)
 	}
-	same(t, a.says("show", "--format=%s", "--name-only", "HEAD"), "docs: approve PROJECT.md\n\n"+projectFile)
+	same(t, a.says("show", "--format=%s", "--name-only", "HEAD"), itsApproval)
 	a.isCurrent()
 	if left := a.asks(projectFile, statusField).Since; len(left) > 0 {
 		t.Errorf("after the approval it shows %+v", left)
 	}
 }
+
+// itsApproval is the subject and the file of the commit with the decision.
+const itsApproval = "docs: approve PROJECT.md\n\n" + projectFile
 
 const allowsGo = "- Allowed commands: go"
 

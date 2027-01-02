@@ -200,7 +200,7 @@ func TestNoApprovalWithoutADiscovery(t *testing.T) {
 		want string
 	}{
 		"it fails": {testagent.Step{Cause: "outage"}, func(w *window, _ testagent.Agent) { w.types("\r") }, "outage: The service is not available."},
-		"it approves itself": {forged, func(w *window, _ testagent.Agent) { w.types("\r") },
+		approves: {forged, func(w *window, _ testagent.Agent) { w.types("\r") },
 			"only a person decides, but the session set Status APPROVED"},
 		"ctrl+c": {endless, func(w *window, agent testagent.Agent) {
 			w.types("\r")
@@ -222,7 +222,7 @@ func TestNoApprovalWithoutADiscovery(t *testing.T) {
 			w.waitFor(toStart)
 			test.do(w, agent)
 			w.waitFor(test.want)
-			w.waitFor("so there is nothing to approve")
+			w.waitFor(noApproval)
 			if err := w.ends(); err == nil {
 				t.Error("the exit code is 0")
 			}
@@ -264,7 +264,7 @@ func TestAnAgentThatCommitsItsApproval(t *testing.T) {
 	w.waitFor(toStart)
 	w.types("\r")
 	w.waitFor("project-discovery may not commit")
-	w.waitFor("so there is nothing to approve")
+	w.waitFor(noApproval)
 	w.waitFor(back + start[:7])
 	if err := w.ends(); err == nil {
 		t.Error("the exit code is 0")
@@ -366,6 +366,7 @@ func outdated(t *testing.T, steps ...testagent.Step) (project string, agent test
 }
 
 const (
+	approves    = "it approves itself"
 	oldProject  = "changed since PROJECT.md was written: README.md"
 	isUpToDate  = projectFile + " is approved already"
 	noApproval  = "so there is nothing to approve"
@@ -426,7 +427,7 @@ func TestARefreshWithoutAnApproval(t *testing.T) {
 		left  string
 	}{
 		"ctrl+c": {testagent.Step{Hangs: true}, controlC, []string{"interrupted", noApproval, projectFile + " is still as you approved it"}, ""},
-		"it approves itself": {testagent.Step{Writes: map[string]string{projectFile: "# Project — bill\n\n- Status: APPROVED\n"}}, "",
+		approves: {testagent.Step{Writes: map[string]string{projectFile: "# Project — bill\n\n- Status: APPROVED\n"}}, "",
 			[]string{"only a person decides", noApproval, takesItBack}, "M " + projectFile},
 	} {
 		t.Run(name, func(t *testing.T) {
