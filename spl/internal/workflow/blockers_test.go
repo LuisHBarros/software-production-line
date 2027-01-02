@@ -673,3 +673,78 @@ func TestNextLetsTheLoopLookAtAKilledSession(t *testing.T) {
 	}
 	r.expectBlockers(r.next().Blockers)
 }
+
+// A decision is a commit on top, and that tells the loop that a person has looked at the session. So it waits as long as
+// the loop does, whatever feature or file it is about.
+func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
+	const (
+		gate    = stage2 + `echo >>gate.txt; commit build`
+		stopped = "the loop stopped at T01 3-build and did not accept it"
+	)
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		want    string // in the reason, or empty if nothing waits
+	}{
+		"no loop":                    {func(r repo) {}, ""},
+		"a session that did nothing": {func(r repo) { r.ralph(`exit 3`) }, ""},
+		"a session that is accepted": {func(r repo) { r.ralph(stage2 + `echo >src/T01; tick; commit build`) }, ""},
+		"a commit":                   {func(r repo) { r.ralph(gate) }, stopped},
+		"a file":                     {func(r repo) { r.ralph(`echo >new.txt; exit 3`) }, "the loop stopped at T01 2-test"},
+		"a commit on top":            {func(r repo) { r.ralph(gate); r.save("") }, ""},
+		"another feature on top": {func(r repo) {
+			r.ralph(gate)
+			r.git("commit", "-q", "--allow-empty", "-m", "x\n\nProduction-Line: other/T01 test")
+		}, stopped},
+		"the commits are gone": {func(r repo) {
+			before := r.git("rev-parse", "HEAD")
+			r.ralph(gate)
+			r.git("reset", "-q", "--hard", before)
+		}, ""},
+		"another branch with the commits": {func(r repo) { r.ralph(gate); r.git("switch", "-qc", "elsewhere") }, stopped},
+		"another branch without them": {func(r repo) {
+			before := r.git("rev-parse", "HEAD")
+			r.ralph(gate)
+			r.git("switch", "-qc", "elsewhere", before)
+		}, ""},
+		"another branch of the session":          {func(r repo) { r.ralph(`git switch -qc other`) }, "began on the branch feature/x. Go back to it"},
+		"a loop that was killed":                 {func(r repo) { r.ralph(goodTest + `kill_loop`) }, "T01 2-test was interrupted, and nobody checked it. Start the loop once"},
+		"a killed loop on another branch":        {func(r repo) { r.ralph(goodTest + `kill_loop`); r.git("switch", "-qc", "elsewhere", "HEAD^") }, ""},
+		"tests that are rejected":                {func(r repo) { r.ralph(badTest) }, "the loop stopped at T01 2-test"},
+		"rejected tests with a commit on top":    {func(r repo) { r.ralph(badTest); r.save("") }, ""},
+		"no PROJECT.md any more, which is worse": {func(r repo) { r.ralph(stage2 + `git rm -q ` + projectFile + `; commit build`) }, stopped},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			test.prepare(r)
+			got, err := (&workflow.Service{Root: r.root}).Waiting()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (got == "") != (test.want == "") || !strings.Contains(got, test.want) {
+				t.Errorf("the reason is %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// Before a decision, the status names the ones in the same file that no commit has.
+func TestADecisionBesideOthersIsBlocked(t *testing.T) {
+	r := newRepo(t)
+	r.withoutFixes()
+	r.finish("T01")
+	r.edit(review, "## Risks", "### R-002 — Two\n\n- Decision: PENDING\n\n## Risks")
+	r.save("")
+	r.expectBlockers(r.next().Blockers)
+	r.decide("REJECTED")
+	got := r.next()
+	if got.Stage != workflow.Decide || got.Of != "R-002" {
+		t.Errorf("next is %+v", got)
+	}
+	r.expectBlockers(got.Blockers, workflow.Blocker{Kind: workflow.Uncommitted, Reason: review +
+		": R-001 is REJECTED, and the last commit does not have that. Set it back to PENDING, or commit it yourself if it is yours"})
+	r.save("")
+	r.expectBlockers(r.next().Blockers)
+}

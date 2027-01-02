@@ -265,3 +265,6 @@ func (f *facts) shown(path string) string {
 	f.keep(err)
 	return strings.TrimPrefix(path, root+"/")
 }
+
+// Waiting says which session of the loop waits for a person, or is empty.
+func (s *Service) Waiting() (string, error) { return "", nil }
