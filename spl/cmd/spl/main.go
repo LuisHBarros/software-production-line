@@ -83,7 +83,7 @@ func version(stdout, stderr io.Writer) int {
 
 func usage(stderr io.Writer) int {
 	show(stderr, "%s", "usage: spl version\n"+
-		"       spl init (in a terminal: an agent writes PROJECT.md if there is none, and a key of yours approves it)\n"+
+		"       spl init (in a terminal: an agent writes PROJECT.md if there is none or if it is outdated, and a key of yours approves it)\n"+
 		"       spl feature new <slug> (makes the branch and the directory. In a terminal the app asks for the request)\n"+
 		"       spl status [--json] [feature-dir]\n"+
 		"       spl diff <from> <to>\n"+

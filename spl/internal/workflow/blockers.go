@@ -251,21 +251,26 @@ func (f *facts) exists(sha string) bool {
 
 // sources is require_current_sources.
 func (f *facts) sources(add adder) {
+	if reason := f.changedSources(); reason != "" {
+		add(Sources, reason+". Refresh PROJECT.md with spl init")
+	}
+}
+
+// changedSources says what has changed since PROJECT.md was written, and is empty if its sources are as they were then.
+func (f *facts) changedSources() string {
 	discovered, sources := f.required("Discovered at"), f.required("Sources")
 	if !f.ok() {
-		return
+		return ""
 	}
 	if !f.exists(discovered.Text) {
-		add(Sources, at(discovered.Source,
-			"no commit of this repository. Refresh PROJECT.md with project-discovery"))
-		return
+		return at(discovered.Source, "no commit of this repository")
 	}
 	changed, err := f.repository.Changed(discovered.Text, project.Items(sources.Text))
 	f.keep(err)
-	if len(changed) > 0 {
-		add(Sources, at(sources.Source, "changed since PROJECT.md was written: %s. "+
-			"Refresh it with project-discovery", strings.Join(changed, ", ")))
+	if len(changed) == 0 {
+		return ""
 	}
+	return at(sources.Source, "changed since PROJECT.md was written: %s", strings.Join(changed, ", "))
 }
 
 // decision is the one of the finding that a fix is for. It is missing if the review has no such

@@ -90,3 +90,43 @@ func TestTheScriptsThatAreNotInGit(t *testing.T) {
 		t.Errorf("a changed one: it is %q, %v", got, err)
 	}
 }
+
+// It is the same that the loop asks for before its first session.
+func TestAnOutdatedProject(t *testing.T) {
+	const source, other = "README.md", "# New\n"
+	const changed = "changed since PROJECT.md was written: " + source
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		want    string // a part of the reason, or empty
+	}{
+		"as it was written":              {func(repo) {}, ""},
+		"another file":                   {func(r repo) { r.write("other.txt", "x"); r.save("") }, ""},
+		"a source":                       {func(r repo) { r.write(source, other); r.save("") }, changed},
+		"a source that is gone":          {func(r repo) { r.remove(source); r.save("") }, changed},
+		"a source that is not committed": {func(r repo) { r.write(source, other) }, ""},
+		"a source that is as before": {func(r repo) {
+			before := r.read(source)
+			r.write(source, other)
+			r.save("")
+			r.write(source, before)
+			r.save("")
+		}, ""},
+		"an unknown commit": {func(r repo) {
+			r.edit(projectFile, "- Discovered at: ", "- Discovered at: 0000000")
+		}, "no commit of this repository"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			test.prepare(r)
+			got, err := (&workflow.Service{Root: r.root}).Outdated()
+			if err != nil || (got == "") != (test.want == "") || !strings.Contains(got, test.want) {
+				t.Errorf("it is %q, %v, want %q", got, err, test.want)
+			}
+		})
+	}
+	r := newRepo(t)
+	r.edit(projectFile, "- Sources:", "- Source:")
+	if got, err := (&workflow.Service{Root: r.root}).Outdated(); err == nil || !strings.Contains(err.Error(), "the setting Sources is missing") {
+		t.Errorf("without Sources it is %q, %v", got, err)
+	}
+}

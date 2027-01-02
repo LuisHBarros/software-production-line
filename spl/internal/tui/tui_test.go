@@ -239,7 +239,7 @@ func TestPanelsStackBelow80Columns(t *testing.T) {
 
 // What does not fit can be scrolled to, and not further.
 func TestScroll(t *testing.T) {
-	last := "project-discovery"
+	last := "with spl init"
 	s := open(t, blocked(t), sizes[0], "Blockers")
 	s.press(slices.Repeat([]tea.KeyPressMsg{down}, 50)...)
 	end := s.quit()
@@ -280,7 +280,7 @@ func TestScrollEndsWhenTheTerminalGrows(t *testing.T) {
 	s.size = sizes[1]
 	s.app.Send(tea.WindowSizeMsg{Width: s.size.width, Height: s.size.height})
 	screen := s.quit()
-	contains(t, screen, "Status", "project-discovery")
+	contains(t, screen, "Status", "with spl init")
 	lacks(t, screen, "scroll")
 }
 

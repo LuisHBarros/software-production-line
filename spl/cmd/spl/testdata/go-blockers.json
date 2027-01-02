@@ -17,7 +17,7 @@
       },
       {
         "kind": "sources",
-        "reason": ".production-line/PROJECT.md:13: changed since PROJECT.md was written: README.md, go.mod. Refresh it with project-discovery"
+        "reason": ".production-line/PROJECT.md:13: changed since PROJECT.md was written: README.md, go.mod. Refresh PROJECT.md with spl init"
       }
     ]
   },

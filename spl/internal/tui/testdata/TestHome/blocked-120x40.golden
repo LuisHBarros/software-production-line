@@ -7,8 +7,8 @@
 │ ✗ changed: uncommitted changes: bill.go, bill_test.go, internal/discounts/rule_0.go, internal/discounts/rule_1.go,   │
 │   internal/discounts/rule_2.go, internal/discounts/rule_3.go, internal/discounts/rule_4.go,                          │
 │   internal/discounts/rule_5.go                                                                                       │
-│ ✗ sources: .production-line/PROJECT.md:13: changed since PROJECT.md was written: README.md, go.mod. Refresh it with  │
-│   project-discovery                                                                                                  │
+│ ✗ sources: .production-line/PROJECT.md:13: changed since PROJECT.md was written: README.md, go.mod. Refresh          │
+│   PROJECT.md with spl init                                                                                           │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 
 
