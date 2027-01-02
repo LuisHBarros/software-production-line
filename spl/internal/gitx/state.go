@@ -51,7 +51,7 @@ func Read(root, base, feature string) (*State, error) {
 	bases := r.bases(base)
 	state.Head = r.head()
 	state.Changed = r.changed()
-	state.Untracked = r.paths("ls-files", "-z", "--others", "--exclude-standard")
+	state.Untracked = r.untracked()
 	state.MergeBase = r.answer(append([]string{"merge-base", state.Head}, bases...)...)
 	state.Commits = r.commits(state.Head, bases)
 
@@ -156,6 +156,11 @@ func (r *reader) changed() []string {
 		files[i] = file[len("XY "):]
 	}
 	return files
+}
+
+// untracked has the new files that Git does not ignore.
+func (r *reader) untracked() []string {
+	return r.paths("ls-files", "-z", "--others", "--exclude-standard")
 }
 
 // bases has the base branch here and in origin, as read_settings in scripts/loop/start.sh.

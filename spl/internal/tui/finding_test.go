@@ -342,7 +342,7 @@ func TestOldPointsDoNotHideTheReview(t *testing.T) {
 func TestAFindingThatIsOpenAgainAfterItsDecision(t *testing.T) {
 	project := undecided(t)
 	p := beside(t, project, sizes[1])
-	hook(t, project, "reference-transaction", `[ "$1" != committed ] || sed -i.old "s/^- Decision: APPROVED/- Decision: PENDING/" `+reviewFile)
+	hook(t, project, "reference-transaction", `[ "$1" != committed ] || sed -i.old "0,/^- Decision: APPROVED/s//- Decision: PENDING/" `+reviewFile)
 	p.press(letter('a'))
 	contains(t, p.screen(), "✓ docs: approve R-001 of tips", "- Decision: PENDING", "a approve • r reject • d defer")
 }
@@ -374,7 +374,7 @@ func TestTheDiffSaysWhatElseTheDecisionCommits(t *testing.T) {
 	for _, size := range sizes {
 		t.Run(size.String(), func(t *testing.T) {
 			project := undecided(t)
-			replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
+			replace(t, project, reviewFile, "- Severity: P3", "- Severity: P2")
 			p := beside(t, project, size)
 			contains(t, p.screen(), question1+"PENDING", "Also commits: R-003", "### R-001", "a approve")
 			p.press(enter)
@@ -386,16 +386,19 @@ func TestTheDiffSaysWhatElseTheDecisionCommits(t *testing.T) {
 	}
 }
 
+// theirs is the commit of somebody else.
+const theirs = "docs: theirs"
+
 // Somebody else commits the review, and the file on the disk does not have that. A second key would take it back.
 func TestADecisionThatTakesACommitBack(t *testing.T) {
 	project := undecided(t)
 	p := beside(t, project, sizes[1])
 	ours := text(t, project, reviewFile)
-	replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
-	commit(t, project, "docs: theirs")
+	replace(t, project, reviewFile, "- Severity: P3", "- Severity: P2")
+	commit(t, project, theirs)
 	write(t, project, reviewFile, ours)
 	p.press(letter('a'), letter('a'), letter('r'))
-	contains(t, message(t, project), "docs: theirs")
+	contains(t, message(t, project), theirs)
 	contains(t, p.screen(), "Nothing was decided", "there is another commit of it", "Also commits: R-003", "enter decide on the new version")
 	p.press(enter)
 	contains(t, p.screen(), "### R-001", "Also commits: R-003", "a approve")
@@ -403,11 +406,25 @@ func TestADecisionThatTakesACommitBack(t *testing.T) {
 	contains(t, message(t, project), "docs: approve R-001 of tips")
 }
 
-// swapped gives the first two findings the ID of each other.
+// If what somebody else commits is another decision, the old file would take that back, and the person has to look first.
+func TestADecisionThatTakesAnotherOneBack(t *testing.T) {
+	project := undecided(t)
+	p := beside(t, project, sizes[1])
+	ours := text(t, project, reviewFile)
+	replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
+	commit(t, project, theirs)
+	write(t, project, reviewFile, ours)
+	p.press(letter('a'), enter, letter('a'))
+	contains(t, message(t, project), theirs)
+	contains(t, p.screen(), "R-003 is REJECTED, and the last commit does not have that")
+}
+
+// swapped gives the first two findings the ID of each other, in a commit, so that no decision of them is a new one.
 func swapped(t *testing.T, project string) {
 	t.Helper()
 	changed := strings.NewReplacer("### R-001", "### R-002", "### R-002", "### R-001").Replace(text(t, project, reviewFile))
 	write(t, project, reviewFile, changed)
+	commit(t, project, "docs: other IDs")
 }
 
 const another = "has another finding R-001 now"
@@ -485,6 +502,7 @@ func TestTheTitleOfAFindingDoesNoHarm(t *testing.T) {
 	// So can the name of the feature.
 	other := strings.Replace(reviewFile, "tips", "ti\x1b[2Jps", 1)
 	write(t, project, other, text(t, project, reviewFile))
+	commit(t, project, "docs: another feature")
 	p = &person{t, tui.Decide(project, other, "R-001", "APPROVED"), sizes[0]}
 	p.resize(sizes[0])
 	p.run(p.app.Init())

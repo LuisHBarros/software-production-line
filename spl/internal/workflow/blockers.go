@@ -40,6 +40,11 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	if slices.Contains([]string{Requirements, Plan, Review, FixPlanning, Verification, Learn, ApplyLearning}, next.Stage) {
 		missing = f.undecided(next.Stage, add)
 	}
+	if next.Stage == Decide {
+		f.strays(next, add)
+		f.waitsFor(next, add)
+		return found
+	}
 	if commits {
 		f.changes(missing, add)
 	}
@@ -50,6 +55,17 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	if loop {
 		f.ready(next.Task, add)
 	}
+	return found
+}
+
+// blockedProject has what stops a decision about PROJECT.md. Nothing else can be known without an approved one.
+func (f *facts) blockedProject(next NextAction) (found []Blocker) {
+	locked, err := f.repository.Locked()
+	f.keep(err)
+	if locked {
+		return []Blocker{{Locked, f.running()}}
+	}
+	f.waitsFor(next, func(kind BlockerKind, reason string) { found = append(found, Blocker{kind, reason}) })
 	return found
 }
 
@@ -180,9 +196,26 @@ func (f *facts) isCommitted(name string) bool {
 
 // sameDecisions says if a file has the decisions of the last commit. The rest of it can be a proposal.
 func (f *facts) sameDecisions(file string) bool {
+	name, committed, text := f.both(file)
+	return name != "" && slices.Equal(valuesIn(name, committed), valuesIn(name, text))
+}
+
+// strays names the decisions beside the next one that no commit has.
+func (f *facts) strays(next NextAction, add adder) {
+	name, committed, text := f.both(next.File)
+	if name == "" {
+		return
+	}
+	if reason := Strays(name, committed, text, next.Of); reason != "" {
+		add(Uncommitted, reason)
+	}
+}
+
+// both has the text of a file in the last commit, and the one of now. The name is empty for what is outside of the project.
+func (f *facts) both(file string) (name, committed, now string) {
 	name, ok := f.inProject(file)
 	if !ok {
-		return false
+		return "", "", ""
 	}
 	committed, _, err := f.repository.File("HEAD", name)
 	f.keep(err)
@@ -190,7 +223,7 @@ func (f *facts) sameDecisions(file string) bool {
 	if !errors.Is(err, fs.ErrNotExist) {
 		f.keep(err)
 	}
-	return slices.Equal(valuesIn(name, committed), valuesIn(name, string(text)))
+	return name, committed, string(text)
 }
 
 // changes is require_no_changes, without the files that are only added.

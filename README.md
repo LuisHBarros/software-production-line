@@ -443,7 +443,8 @@ with it. If that is a decision or the conversation, its screen opens. If it is a
 would start: the stage and its task, the tool, the model and the effort with [the rule for each](#which-agent-runs-a-session),
 the fallbacks, and what you have to know before that. It never asks for a tool or a model. To change them, change the rules.
 
-Only `y` starts it. For a task that is stages 2 and 3, or the fix, of this one task in the loop, as with
+Only `y` starts it, and only once the footer names it: after 0.7 seconds without a `y`, so nothing that you typed before
+starts a session. For a task that is stages 2 and 3, or the fix, of this one task in the loop, as with
 `spl loop <feature-dir> 1`. For any other stage it is one session. [The log](#following-a-session) opens, and at the end it
 says what you can do now. `esc` leads back to the home screen, and `enter` does the next step.
 
@@ -454,6 +455,7 @@ says what you can do now. `esc` leads back to the home screen, and `enter` does 
   make a commit on top, as [in the conversation](#planning).
 - If the last session outside the loop was not accepted, or `spl` was killed while it ran, the screen says so before you start
   the next one. Its files can still be there.
+- A review and a verification are about the last commit. The screen names what you have not committed.
 - `spl` commits no report. After stage 7, read `VERIFICATION.md` and commit it yourself. Until then the screen reminds you.
 - Until the session runs, `x`, `q` and Ctrl+C ask if you want to cancel the start.
 
@@ -509,7 +511,23 @@ set).
 
 `spl` never pushes, and commits exactly the text that it showed. It refuses if a file changed since you saw it, and then
 shows the new version, if other files are staged or Git ignores the file, if a loop is running, and if `HEAD` is on no
-branch. If somebody saves a file at the last moment, that edit is not in the commit and stays on the disk as a change.
+branch. It also refuses in two cases in which an agent can have decided something:
+
+- **The file has another decision that no commit has,** for example because a review set a finding to `APPROVED` itself. The
+  decision would commit that one too. Take it back in the file, or commit it yourself if it is yours.
+- **The loop did not accept its last session,** and you have not looked at it yet. Any commit on top tells the loop that you
+  have. So look at the commits of that session first. Then start the loop again, take them back, or say that you have seen
+  them: `git commit --allow-empty -m seen`.
+
+If the loop was killed in the middle of a session, only the loop can look at that first, and a commit on top does not help.
+So start it once before you decide. If it cannot start because `PLAN.md` or `PROJECT.md` is not approved, you can decide that
+first, and nothing else. The screen then shows what has changed in these files since the session began, and names the other
+files that were committed since then. Look at them too (`git diff` with the commit that it names), because the loop stops at
+its next start and names only the first commit that it refuses. If everything is right, commit on top then. If the directory
+of the feature has another name now, the loop cannot look any more. Then look yourself, and remove the file that `spl` names.
+
+If the last session outside the loop was not accepted, or `spl` was killed while it ran, a note above the file says so, because
+that session can have written the file. If somebody saves a file at the last moment, that edit is not in the commit and stays on the disk as a change.
 
 The hooks of your project run, and can refuse the commit or change its message. The decision is taken back if the
 artifact check or a hook fails, if a hook changes a file of the commit, if somebody else commits in the meantime, and if

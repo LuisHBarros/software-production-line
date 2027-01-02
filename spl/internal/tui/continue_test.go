@@ -77,6 +77,19 @@ func (w *watcher) starts(name string) {
 	w.send(letter('y'))
 }
 
+// holds holds a key down until this text is there, and then for two seconds more. A slow machine takes its time to read.
+func (w *watcher) holds(key tea.KeyPressMsg, text string) {
+	w.Helper()
+	until := time.Now().Add(patience)
+	for there := false; time.Now().Before(until); {
+		w.send(key)
+		w.goesOnFor(30 * time.Millisecond)
+		if !there && strings.Contains(w.screen(), text) {
+			there, until = true, time.Now().Add(2*time.Second)
+		}
+	}
+}
+
 // finishes waits for the end of the session, and goes back to the home screen.
 func (w *watcher) finishes(outcome string) {
 	w.Helper()
@@ -211,6 +224,75 @@ func TestOnlyOneKeyStartsASession(t *testing.T) {
 	}
 }
 
+// The screen can come while the person types, and nobody reads a route in that time. So y counts only after a pause without
+// one, and the footer names it from then on.
+func TestAYesBeforeAnybodyCanRead(t *testing.T) {
+	project, agent := reviews(t, testagent.Step{Hangs: true})
+	w := opens(t, tui.New(project), sizes[1])
+	w.until(continues)
+	w.send(enter)
+	w.holds(letter('y'), "Next: "+stage4)
+	contains(t, w.row(0), "Next: "+stage4)
+	if had := turns(t, agent); len(had) != 0 {
+		t.Fatalf(manyTurns, len(had))
+	}
+	w.until(canStart)
+	w.send(letter('y'))
+	w.until(reviewRuns)
+	works(t, agent, 1)
+	w.send(letter('x'))
+	w.send(letter('y'))
+	w.until(cancelledIt)
+}
+
+// After a yes that started nothing, enter shows the new step, and that needs a new yes of the same kind.
+func TestAYesToTheNewStep(t *testing.T) {
+	project, agent := reviews(t, testagent.Step{Hangs: true})
+	w := opens(t, tui.New(project), sizes[1])
+	w.until(continues)
+	w.send(enter)
+	w.until(canStart)
+	commit(t, project, "later")
+	w.send(letter('y'))
+	w.until(nothingStarted)
+	w.send(enter)
+	w.send(letter('y'))
+	w.goesOnFor(300 * time.Millisecond)
+	lacks(t, w.screen(), canStart, "Starting")
+	if had := turns(t, agent); len(had) != 0 {
+		t.Fatalf(manyTurns, len(had))
+	}
+	w.until(canStart)
+}
+
+// What an agent decided is not committed with the next decision, also after a new start of spl.
+func TestContinueAfterAReviewThatDecides(t *testing.T) {
+	forged, err := os.ReadFile("../testagent/testdata/go/4-review/REVIEW.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := strings.Replace(string(forged), "## Risks", "### R-002 — Two\n\n- Decision: PENDING\n\n## Risks", 1)
+	written = strings.Replace(written, "- Decision: PENDING", "- Decision: APPROVED", 1)
+	project, _ := reviews(t, testagent.Step{Writes: map[string]string{reviewFile: written}})
+	w := opens(t, tui.New(project), sizes[1])
+	w.starts(stage4)
+	w.finishes("only a person decides")
+	before := head(t, project)
+	for range 2 {
+		w.until("R-001 is APPROVED")
+		w.send(enter)
+		w.goesOnFor(time.Second)
+		contains(t, w.screen(), "R-001 is APPROVED", "the last commit does not have that")
+		lacks(t, w.screen(), canApprove)
+		w.send(letter('a'))
+		w = opens(t, tui.New(project), sizes[1])
+		w.until("Blockers")
+	}
+	if after := head(t, project); after != before {
+		t.Errorf("there is a commit: %s", message(t, project))
+	}
+}
+
 // A key that is held down comes again and again. It opens the conversation, and the person has to press it anew to let the
 // agent go on.
 func TestAHeldKeyStartsNoTurn(t *testing.T) {
@@ -218,11 +300,9 @@ func TestAHeldKeyStartsNoTurn(t *testing.T) {
 	write(t, project, requirementsFile, "# Requirements\n\n- Status: PROPOSED\n\n## Request\n\n> "+wish+"\n")
 	w := opens(t, tui.New(project), sizes[1])
 	w.until(toTalk)
-	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); {
-		w.send(enter)
-		w.goesOnFor(30 * time.Millisecond)
-	}
-	contains(t, w.screen(), "enter go on")
+	const opened = "enter go on"
+	w.holds(enter, opened)
+	contains(t, w.screen(), opened)
 	if had := turns(t, agent); len(had) != 0 {
 		t.Fatalf(manyTurns, len(had))
 	}

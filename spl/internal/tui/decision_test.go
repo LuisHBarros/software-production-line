@@ -2,6 +2,8 @@ package tui_test
 
 import (
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,6 +112,27 @@ func TestDecisionViews(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The agent of a killed loop has changed the plan in a commit, and the plan looks as if the person had written all of it.
+func TestAPlanThatAKilledSessionChanged(t *testing.T) {
+	project := proposed(t)
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", project}, args...)...).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	state := []string{"feature=" + path.Dir(planFile), "branch=" + git("branch", "--show-current"), "task=T01", "stage=3-build", "before=" + git("rev-parse", "HEAD"), ""}
+	replace(t, project, planFile, "Half a cent or more is rounded up", "Every cent is dropped")
+	commit(t, project, "build: T01")
+	if err := os.WriteFile(filepath.Join(project, ".git", "production-line.0"), []byte(strings.Join(state, "\x00")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := question(t, project, size{width: 100, height: 60})
+	contains(t, p.screen(), "T01 3-build was interrupted", "Commits since it began changed "+planFile, planFile+" since T01 3-build began",
+		"- - AC-01", "+ - AC-01", "Every cent is dropped", "a approve")
 }
 
 func TestApproveWithOneKey(t *testing.T) {

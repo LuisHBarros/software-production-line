@@ -128,6 +128,9 @@ func (p *person) begins(key tea.KeyPressMsg) (answer tea.Cmd) {
 	return answer
 }
 
+// hearsLater waits for the answer at the end of the test, because a turn writes its files until then.
+func (p *person) hearsLater(answer tea.Cmd) { p.Cleanup(func() { p.run(answer) }) }
+
 // letsGo is how long a person takes to press a key anew. A key that comes again earlier is held down, and lets no agent start.
 func letsGo() { time.Sleep(time.Second) }
 
@@ -146,8 +149,8 @@ func TestTalkViews(t *testing.T) {
 		"answer": func(p *person) { p.says(wish) },
 		"write":  func(p *person) { p.says(wish); p.press(enter); p.write("Yes, and\nno more.") },
 		"decide": func(p *person) { p.says(wish); p.press(enter); p.says("Yes.") },
-		"works":  func(p *person) { p.write(wish); p.begins(ctrlS) },
-		"asks":   func(p *person) { p.write(wish); p.begins(ctrlS); p.press(letter('x')) },
+		"works":  func(p *person) { p.write(wish); p.hearsLater(p.begins(ctrlS)) },
+		"asks":   func(p *person) { p.write(wish); p.hearsLater(p.begins(ctrlS)); p.press(letter('x')) },
 		"help":   func(p *person) { p.press(escape, help) },
 	} {
 		for _, size := range sizes {

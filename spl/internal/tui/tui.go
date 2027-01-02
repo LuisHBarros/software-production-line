@@ -163,6 +163,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.setDecided(msg)
 	case stepMsg:
 		return m.setStep(msg)
+	case openMsg:
+		m.step = m.step.setOpen(msg)
 	case startedMsg:
 		return m.setStarted(msg)
 	case newsMsg:

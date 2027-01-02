@@ -30,6 +30,8 @@ type step struct {
 
 	refused string // why the last yes started nothing, or empty
 	unseen  bool   // the person has not looked at what is next since then
+	open    bool   // the person had the time to read what y starts
+	tooSoon int    // how often that time began again, because they pressed y in it
 
 	launch   *launching[*app.Session] // of a session that has not started yet, or nil
 	asking   bool                     // the question if that should be cancelled is on the screen
@@ -48,6 +50,9 @@ type stepMsg struct {
 	plan  *app.NextStep
 	err   error
 }
+
+// openMsg says that the time to read is over, if nobody has pressed y since then.
+type openMsg struct{ asked, tooSoon int }
 
 // startedMsg has the session that this launch started, or why there is none.
 type startedMsg struct {
@@ -88,7 +93,7 @@ func (m model) openStep() (model, tea.Cmd) {
 // read asks for what is next, without stopping the app.
 func (s step) read() (step, tea.Cmd) {
 	s.asked++
-	s.plan, s.err, s.sheet, s.offset = nil, nil, nil, 0
+	s.plan, s.err, s.sheet, s.offset, s.open = nil, nil, nil, 0, false
 	return s, func() tea.Msg {
 		plan, err := app.PlanNext(context.Background(), s.directory, s.feature)
 		return stepMsg{s.asked, plan, err}
@@ -110,7 +115,7 @@ func (m model) setStep(msg stepMsg) (model, tea.Cmd) {
 		m = m.setFeatures()
 	}
 	if m.step.refused != "" || m.status.Next != nil && m.status.Next.IsSession() {
-		return m, nil
+		return m, m.step.opens()
 	}
 	if m.help { // the next screen would open below it
 		m.step.unseen = true
@@ -128,8 +133,25 @@ func (m model) leaveStep() (model, tea.Cmd) {
 func (s step) ready() bool { return s.err == nil && s.plan != nil }
 
 // canStart says if y starts something.
-func (s step) canStart() bool {
+func (s step) canStart() bool { return s.offers() && s.open }
+
+// offers says if there is something on the screen that a person can start.
+func (s step) offers() bool {
 	return s.ready() && s.launch == nil && !s.unseen && len(s.plan.Sessions) > 0
+}
+
+// opens lets y start something after a pause. The screen can come while the person types, or while they hold a key down.
+func (s step) opens() tea.Cmd {
+	if !s.offers() {
+		return nil
+	}
+	now := openMsg{s.asked, s.tooSoon}
+	return tea.Tick(longestPause, func(time.Time) tea.Msg { return now })
+}
+
+func (s step) setOpen(msg openMsg) step {
+	s.open = s.open || msg == openMsg{s.asked, s.tooSoon}
+	return s
 }
 
 // name is the session that starts first.
@@ -147,7 +169,7 @@ func (s step) next() *app.Next {
 	return s.plan.Status.Next
 }
 
-// pressStep handles a key on this screen. Only y starts something, so a key that is held down to get here does not.
+// pressStep handles a key on this screen. Only y starts something, and not at once, so a key that is held down does not.
 func (m model) pressStep(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	s := m.step
 	switch {
@@ -169,9 +191,12 @@ func (m model) pressStep(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		}
 		m.step.offset = 0
 		m.step = m.step.arrange()
-		return m, nil
+		return m, m.step.opens()
 	case key.Matches(msg, yesKey) && s.canStart():
 		return m.start()
+	case key.Matches(msg, yesKey) && s.offers():
+		m.step.tooSoon++
+		return m, m.step.opens()
 	}
 	if s.ready() {
 		m.step.offset = s.sheet.scrolled(s.offset, s.rows(), msg)
@@ -362,6 +387,7 @@ func (s step) hints(overflows bool) []key.Binding {
 		hints = append(hints, hint("enter", "go on with this one"))
 	case s.canStart():
 		hints = append(hints, hint("y", "start it"))
+	case s.offers():
 	default:
 		hints = append(hints, hint("r", "refresh"))
 	}

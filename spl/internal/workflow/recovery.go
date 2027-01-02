@@ -63,6 +63,7 @@ type remains struct {
 	stage   string   // of the last session, which the loop has not accepted, or empty
 	killed  bool     // the loop did not see its end
 	merged  bool     // one of the commits is a merge
+	began   string   // the commit before the last session, or empty
 	out     *way     // back from what the last session committed, or nil. Only with a merge
 }
 
@@ -92,7 +93,7 @@ func (s *Service) remains(ctx context.Context, ended Ended) remains {
 	}
 	recorded, err := gitx.Recorded(f.git.Session)
 	f.keep(err)
-	left := remains{stage: recorded["stage"], killed: recorded["task"] != "" && recorded["ended"] == ""}
+	left := remains{stage: recorded["stage"], began: shortened(recorded["before"]), killed: recorded["task"] != "" && recorded["ended"] == ""}
 	attempt := f.attempt(ended.Task)
 	commits, all := attempt, attempt
 	if recorded["task"] == ended.Task && recorded["ended"] != "" {
@@ -177,7 +178,7 @@ func (f *facts) uncommitted(recorded map[string]string) []string {
 }
 
 // advice is what to do after a reason. In a step, {revert} is the one that reverts the commits of the task, {files} the one
-// about files that are not committed, and $1 a part of the reason.
+// about files that are not committed, {began} shows what changed since the session, and $1 a part of the reason.
 type advice struct {
 	reason *regexp.Regexp
 	steps  []string
@@ -197,6 +198,7 @@ func (a advice) andForTests(steps ...string) advice {
 const (
 	revertThem    = "{revert}"
 	aboutTheFiles = "{files}"
+	sinceItBegan  = "{began}"
 	readTheLog    = "The log shows what the session said last."
 	linesBefore   = "The log of the attempt in the metrics has the lines before that, and spl loop in a terminal prints all of them."
 	approveIt     = "Then approve PROJECT.md again."
@@ -260,7 +262,8 @@ var afterTheLoop = []advice{
 	after(`^the Git configuration or a hook changed`, settingsChanged, seen),
 	after(`^changed protected files`, "Look at the change. "+seen+"A task can also permit a gate path under May change.",
 		"If it is wrong: "+revertThem,
-		"If you committed the file yourself after the loop was killed, one more commit on top is enough: git commit --allow-empty -m seen"),
+		"If the loop was killed, the file can also be from a commit of yours. But the loop names only the first commit that it refuses, so look at "+
+			"everything since the session began: "+sinceItBegan+". If all of it is right, one more commit on top is enough: "+sayItIsSeen),
 	after(`^changes hidden from Git`, "Show the files to Git again: git update-index --no-assume-unchanged --no-skip-worktree <file>. Then look at what changed in them."),
 	after(`^(new files that are not committed|uncommitted changes)`, aboutTheFiles),
 	after(`^a merge was committed`, "Look at what it brought. If it is right and the session was not one for tests: "+seen, "If not: "+revertThem),
@@ -416,8 +419,12 @@ func (r remains) fill(steps []string) []string {
 	case r.merged:
 		revert = "Take the commits of the task out of the branch. There is a merge among them, for which git revert needs -m 1."
 	}
+	began := "git diff " + r.began
+	if r.began == "" {
+		began = "git diff with the commit before it"
+	}
 	for i, step := range steps {
-		steps[i] = strings.NewReplacer(revertThem, revert, aboutTheFiles, r.aboutFiles()).Replace(step)
+		steps[i] = strings.NewReplacer(revertThem, revert, aboutTheFiles, r.aboutFiles(), sinceItBegan, began).Replace(step)
 	}
 	return steps
 }
@@ -443,7 +450,8 @@ func (w way) String() string {
 }
 
 // takeBackDecisions is for a session that wrote what only a person writes.
-const takeBackDecisions = "Take back what the session did to a decision of yours: git diff shows it, and git restore <file> brings the last commit back."
+const takeBackDecisions = "Take back what the session did to a decision of yours: git diff shows it, and git restore <file> brings the last commit back. " +
+	"If Git does not have the file yet, take the value back in it, or remove the file."
 
 // afterAStage has the reasons with which spl refuses what a stage without the loop left. A reason can have several of them.
 var afterAStage = []advice{

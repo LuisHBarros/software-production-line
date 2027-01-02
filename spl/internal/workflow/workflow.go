@@ -77,7 +77,8 @@ const (
 // Next is the next action for a feature. The feature is its directory, relative to the root.
 //
 // It runs no check and no test, so it cannot tell that the loop will stop because one fails.
-// Without an approved PROJECT.md it looks for no blockers, because its settings name the branches.
+// Without an approved PROJECT.md it looks only for a session that a person or the loop has to look at first, because its
+// settings name the branches.
 func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) {
 	found, err := project.Find(s.Root)
 	if err != nil {
@@ -88,8 +89,13 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 		return NextAction{}, err
 	}
 	if status := f.setting(theStatus); status.Text != approved {
+		f.keep(ctx.Err())
 		next, _ := decide(status.Source, theStatus, notApproved(status))
-		return next, ctx.Err()
+		next.Blockers = f.blockedProject(next)
+		if f.err != nil {
+			return NextAction{}, f.err
+		}
+		return next, nil
 	}
 	f.keep(ctx.Err())
 	f.read(feature)
