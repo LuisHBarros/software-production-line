@@ -581,6 +581,6 @@ func TestAFileThatAPersonCommittedAfterAKill(t *testing.T) {
 	_, last := r.starts()
 	ended := endedAs(t, last)
 	contains(t, "the reason", ended.Reason, "changed protected files")
-	r.follow(ended, "one more commit")
+	r.follow(ended, "since the session began: git diff "+r.before()+". If all of it is right, one more commit")
 	r.startsWith("T01 " + workflow.Build)
 }

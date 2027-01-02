@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,14 +156,23 @@ func TestAVerificationDoesNotSeeWhatIsNotCommitted(t *testing.T) {
 	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), "these changes are not committed: bill.go")
 }
 
-// The loop wants the approval before it looks at the session that was interrupted, so the decision cannot wait for that.
-func TestADecisionThatAKilledLoopNeeds(t *testing.T) {
-	a := goingOn(t, testagent.Step{Stage: workflow.Test}, testagent.Step{Stage: workflow.Build, Commits: true})
+// killed is a project whose loop was killed in a build session that had committed these files.
+func killed(t *testing.T, writes map[string]string) alone {
+	t.Helper()
+	a := goingOn(t, testagent.Step{Stage: workflow.Test}, testagent.Step{Stage: workflow.Build, Commits: true, Writes: writes})
 	if code, _, err := app.RunLoop(a.root, []string{"--agent", "first", goTips, "1"}, "", nil, nil, nil); err != nil || code == 0 {
 		t.Fatalf("the loop ends with %d, %v", code, err)
 	}
 	a.forgetsTheEnd()
-	const interrupted = "T01 3-build was interrupted, and nobody checked it"
+	return a
+}
+
+// interrupted is what spl says of its session.
+const interrupted = "T01 3-build was interrupted, and nobody checked it"
+
+// The loop wants the approval before it looks at the session that was interrupted, so the decision cannot wait for that.
+func TestADecisionThatAKilledLoopNeeds(t *testing.T) {
+	a := killed(t, nil)
 	a.noQuestion(goReview, "R-001", interrupted, "Start the loop once")
 
 	a.replacesIn(goPlan, isApproved, isProposed)
@@ -181,17 +191,97 @@ func TestADecisionThatAKilledLoopNeeds(t *testing.T) {
 	a.noQuestion(goReview, "R-001", interrupted, "Start the loop once")
 }
 
-// forgetsTheEnd makes the last session of the loop one that had none, because the loop was killed.
-func (a alone) forgetsTheEnd() {
+// The agent has given R-001 a decision itself. What the loop does not need waits until it has looked at that.
+func TestNoOtherDecisionBeforeAKilledLoopLooks(t *testing.T) {
+	a := killed(t, map[string]string{goReview: twice(t, "APPROVED", "PENDING")})
+	for _, file := range []string{goPlan, projectFile} {
+		a.replacesIn(file, isApproved, isProposed)
+		a.noQuestion(goReview, "R-002", interrupted, "Decide about "+file+" first", "start the loop once")
+		question := a.asks(file, statusField)
+		has(t, "the note", question.Note, interrupted, "changed "+goReview, "git diff ")
+		a.replacesIn(file, isProposed, isApproved)
+	}
+
+	// Under another name nobody asks for the approval any more, and the loop does not find the feature.
+	other := ".production-line/features/other"
+	a.git("mv", goTips, other)
+	a.git("commit", "-qm", "docs: another name")
+	a.replacesIn(other+"/PLAN.md", isApproved, isProposed)
+	for file, of := range map[string]string{other + "/PLAN.md": statusField, other + "/REVIEW.md": "R-002"} {
+		a.noQuestion(file, of, interrupted, "there is no "+goPlan, "rm .git/production-line.")
+	}
+	a.forgetsTheSession()
+	a.asks(other+"/REVIEW.md", "R-002")
+}
+
+// What the agent wrote into the file that waits for the approval is not to be taken for the text of the person.
+func TestAnApprovalShowsWhatAKilledSessionChanged(t *testing.T) {
+	for name, test := range map[string]struct {
+		file, old, changed string
+		shown              string // the title
+	}{
+		"the plan":   {goPlan, "Half a cent or more is rounded up", "Every cent is dropped", goPlan},
+		"the tasks":  {goTasks, "Risk: Low", "Risk: High", goPlan},
+		"PROJECT.md": {projectFile, "- Allowed commands: go", "- Allowed commands: go, curl", projectFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := text(t, filepath.Join(goingOn(t).root, test.file))
+			now := strings.Replace(before, test.old, test.changed, 1)
+			if now == before {
+				t.Fatalf("there is no %q in\n%s", test.old, before)
+			}
+			a := killed(t, map[string]string{test.file: now})
+			a.replacesIn(test.shown, isApproved, isProposed)
+			question := a.asks(test.shown, statusField)
+			var shown []string
+			for _, one := range question.Since {
+				shown = append(shown, one.Title)
+				for _, hunk := range one.Hunks {
+					for _, line := range hunk.Lines {
+						shown = append(shown, line.Sign+line.Text)
+					}
+				}
+			}
+			has(t, "the changes", strings.Join(shown, "\n"), test.file+" since T01 3-build began", "+"+firstLine(t, now, test.changed))
+		})
+	}
+}
+
+func firstLine(t *testing.T, text, part string) string {
+	t.Helper()
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, part) {
+			return line
+		}
+	}
+	t.Fatalf("there is no %q", part)
+	return ""
+}
+
+// states are the files that the loop keeps about its sessions.
+func (a alone) states() []string {
 	a.Helper()
 	files, err := filepath.Glob(filepath.Join(a.root, ".git", "production-line.*"))
 	if err != nil {
 		a.Fatal(err)
 	}
-	for _, file := range files {
-		if filepath.Ext(file) == ".lock" {
-			continue
+	return slices.DeleteFunc(files, func(file string) bool { return filepath.Ext(file) == ".lock" })
+}
+
+// forgetsTheSession does what spl says if the loop cannot look any more.
+func (a alone) forgetsTheSession() {
+	a.Helper()
+	for _, file := range a.states() {
+		if err := os.Remove(file); err != nil {
+			a.Fatal(err)
 		}
+	}
+}
+
+// forgetsTheEnd makes the last session of the loop one that had none, because the loop was killed.
+func (a alone) forgetsTheEnd() {
+	a.Helper()
+	for _, file := range a.states() {
 		values := strings.Split(text(a.T, file), "\x00")
 		for i, value := range values {
 			if strings.HasPrefix(value, "ended=") {

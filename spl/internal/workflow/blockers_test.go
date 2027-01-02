@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -416,8 +417,8 @@ const (
 // start too: only running the checks again shows if what it did not accept is right now.
 func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 	const (
-		stopped = `: the loop stopped at T01 %s and did not accept it. Look at what the session did, then ` +
-			`start the loop again or commit on top`
+		stopped = `: the loop stopped at T01 %s and did not accept it. Look at what the session did, with git status and git diff BEFORE. Then ` +
+			`start the loop again, or commit on top if it is right`
 		untagged = `: the loop does not accept the tests of T01, because a commit of its session does not have ` +
 			`the trailer "T01 test". A commit on top does not change that: revert the commits of the task`
 		rejected = `: the loop rejected the tests of %s. A commit on top does not change that: ` +
@@ -519,6 +520,7 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 				reason := test.reason
 				if strings.HasPrefix(reason, "STATE") {
 					reason = r.stateFile() + strings.TrimPrefix(reason, "STATE")
+					reason = strings.Replace(reason, "BEFORE", r.before(), 1)
 				}
 				want = []workflow.Blocker{{Kind: workflow.Stopped, Reason: reason}}
 			}
@@ -640,8 +642,8 @@ func TestNextDoesNotTakeAnOldVerdictForANewSession(t *testing.T) {
 			var want []workflow.Blocker
 			if test.stopped != "" {
 				want = []workflow.Blocker{{Kind: workflow.Stopped, Reason: r.stateFile() + ": the loop stopped at " +
-					test.stopped + " and did not accept it. Look at what the session did, then start the loop again " +
-					"or commit on top"}}
+					test.stopped + " and did not accept it. Look at what the session did, with git status and git diff " +
+					r.before() + ". Then start the loop again, or commit on top if it is right"}}
 			}
 			r.expectBlockers(got.Blockers, want...)
 			if session, lastLine := r.starts(); session == "" && lastLine != "ralph: DONE: no open tasks" {
@@ -701,18 +703,32 @@ func TestNextWaitsForTheLoopAfterAChangedSource(t *testing.T) {
 		"Then start the loop once before you commit anything else"})
 }
 
-// waiting is what Waiting says.
-func (r repo) waiting() (reason, know string) {
+// waiting is what Waiting says about a decision in this file: why it waits, or what a person has to know.
+func (r repo) waiting(file string) (reason, know string) {
 	r.Helper()
-	reason, know, err := (&workflow.Service{Root: r.root}).Waiting()
+	found, err := (&workflow.Service{Root: r.root}).Waiting(file)
 	if err != nil {
 		r.Fatal(err)
 	}
-	return reason, know
+	var notes []string
+	for _, one := range found.Killed {
+		notes = append(notes, one.Note)
+	}
+	return found.Reason, strings.Join(notes, "\n")
 }
 
-// A decision is a commit on top, and that tells the loop that a person has looked at the session. So it waits as long as
-// the loop does, whatever feature or file it is about.
+// before is the commit before the last session, as spl names it.
+func (r repo) before() string {
+	r.Helper()
+	for _, value := range strings.Split(r.read(r.stateFile()), "\x00") {
+		if sha, ok := strings.CutPrefix(value, "before="); ok {
+			return sha[:7]
+		}
+	}
+	r.Fatal("the loop did not write down the commit before the session")
+	return ""
+}
+
 func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 	const (
 		gate    = stage2 + `echo >>gate.txt; commit build`
@@ -760,7 +776,7 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 			r := repo{t, r.root}
 			r.quick()
 			test.prepare(r)
-			got, know := r.waiting()
+			got, know := r.waiting(plan)
 			if (got == "") != (test.want == "") || !strings.Contains(got, test.want) {
 				t.Errorf("the reason is %q, want %q", got, test.want)
 			}
@@ -796,20 +812,20 @@ const changesASource = stage2 + `echo >src/T01; echo >>.production-line/check.sh
 
 // Before the loop looks at a session that was interrupted, it wants approvals. So a decision cannot wait for the loop then.
 func TestNoDecisionWaitsForALoopThatCannotStart(t *testing.T) {
-	const renamed = ".production-line/features/other"
 	interrupted := func(r repo) { r.ralph(stage2 + `echo >src/T01; commit build; kill_loop`) }
 	for name, test := range map[string]struct {
 		prepare func(r repo)
 		feature string
+		about   string       // the file with the decision
 		stage   string       // the next one
 		refuses string       // what the loop says before the decision
 		decide  func(r repo) // what the person does then
 	}{
-		"another plan": {func(r repo) { interrupted(r); r.edit(plan, isApproved, isProposed) }, feature, workflow.Decide,
+		"another plan": {func(r repo) { interrupted(r); r.edit(plan, isApproved, isProposed) }, feature, plan, workflow.Decide,
 			"PLAN.md is not APPROVED", func(r repo) { r.edit(plan, isProposed, isApproved); r.write(plan, r.read(plan)+"\nMore.\n") }},
-		"a rejected plan": {func(r repo) { interrupted(r); r.edit(plan, isApproved, isRejected); r.save("") }, feature, workflow.Plan,
+		"a rejected plan": {func(r repo) { interrupted(r); r.edit(plan, isApproved, isRejected); r.save("") }, feature, plan, workflow.Plan,
 			"PLAN.md is not APPROVED", func(r repo) { r.edit(plan, isRejected, isApproved) }},
-		"another PROJECT.md": {func(r repo) { interrupted(r); r.edit(projectFile, isApproved, isProposed) }, feature, workflow.Decide,
+		"another PROJECT.md": {func(r repo) { interrupted(r); r.edit(projectFile, isApproved, isProposed) }, feature, projectFile, workflow.Decide,
 			"PROJECT.md is not APPROVED", func(r repo) {
 				r.edit(projectFile, isProposed, isApproved)
 				r.write(projectFile, r.read(projectFile)+"\nMore.\n")
@@ -817,13 +833,7 @@ func TestNoDecisionWaitsForALoopThatCannotStart(t *testing.T) {
 		"a changed source": {func(r repo) {
 			r.ralph(changesASource)
 			r.edit(projectFile, isApproved, isProposed)
-		}, feature, workflow.Decide, "PROJECT.md is not APPROVED", func(r repo) { r.edit(projectFile, isProposed, isApproved); r.describe() }},
-		"another name": {func(r repo) {
-			interrupted(r)
-			r.git("mv", feature, renamed)
-			r.save("")
-			r.edit(renamed+"/PLAN.md", isApproved, isProposed)
-		}, renamed, workflow.Decide, "usage: ", nil},
+		}, feature, projectFile, workflow.Decide, "PROJECT.md is not APPROVED", func(r repo) { r.edit(projectFile, isProposed, isApproved); r.describe() }},
 	} {
 		r := newRepo(t)
 		t.Run(name, func(t *testing.T) {
@@ -832,8 +842,8 @@ func TestNoDecisionWaitsForALoopThatCannotStart(t *testing.T) {
 			r.quick()
 			test.prepare(r)
 
-			reason, know := r.waiting()
-			if want := "was interrupted, and nobody checked it. The loop checks it"; reason != "" || !strings.Contains(know, want) {
+			reason, know := r.waiting(test.about)
+			if want := "was interrupted, and nobody checked it. The loop checks it once this is approved. Commits since it began changed "; reason != "" || !strings.Contains(know, want) {
 				t.Errorf("it waits for %q, and a person has to know %q, want %q", reason, know, want)
 			}
 			next, err := (&workflow.Service{Root: r.root}).Next(t.Context(), test.feature)
@@ -848,26 +858,74 @@ func TestNoDecisionWaitsForALoopThatCannotStart(t *testing.T) {
 			if session, last := r.starts(); session != "" || !strings.Contains(last, test.refuses) {
 				t.Errorf("the loop starts %q and ends with %q, want %q", session, last, test.refuses)
 			}
-			if test.decide == nil {
-				return
-			}
 			// The loop takes the commit of the decision for one of the session, and the next one for the look.
 			test.decide(r)
 			r.save("")
 			if session, last := r.starts(); session != "" || !strings.Contains(last, "FAILED T01 3-build: ") {
 				t.Errorf("the loop starts %q and ends with %q", session, last)
 			}
-			if reason, _ := r.waiting(); !strings.Contains(reason, "did not accept it") {
+			if reason, _ := r.waiting(plan); !strings.Contains(reason, "did not accept it") {
 				t.Errorf("nothing waits after that, but %q", reason)
 			}
 			r.empty("seen")
-			if reason, know := r.waiting(); reason+know != "" {
+			if reason, know := r.waiting(plan); reason+know != "" {
 				t.Errorf("it waits for %q, and a person has to know %q", reason, know)
 			}
 			if session, last := r.starts(); session == "" {
 				t.Errorf("the loop does not start, and ends with %q", last)
 			}
 		})
+	}
+}
+
+// A decision that the loop does not need would go on top of what nobody has looked at, and so would a stage.
+func TestOnlyTheApprovalGoesBeforeTheLook(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.ralph(stage2 + `echo >src/T01; commit build; kill_loop`)
+	requirements, review, other := feature+"/REQUIREMENTS.md", feature+"/REVIEW.md", ".production-line/features/other/PLAN.md"
+	expect := func(waits bool, files ...string) {
+		t.Helper()
+		for _, file := range files {
+			if reason, know := r.waiting(file); (reason != "") != waits || (know == "") != waits {
+				t.Errorf("%s waits for %q, and a person has to know %q", file, reason, know)
+			}
+		}
+	}
+	expect(true, plan, projectFile, requirements, review, other)
+	for _, missing := range []string{plan, projectFile} {
+		r.edit(missing, isApproved, isProposed)
+		expect(false, plan, projectFile, requirements)
+		expect(true, review, other, tasks, "")
+		if reason, _ := r.waiting(review); !strings.Contains(reason, "once "+missing+" is approved. Decide about "+missing+" first") {
+			t.Errorf("the reason is %q", reason)
+		}
+		r.edit(missing, isProposed, isApproved)
+	}
+
+	r.edit(plan, isApproved, isRejected)
+	for stage, waits := range map[string]bool{workflow.Requirements: false, workflow.Plan: false, workflow.Learn: true} {
+		blockers, err := (&workflow.Service{Root: r.root}).Blockers(t.Context(), feature, stage)
+		stopped := slices.ContainsFunc(blockers, func(one workflow.Blocker) bool { return one.Kind == workflow.Stopped })
+		if err != nil || stopped != waits {
+			t.Errorf("%s has the blockers %+v, %v", stage, blockers, err)
+		}
+	}
+}
+
+// Two loops can have been killed, and each can want another approval. Neither may wait for the other.
+func TestTwoKilledLoopsNeedTwoApprovals(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.ralph(stage2 + `echo >src/T01; commit build; kill_loop`)
+	r.edit(plan, isApproved, isProposed)
+	const other = ".production-line/features/other"
+	r.write(other+"/PLAN.md", r.read(plan))
+	r.write(".git/production-line.g", strings.ReplaceAll(r.read(r.stateFile()), "feature="+feature, "feature="+other))
+	for _, file := range []string{plan, other + "/PLAN.md", projectFile} {
+		if reason, know := r.waiting(file); reason != "" || strings.Count(know, "\n") != 1 {
+			t.Errorf("%s waits for %q, and a person has to know %q", file, reason, know)
+		}
 	}
 }
 
@@ -878,8 +936,8 @@ func TestAStoppedLoopThatCannotStart(t *testing.T) {
 	r.ralph(stage2 + `echo >>gate.txt; commit build`)
 	r.edit(plan, isApproved, isProposed)
 	want := r.stateFile() + ": the loop stopped at T01 3-build and did not accept it. " +
-		"Look at what the session did, then commit on top: git commit --allow-empty -m seen"
-	if got, _ := r.waiting(); got != want {
+		"Look at what the session did, with git status and git diff " + r.before() + ". Then commit on top if it is right: git commit --allow-empty -m seen"
+	if got, _ := r.waiting(plan); got != want {
 		t.Errorf("the reason is\n%s, want\n%s", got, want)
 	}
 	stopped := workflow.Blocker{Kind: workflow.Stopped, Reason: want}
@@ -899,12 +957,12 @@ func TestTheLoopWaitsWithSeveralSessions(t *testing.T) {
 	for _, name := range []string{"0", "g"} { // one before the other file, and one after it
 		r.write(".git/production-line."+name, strings.ReplaceAll(state, "branch="+branch, "branch=gone"))
 	}
-	if reason, _ := r.waiting(); !strings.Contains(reason, "T01 2-test was interrupted") {
+	if reason, _ := r.waiting(plan); !strings.Contains(reason, "T01 2-test was interrupted") {
 		t.Errorf("the reason is %q", reason)
 	}
 	for _, file := range []string{projectFile, plan} {
 		r.edit(file, isApproved, isProposed)
-		if reason, know := r.waiting(); reason != "" || know == "" {
+		if reason, know := r.waiting(plan); reason != "" || know == "" {
 			t.Errorf("%s: it waits for %q, and a person has to know %q", file, reason, know)
 		}
 		r.edit(file, isProposed, isApproved)
