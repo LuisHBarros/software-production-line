@@ -222,6 +222,9 @@ func (d decision) newSheet() (s *sheet, start, end int) {
 	if d.question.Note != "" {
 		s.box("Before you approve", func() { s.lines(app.Wrap(d.question.Note, width)...) })
 	}
+	for _, one := range d.question.Since {
+		s.box(one.Title, func() { s.changes(one.Hunks) })
+	}
 	for i, file := range d.question.Files {
 		s.box(file.Name, func() {
 			if len(d.question.Changes) > 0 {

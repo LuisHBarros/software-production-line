@@ -109,7 +109,7 @@ func (s *NextStep) look(ctx context.Context, root string) error {
 		s.warns(said)
 	}
 	if slices.Contains([]string{workflow.Review, workflow.FixPlanning, workflow.Learn}, s.Status.Next.Stage) {
-		if err := takesADecision(gitx.Repository{Root: root}, nil, func(string) bool { return false }); err != nil {
+		if err := takesADecision(gitx.Repository{Root: root}, "", nil, func(string) bool { return false }); err != nil {
 			s.warns("You decide about what this session writes, and spl could not commit that now: " + err.Error())
 		}
 	}
@@ -138,7 +138,7 @@ func (s *NextStep) lookAtTheCode(root string) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	s.warns("The report will be about the last commit, and these changes are not committed: " + few(files))
+	s.warns("The report will be about the last commit, and these changes are not committed: " + workflow.Few(files))
 	return nil
 }
 

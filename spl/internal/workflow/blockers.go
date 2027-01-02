@@ -42,7 +42,7 @@ func (f *facts) blockers(next NextAction) []Blocker {
 	}
 	if next.Stage == Decide {
 		f.strays(next, add)
-		f.waitsFor(add)
+		f.waitsFor(next, add)
 		return found
 	}
 	if commits {
@@ -59,13 +59,13 @@ func (f *facts) blockers(next NextAction) []Blocker {
 }
 
 // blockedProject has what stops a decision about PROJECT.md. Nothing else can be known without an approved one.
-func (f *facts) blockedProject() (found []Blocker) {
+func (f *facts) blockedProject(next NextAction) (found []Blocker) {
 	locked, err := f.repository.Locked()
 	f.keep(err)
 	if locked {
 		return []Blocker{{Locked, f.running()}}
 	}
-	f.waitsFor(func(kind BlockerKind, reason string) { found = append(found, Blocker{kind, reason}) })
+	f.waitsFor(next, func(kind BlockerKind, reason string) { found = append(found, Blocker{kind, reason}) })
 	return found
 }
 

@@ -91,7 +91,7 @@ func (s *Service) Next(ctx context.Context, feature string) (NextAction, error) 
 	if status := f.setting(theStatus); status.Text != approved {
 		f.keep(ctx.Err())
 		next, _ := decide(status.Source, theStatus, notApproved(status))
-		next.Blockers = f.blockedProject()
+		next.Blockers = f.blockedProject(next)
 		if f.err != nil {
 			return NextAction{}, f.err
 		}

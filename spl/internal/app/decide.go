@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
+	"github.com/LuisHBarros/software-production-line/spl/internal/diffs"
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
@@ -32,6 +33,8 @@ type Question struct {
 	Title   string // of the finding or the learning
 	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
 	Changes []Hunk
+	// Since is what changed in the files since a session of a loop that was killed and looks at it only after this decision.
+	Since []SinceSession
 	// Settings are the ones of PROJECT.md that a person looks at first, or nil if it is about another file.
 	Settings []Setting
 
@@ -40,6 +43,12 @@ type Question struct {
 	oldPlan  bool   // the requirements have an approved plan already
 	asked    bool   // the requirements have a criterion, or it is about something else
 	before   string // the text of the first file in the last commit, if Changes or Besides are about that
+}
+
+// SinceSession is what changed in a file since a session began, whoever did that.
+type SinceSession struct {
+	Title string // the file and the session
+	Hunks []Hunk
 }
 
 // Choice is a value that a person can give.
@@ -131,10 +140,10 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if err != nil {
 		return nil, err
 	}
-	know := ""
+	var killed []workflow.Killed
 	locked, err := gitx.Repository{Root: root}.Locked()
 	if err == nil && !locked {
-		know, err = nothingWaits(root)
+		killed, err = nothingWaits(root, file)
 	}
 	if err != nil {
 		return nil, err
@@ -146,18 +155,48 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if locked { // a person can read the question, and the key waits for the end of the session
 		return q, nil
 	}
-	q.notes(know)
+	if err := q.aboutTheKilled(killed); err != nil {
+		return nil, err
+	}
 	return q, q.aboutTheLastSession(ctx, unknown)
 }
 
 // nothingWaits is an error while the loop waits for a person to look at a session, because a decision is a commit on top,
-// and the loop would take that for the look. It returns what the person has to know of a session that cannot be looked at.
-func nothingWaits(root string) (know string, err error) {
-	reason, know, err := (&workflow.Service{Root: root}).Waiting()
-	if err == nil && reason != "" {
-		err = errors.New(reason)
+// and the loop would take that for the look. It returns the sessions at which the loop looks only after a decision about this
+// file.
+func nothingWaits(root, file string) ([]workflow.Killed, error) {
+	waiting, err := (&workflow.Service{Root: root}).Waiting(file)
+	if err == nil && waiting.Reason != "" {
+		err = errors.New(waiting.Reason)
 	}
-	return know, err
+	return waiting.Killed, err
+}
+
+// aboutTheKilled shows what nobody has looked at yet and the decision commits or approves.
+func (q *Question) aboutTheKilled(sessions []workflow.Killed) error {
+	repository := gitx.Repository{Root: q.root}
+	for _, one := range slices.Backward(sessions) {
+		q.notes(one.Note)
+	}
+	for _, one := range sessions {
+		if there, err := repository.Exists(one.Before); err != nil || !there {
+			return err // the note says it
+		}
+		for _, file := range q.Files {
+			before, _, err := repository.File(one.Before, file.Name)
+			if err != nil {
+				return err
+			}
+			hunks, err := diffs.CompareTexts(q.root, file.Name, before, file.Text)
+			if err != nil {
+				return err
+			}
+			if len(hunks) > 0 {
+				q.Since = append(q.Since, SinceSession{file.Name + " since " + one.Session + " began", newHunks(hunks)})
+			}
+		}
+	}
+	return nil
 }
 
 // aboutTheLastSession adds to the note what a person has to know of the session that can have written the file. What spl
@@ -455,7 +494,7 @@ func (q *Question) canCommit(ctx context.Context, text string) error {
 	if _, err := nothingUnseen(ctx, q.root); err != nil {
 		return err
 	}
-	if err := takesADecision(repository, names, func(file string) bool { return slices.Contains(names, file) }); err != nil {
+	if err := takesADecision(repository, names[0], names, func(file string) bool { return slices.Contains(names, file) }); err != nil {
 		return err
 	}
 	if text != q.Files[0].Text {
@@ -472,9 +511,9 @@ func (q *Question) canCommit(ctx context.Context, text string) error {
 	return fmt.Errorf("this version is as in the last commit, and %s already", q.Value)
 }
 
-// takesADecision is an error if the last commit is no place for one about these files. Other files that are staged would
+// takesADecision is an error if the last commit is no place for one about this file, which commits all of these. Other files that are staged would
 // be in its way, but not those that belong to it.
-func takesADecision(repository gitx.Repository, names []string, belongs func(file string) bool) error {
+func takesADecision(repository gitx.Repository, about string, names []string, belongs func(file string) bool) error {
 	branch, _, err := repository.Head()
 	if err != nil {
 		return err
@@ -490,7 +529,7 @@ func takesADecision(repository gitx.Repository, names []string, belongs func(fil
 		return fmt.Errorf("other files are staged: %s. Commit them, or take them back with git restore --staged",
 			strings.Join(staged, ", "))
 	}
-	if _, err := nothingWaits(repository.Root); err != nil {
+	if _, err := nothingWaits(repository.Root, about); err != nil {
 		return err
 	}
 	return repository.CanCommit(names)

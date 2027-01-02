@@ -51,7 +51,7 @@ func ReadOnboarding(ctx context.Context, directory string) (Onboarding, error) {
 		names = []string{file}
 	}
 	isIt := func(name string) bool { return name == file || file == "" && path.Base(name) == projectName }
-	if err := takesADecision(repository, names, isIt); err != nil {
+	if err := takesADecision(repository, cmp.Or(file, projectName), names, isIt); err != nil {
 		return Onboarding{}, err
 	}
 	return Onboarding{File: file}, nil

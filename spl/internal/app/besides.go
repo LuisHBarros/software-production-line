@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"strings"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
@@ -13,9 +12,6 @@ import (
 
 // wholeFile is what a question is about that is not about one of many findings or learnings.
 const wholeFile = "Status"
-
-// named is how many of the other changes have their name on the screen, so that they fit in 60 columns.
-const named = 3
 
 // aboutTheRest finds what else a decision about one of many commits, because the commit has the whole file. It is an error
 // if that is another decision.
@@ -43,16 +39,8 @@ func (q *Question) aboutTheRest() error {
 		}
 		names = append(names, id)
 	}
-	q.Besides = few(names)
+	q.Besides = workflow.Few(names)
 	return nil
-}
-
-// few names only the first ones of many.
-func few(names []string) string {
-	if more := len(names) - named; more > 0 {
-		return fmt.Sprintf("%s and %d more", strings.Join(names[:named], ", "), more)
-	}
-	return strings.Join(names, ", ")
 }
 
 // committed is the text of the first file in the last commit, and false if it is not there.
