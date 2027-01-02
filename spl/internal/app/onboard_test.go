@@ -167,7 +167,8 @@ func TestADiscoveryThatCommits(t *testing.T) {
 
 			a.git("commit", "-q", "--allow-empty", "-m", "seen")
 			a.goesOn(true)
-			same(t, a.onboarding(), app.Onboarding{File: projectFile, Decided: status == app.Approved})
+			now := a.onboarding()
+			same(t, app.Onboarding{File: now.File, Decided: now.Decided}, app.Onboarding{File: projectFile, Decided: status == app.Approved})
 		})
 	}
 }
@@ -296,7 +297,10 @@ func TestNoOnboardingBesideASession(t *testing.T) {
 	}
 }
 
-const readme = "README.md"
+const (
+	readme = "README.md"
+	goMod  = "go.mod"
+)
 
 // outdated is a project whose approved PROJECT.md is older than one of its sources.
 func outdated(t *testing.T, steps ...testagent.Step) alone {
@@ -343,28 +347,36 @@ func shows(question *app.Question) string {
 	return strings.Join(lines, "\n")
 }
 
+// refreshes runs the session that writes the file again.
+func (a alone) refreshes() {
+	a.Helper()
+	turn, err := app.StartDiscovery(a.Context(), a.root, "")
+	if err != nil {
+		a.Fatal(err)
+	}
+	heard(a.T, turn)
+	if err := turn.Failed(); err != nil {
+		a.Fatal(err)
+	}
+}
+
 // The approved version stays in Git until the key, and the person sees what the agent changed in it.
 func TestRefreshAProject(t *testing.T) {
-	changed := strings.Replace(written(t, app.Proposed), allowsGo, allowsGo+", curl", 1)
-	a := newAlone(t, testagent.Step{Writes: map[string]string{projectFile: changed}})
+	a := newAlone(t)
 	atTerminal(t)
 	a.isCurrent()
 	a.changesASource()
 	same(t, len(a.needsARefresh().Before), 0)
 	before := a.says("rev-parse", "HEAD")
 
-	turn, err := app.StartDiscovery(t.Context(), a.root, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	heard(t, turn)
-	if err := turn.Failed(); err != nil {
-		t.Fatal(err)
-	}
+	a.refreshes()
 	same(t, a.says("rev-parse", "HEAD"), before)
 	same(t, a.onboarding(), app.Onboarding{File: projectFile})
+	a.replacesIn(projectFile, allowsGo, allowsGo+", curl") // as an agent can do it too
 	question := a.asks(projectFile, statusField)
-	has(t, "the changes", shows(question), projectFile+" since you approved it", "-"+allowsGo+"\n", "+"+allowsGo+", curl")
+	same(t, question.Note, "")
+	has(t, "the changes", shows(question), projectFile+" since you approved it", "-- Discovered at: ", "+- Discovered at: "+before,
+		"-"+allowsGo+"\n", "+"+allowsGo+", curl")
 	if _, err := question.Decide(t.Context(), app.Approved, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -457,18 +469,13 @@ func TestNoRefreshWithoutAnApprovalAfterIt(t *testing.T) {
 
 // The loop looks at its interrupted session only after the refresh, so that cannot wait for the loop.
 func TestRefreshAfterAKilledLoop(t *testing.T) {
-	a := killed(t, map[string]string{readme: "# Bill\n"})
+	a := killed(t, map[string]string{goMod: "module example.com/bill\n\ngo 1.22\n\n// More.\n"})
 	a.noQuestion(goReview, "R-001", interrupted, "Refresh PROJECT.md with spl init")
-	before := strings.Join(a.needsARefresh().Before, "\n")
-	has(t, "before the session", before, interrupted, "changed ", readme, "git diff ")
-	turn, err := app.StartDiscovery(t.Context(), a.root, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	heard(t, turn)
-	if err := turn.Failed(); err != nil {
-		t.Fatal(err)
-	}
+	now := a.onboarding()
+	has(t, "the reason", now.Outdated, "changed since PROJECT.md was written: "+goMod)
+	has(t, "before the session", strings.Join(now.Before, "\n"), interrupted, "Commits since it began changed ", goMod, "git diff ")
+	a.hasDefault("first")
+	a.refreshes()
 	same(t, a.onboarding(), app.Onboarding{File: projectFile})
 	has(t, "the note", a.asks(projectFile, statusField).Note, interrupted)
 	a.repo.decides(projectFile, statusField, app.Approved, "")

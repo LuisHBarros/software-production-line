@@ -54,7 +54,8 @@ those commands without asking.**
 If a file under `Sources` changes later, the loop stops and names it. Ask for a refresh with the
 same skill, then approve again.
 
-In a terminal [`spl init`](#starting-a-project-and-a-feature) starts the first of these sessions, and you approve the file with a key.
+In a terminal [`spl init`](#starting-a-project-and-a-feature) starts these sessions, the first one and a refresh, and you approve
+the file with a key.
 
 ## Manual use
 
@@ -295,7 +296,7 @@ export SPL_FRAMEWORK_DIR=~/software-production-line
 Run the commands in your project:
 
 - `spl` opens [the app](#the-screens), if you are in a terminal.
-- `spl init` gets a project ready that has no `PROJECT.md` yet. See [Starting a project and a feature](#starting-a-project-and-a-feature).
+- `spl init` gets a project ready that has no `PROJECT.md` yet, and refreshes one that is outdated. See [Starting a project and a feature](#starting-a-project-and-a-feature).
 - `spl feature new <slug>` makes the branch and the directory of a new feature. In a terminal the app then asks for your request.
 - `spl status [--json] [feature-dir]` prints the next stage or decision, and what blocks it. Without a
   directory, the name of the branch says which feature.
@@ -376,8 +377,21 @@ press `enter` again. The screen begins with `Check`, `Test report`, `Allowed com
 - The session may not commit. If it does, `spl` does not go by that `PROJECT.md`, whatever its `Status` says, until
   [you have looked at the commit](#planning).
 - Without a branch, with other files staged or in the middle of a merge you could not approve the file, so then no session starts.
-- If `PROJECT.md` is approved already, `spl init` does nothing. For a refresh, use the skill as above, and approve the new
-  version in the app.
+
+**If `PROJECT.md` is approved already**, `spl init` only says so, unless the loop would refuse the file because it is outdated: a
+committed change of a file under `Sources`, or an unknown commit in `Discovered at`. Then it names the reason, and `enter` starts
+an agent that refreshes the file. Your approved version stays in the last commit until you approve the new one, and the screen of
+the decision begins with what changed since then, after the settings.
+
+- **Changes of your own come first.** If you have changed `PROJECT.md` and not committed it, `spl init` shows that version for your
+  approval and starts no session, because the agent would write over it. If it is outdated too, `spl init` says so after your
+  approval. If somebody changes the project while `spl init` waits for your `enter`, it starts nothing.
+- **If you stop the session, or `spl` does not accept it,** the file can be half changed. `spl` does not take that back itself. It
+  prints the command that does: `git restore --staged --worktree .production-line/PROJECT.md`. Until you run it, `spl init` shows
+  the file as it is, with a note about that session, and starts no new one.
+- The refresh is about the last commit, so `spl init` warns you about changes that are not committed.
+- If a loop was killed in a session that changed a source, the loop can look at that session only after the refresh. `spl init`
+  shows what to look at before you press `enter`.
 
 **`spl feature new bookmarks`**, or `n` on the home screen, makes the branch `feature/bookmarks` and the directory `bookmarks`
 under `Features`, and opens [the conversation](#planning), which asks for your request. Without a terminal it only makes the two.

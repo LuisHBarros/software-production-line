@@ -33,7 +33,8 @@ type Question struct {
 	Title   string // of the finding or the learning
 	// Changes are what is new in the first file, if the decision is about that and not about a value in it.
 	Changes []Hunk
-	// Since is what changed in the files since a session of a loop that was killed and looks at it only after this decision.
+	// Since is what changed in the files since a session of a loop that was killed and looks at it only after this decision, or
+	// in PROJECT.md since the person approved it.
 	Since []SinceSession
 	// Settings are the ones of PROJECT.md that a person looks at first, or nil if it is about another file.
 	Settings []Setting
@@ -45,9 +46,9 @@ type Question struct {
 	before   string // the text of the first file in the last commit, if Changes or Besides are about that
 }
 
-// SinceSession is what changed in a file since a session began, whoever did that.
+// SinceSession is what changed in a file since a session began or since an approval, whoever did that.
 type SinceSession struct {
-	Title string // the file and the session
+	Title string // the file and since when
 	Hunks []Hunk
 }
 
@@ -158,6 +159,9 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if err := q.aboutTheKilled(killed); err != nil {
 		return nil, err
 	}
+	if err := q.aboutTheApproved(); err != nil {
+		return nil, err
+	}
 	return q, q.aboutTheLastSession(ctx, unknown)
 }
 
@@ -210,6 +214,15 @@ func (q *Question) aboutTheLastSession(ctx context.Context, unknown string) erro
 	if said == "" {
 		if said, err = lastStage(ctx, q.root, head); err != nil {
 			said = noLastStage(err)
+		}
+	}
+	if said != "" {
+		approved, err := q.approvedProject()
+		if err != nil {
+			return err
+		}
+		if approved != "" && approved != q.Files[0].Text {
+			said = strings.TrimSuffix(said, ".") + ". " + takesItBack(q.Files[0].Name)
 		}
 	}
 	q.notes(said)

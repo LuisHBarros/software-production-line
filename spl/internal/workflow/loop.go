@@ -189,7 +189,7 @@ func Few(names []string) string {
 // startOnce is how the loop gets to look at a session that was interrupted.
 func (f *facts) startOnce() string {
 	if f.isOutdated() {
-		return "Refresh PROJECT.md with project-discovery, because one of its sources changed. Then start the loop once before you commit anything else"
+		return "Refresh PROJECT.md with spl init, because one of its sources changed. Then start the loop once before you commit anything else"
 	}
 	changed, err := f.repository.Uncommitted()
 	f.keep(err)
@@ -231,7 +231,7 @@ func (f *facts) isApproved() bool {
 // isOutdated says if the loop does not start because of a source of PROJECT.md.
 func (f *facts) isOutdated() (outdated bool) {
 	if loop := f.ofTheProject(); loop != nil {
-		loop.sources(func(BlockerKind, string) { outdated = true })
+		outdated = loop.changedSources() != ""
 		f.keep(loop.err)
 	}
 	return outdated
@@ -427,8 +427,8 @@ type Killed struct {
 // loop that somebody has looked at its last session. So spl makes none before that, about no feature and on no branch that has
 // the commits of the session. While a loop runs, its session is one of these too.
 //
-// If the loop was killed, only the loop can look, and for that it can need an approval. Nothing but a decision about that
-// goes before the look.
+// If the loop was killed, only the loop can look, and for that it can need an approval, also the one of a PROJECT.md that was
+// refreshed. Nothing but a decision about that goes before the look.
 func (s *Service) Waiting(file string) (Waiting, error) {
 	f := &facts{repository: gitx.Repository{Root: s.Root}}
 	waiting := f.sessions(file)
@@ -457,7 +457,7 @@ func (f *facts) sessions(file string) Waiting {
 		case later:
 			needed = needed || of.needs(file)
 			if first == "" {
-				first = state + interrupted(recorded) + of.approveFirst(state, recorded)
+				first = state + interrupted(recorded) + of.beforeTheLook(state, recorded)
 			}
 			found.Killed = append(found.Killed, Killed{recorded["task"] + " " + recorded["stage"], recorded["before"],
 				state + interrupted(recorded) + of.checkedLater(recorded)})
@@ -470,9 +470,17 @@ func (f *facts) sessions(file string) Waiting {
 	return found
 }
 
-// needs says if a decision about this file leads to an approval that the loop for the feature asks for.
+// beforeTheLook is what a person does first if the loop cannot look at a session that was interrupted.
+func (f *facts) beforeTheLook(state string, recorded map[string]string) string {
+	if f.isApproved() { // and then only a refresh is missing
+		return f.startOnce()
+	}
+	return f.approveFirst(state, recorded)
+}
+
+// needs says if a decision about this file leads to what the loop for the feature asks for and does not have.
 func (f *facts) needs(file string) bool {
-	return filepath.Base(file) == projectName || file == f.name(planName) || file == f.name(requirementsName)
+	return filepath.Base(file) == projectName || !f.isApproved() && (file == f.name(planName) || file == f.name(requirementsName))
 }
 
 // waiting says why a commit on this branch has to wait for a look at the session, or that the loop can look only later.
@@ -482,7 +490,7 @@ func (f *facts) waiting(recorded map[string]string, branch string) (reason strin
 	case recorded["ended"] == "":
 		switch {
 		case recorded["branch"] != branch:
-		case f.isApproved():
+		case f.isApproved() && !f.isOutdated():
 			return interrupted(recorded) + f.startOnce(), false
 		default:
 			return "", true

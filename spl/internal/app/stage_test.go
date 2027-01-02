@@ -38,11 +38,18 @@ func newAlone(t *testing.T, steps ...testagent.Step) alone {
 	a := alone{repo{t, root}, agent}
 	a.git("rm", "-q", goReview)
 	a.git("commit", "-qm", "no review yet")
-	config := filepath.Join(os.Getenv("HOME"), ".config", "spl", "config.toml")
-	if err := errors.Join(os.MkdirAll(filepath.Dir(config), 0o755), os.WriteFile(config, []byte("[route]\ndefault = \"second, small, low\"\n"), 0o644)); err != nil {
-		t.Fatal(err)
-	}
+	a.hasDefault("second")
 	return a
+}
+
+// hasDefault sets the tool that the person uses where no rule says another one.
+func (a alone) hasDefault(tool string) {
+	a.Helper()
+	config := filepath.Join(os.Getenv("HOME"), ".config", "spl", "config.toml")
+	text := "[route]\ndefault = \"" + tool + ", small, low\"\n"
+	if err := errors.Join(os.MkdirAll(filepath.Dir(config), 0o755), os.WriteFile(config, []byte(text), 0o644)); err != nil {
+		a.Fatal(err)
+	}
 }
 
 func (a alone) starts(stage string) (*session.Session, error) {

@@ -1,17 +1,20 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/signal"
+	"reflect"
+	"slices"
 	"syscall"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/app"
 )
 
-// onboard runs spl init: an agent writes PROJECT.md if there is none, and then a person approves it.
+// onboard runs spl init: an agent writes PROJECT.md if there is none or if it is outdated, and then a person approves it.
 func onboard(stdout, stderr *os.File) int {
 	// Before a session that costs something.
 	if err := canDecide(); err != nil {
@@ -21,12 +24,12 @@ func onboard(stdout, stderr *os.File) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	if now.Decided {
+	if now.Decided && !now.NeedsSession() {
 		show(stdout, "%s is approved already. Go on with spl feature new <slug>\n", now.File)
 		return 0
 	}
-	if now.File == "" {
-		if err := discover(stdout, stderr); err != nil {
+	if now.NeedsSession() {
+		if err := discover(now, stdout, stderr); err != nil {
 			return failed(stderr, err)
 		}
 		if now, err = app.ReadOnboarding(context.Background(), "."); err != nil {
@@ -37,25 +40,40 @@ func onboard(stdout, stderr *os.File) int {
 		say(stderr, "%s waits for your approval. spl init shows it again", now.File)
 		return code
 	}
+	// The version of a person can be as old as the one before.
+	if now, err := app.ReadOnboarding(context.Background(), "."); err == nil && now.Outdated != "" {
+		show(stdout, "%s\nNext: spl init refreshes it\n", app.Visible(now.Outdated))
+		return 0
+	}
 	show(stdout, "Next: spl feature new <slug>\n")
 	return 0
 }
 
 // discover shows the session that writes PROJECT.md until its end. An error says why there is nothing to approve.
-func discover(stdout, stderr *os.File) error {
+func discover(now app.Onboarding, stdout, stderr *os.File) error {
 	route, err := app.PreviewRoute(context.Background(), ".", app.RouteQuestion{Stage: app.Discovery})
 	if err != nil {
 		return err
 	}
+	does := "The agent reads the project, runs its checks, and writes PROJECT.md for your approval."
+	if now.Outdated != "" {
+		show(stdout, "%s\nThe loop does not start with it, so it needs a refresh.\n\n", app.Visible(now.Outdated))
+		does = "The agent reads what changed, runs the checks of the project, and corrects PROJECT.md for your approval.\n" +
+			"Your approved version stays in Git until then."
+	}
 	show(stdout, "%s", previewText(route))
-	for _, warning := range route.Warnings {
+	for _, warning := range slices.Concat(route.Warnings, now.Before) {
 		say(stderr, "warning: %s", warning)
 	}
-	show(stdout, "\nThe agent reads the project, runs its checks, and writes PROJECT.md for your approval.\n")
+	show(stdout, "\n%s\n", does)
 	if err := waitForEnter(stdout, "enter starts it, and ctrl+c ends spl: "); err != nil {
 		return err
 	}
-	if err := follow(stdout, stderr); err != nil {
+	// The agent would write over what somebody has changed since then.
+	if again, err := app.ReadOnboarding(context.Background(), "."); err != nil || !reflect.DeepEqual(again, now) {
+		return fmt.Errorf("nothing was started: %w", cmp.Or(err, app.ErrMoved))
+	}
+	if err := follow(now, stdout, stderr); err != nil {
 		return err
 	}
 	// The screen of the decision hides what the agent said, so the person says when.
@@ -63,7 +81,7 @@ func discover(stdout, stderr *os.File) error {
 }
 
 // follow prints what the agent says. A signal stops the session, and spl goes on only after its end.
-func follow(stdout, stderr *os.File) error {
+func follow(now app.Onboarding, stdout, stderr *os.File) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer stop()
 	spl, err := os.Executable()
@@ -86,18 +104,9 @@ func follow(stdout, stderr *os.File) error {
 		}
 	}
 	if turn.Failed() != nil {
-		return refused()
+		return now.Refused(context.Background(), ".")
 	}
 	return context.Cause(ctx) // the signal came too late for the session
-}
-
-// refused says what the person has to look at after a session that is not accepted. What it committed is not in git status.
-func refused() error {
-	const why = "the session is not accepted, so there is nothing to approve"
-	if _, err := app.ReadOnboarding(context.Background(), "."); err != nil {
-		return fmt.Errorf("%s: %w", why, err)
-	}
-	return errors.New(why + ". Look at git status, and delete what it left before you start spl init again")
 }
 
 // tell prints what somebody says, and has the name of the tool that the agent uses after it. Often that is the same one many

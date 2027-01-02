@@ -202,7 +202,7 @@ const (
 	readTheLog    = "The log shows what the session said last."
 	linesBefore   = "The log of the attempt in the metrics has the lines before that, and spl loop in a terminal prints all of them."
 	approveIt     = "Then approve PROJECT.md again."
-	discoverAgain = "Run project-discovery, so that PROJECT.md describes the project as it is now, and approve it."
+	discoverAgain = "spl init lets an agent refresh PROJECT.md, so that it describes the project as it is now, and then asks for your approval."
 	seen          = "A commit on top tells the loop that you have seen it and want to keep it. "
 	orCorrect     = "Correct what is wrong first, or revert it. "
 

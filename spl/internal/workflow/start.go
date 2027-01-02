@@ -133,5 +133,16 @@ func (f *facts) filesIn(setting string) []string {
 	return files
 }
 
-// Outdated says why the loop refuses an approved PROJECT.md until it is refreshed, or nothing.
-func (s *Service) Outdated() (string, error) { return "", nil }
+// Outdated says why the loop refuses an approved PROJECT.md until it is refreshed, or nothing if a refresh would change
+// nothing for it. It is an error if the file does not say what it is about.
+func (s *Service) Outdated() (string, error) {
+	found, err := project.Find(s.Root)
+	if err != nil {
+		return "", err
+	}
+	f, err := s.facts(found)
+	if err != nil {
+		return "", err
+	}
+	return f.changedSources(), f.err
+}
