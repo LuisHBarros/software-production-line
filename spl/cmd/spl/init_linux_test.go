@@ -22,16 +22,23 @@ const (
 // unknown is a project of a fixture that the production line does not know yet, with an agent.
 func unknown(t *testing.T, stack string, steps ...testagent.Step) (project string, agent testagent.Agent) {
 	t.Helper()
-	adapters, agent := simulated(t, testagent.Script{Fixture: stack, Steps: steps, Limit: 60}, "first")
-	lineWith(t, adapters)
-	project = testrepo.New(t, stack)
-	gitIn(t, project, "switch", "-q", "main")
+	project, agent = withAgent(t, stack, steps...)
 	places := []string{".production-line"}
 	if stack == "python" {
 		places = []string{"docs"}
 	}
 	gitIn(t, project, append([]string{"rm", "-qr", "--"}, places...)...)
 	gitIn(t, project, "commit", "-qm", "a new project")
+	return project, agent
+}
+
+// withAgent is a fixture on its base branch, with an agent that is the default of the person.
+func withAgent(t *testing.T, stack string, steps ...testagent.Step) (project string, agent testagent.Agent) {
+	t.Helper()
+	adapters, agent := simulated(t, testagent.Script{Fixture: stack, Steps: steps, Limit: 60}, "first")
+	lineWith(t, adapters)
+	project = testrepo.New(t, stack)
+	gitIn(t, project, "switch", "-q", "main")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	if err := os.MkdirAll(filepath.Join(home, ".config", "spl"), 0o755); err != nil {
@@ -348,4 +355,142 @@ func TestASignalForTheAppOfANewFeature(t *testing.T) {
 	if out := w.printed(); !strings.Contains(out, "stopped by a signal") {
 		t.Errorf("it prints %q", out)
 	}
+}
+
+// outdated is a project whose approved PROJECT.md is older than one of its sources.
+func outdated(t *testing.T, steps ...testagent.Step) (project string, agent testagent.Agent) {
+	t.Helper()
+	project, agent = withAgent(t, "go", steps...)
+	changes(t, project, "README.md", "# bill", "# The bill", "another title")
+	return project, agent
+}
+
+const (
+	oldProject  = "changed since PROJECT.md was written: README.md"
+	isUpToDate  = projectFile + " is approved already"
+	noApproval  = "so there is nothing to approve"
+	takesItBack = "git restore --staged --worktree " + projectFile
+)
+
+// changesOf is what Git says about the files that are not committed.
+func changesOf(t *testing.T, project string) string {
+	t.Helper()
+	return git(t, "-C", project, "status", "--porcelain")
+}
+
+// initSays runs spl init to its end, and expects this text.
+func initSays(t *testing.T, project, program, want string) {
+	t.Helper()
+	w := inWindow(t, project, program, "init")
+	w.waitFor(want)
+	if err := w.ends(); err != nil {
+		t.Errorf(endedWith, err)
+	}
+}
+
+func TestInitRefreshesAnOutdatedProject(t *testing.T) {
+	program := build(t)
+	project, agent := outdated(t)
+	start := git(t, "-C", project, "rev-parse", "HEAD")
+	w := inWindow(t, project, program, "init")
+	w.waitFor(oldProject)
+	w.waitFor("Session   project-discovery")
+	w.waitFor("Your approved version stays in Git")
+	w.waitFor(toStart)
+	expect(t, "the sessions before the key", len(turnsOf(t, agent)), 0)
+	w.types("\r")
+	w.waitFor(toApprove)
+	expect(t, "HEAD before the key", git(t, "-C", project, "rev-parse", "HEAD"), start)
+	w.types("\r")
+	w.waitFor(projectFile + " since you approved it")
+	w.waitFor("a approve")
+	w.types("a")
+	if err := w.ends(); err != nil {
+		t.Errorf(endedWith, err)
+	}
+	if out := w.printed(); !strings.Contains(out, "docs: approve PROJECT.md (") || !strings.Contains(out, "Next: spl feature new <slug>") {
+		t.Errorf("it prints\n%s", out)
+	}
+	expect(t, "what is left", changesOf(t, project), "")
+	initSays(t, project, program, isUpToDate)
+	expect(t, "the sessions", len(turnsOf(t, agent)), 1)
+}
+
+// The person can keep the version that they approved, whatever became of the session.
+func TestARefreshWithoutAnApproval(t *testing.T) {
+	program := build(t)
+	for name, test := range map[string]struct {
+		step  testagent.Step
+		types string
+		wants []string
+		left  string
+	}{
+		"ctrl+c": {testagent.Step{Hangs: true}, controlC, []string{"interrupted", noApproval, projectFile + " is still as you approved it"}, ""},
+		"it approves itself": {testagent.Step{Writes: map[string]string{projectFile: "# Project — bill\n\n- Status: APPROVED\n"}}, "",
+			[]string{"only a person decides", noApproval, takesItBack}, "M " + projectFile},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project, agent := outdated(t, test.step)
+			w := inWindow(t, project, program, "init")
+			w.waitFor(toStart)
+			w.types("\r")
+			w.hasStarted(agent)
+			w.types(test.types)
+			for _, want := range test.wants {
+				w.waitFor(want)
+			}
+			if err := w.ends(); err == nil {
+				t.Error("the exit code is 0")
+			}
+			expect(t, "what is left", strings.TrimSpace(changesOf(t, project)), test.left)
+			gitIn(t, project, strings.Fields(takesItBack)[1:]...)
+			expect(t, "what is left then", changesOf(t, project), "")
+			w = inWindow(t, project, program, "init")
+			w.waitFor(oldProject)
+			w.waitFor(toStart)
+			w.types(controlC)
+			w.ends()
+		})
+	}
+}
+
+// The agent would write over what the person has changed since they read the text.
+func TestNoRefreshOfAnotherVersion(t *testing.T) {
+	program := build(t)
+	project, agent := outdated(t)
+	w := inWindow(t, project, program, "init")
+	w.waitFor(toStart)
+	text := strings.Replace(read(t, filepath.Join(project, projectFile)), "- Allowed commands: go", "- Allowed commands: go, make", 1)
+	write(t, project, projectFile, text)
+	w.types("\r")
+	w.waitFor("the project changed since this was shown")
+	if err := w.ends(); err == nil {
+		t.Error("the exit code is 0")
+	}
+	expect(t, "the sessions", len(turnsOf(t, agent)), 0)
+	expect(t, "PROJECT.md", read(t, filepath.Join(project, projectFile)), text)
+
+	// That version comes first, and is as old as the one before.
+	w = inWindow(t, project, program, "init")
+	w.waitFor("a approve")
+	w.types("a")
+	if err := w.ends(); err != nil {
+		t.Errorf(endedWith, err)
+	}
+	if out := w.printed(); !strings.Contains(out, oldProject) || !strings.Contains(out, "Next: spl init refreshes it") || strings.Contains(out, "feature new") {
+		t.Errorf("it prints\n%s", out)
+	}
+	expect(t, "the sessions", len(turnsOf(t, agent)), 0)
+}
+
+// The warnings are on the screen before the key that starts the session.
+func TestInitSaysWhatARefreshDoesNotSee(t *testing.T) {
+	program := build(t)
+	project, _ := outdated(t)
+	write(t, project, "new\x1b[31m.go", "package bill\n")
+	w := inWindow(t, project, program, "init")
+	w.waitFor("spl: warning: PROJECT.md will be about the last commit")
+	w.waitFor(toStart)
+	w.types(controlC)
+	w.ends()
 }

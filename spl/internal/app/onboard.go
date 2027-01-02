@@ -22,6 +22,10 @@ const Discovery = route.Discovery
 type Onboarding struct {
 	File    string // PROJECT.md from the root of the project, or empty as long as there is none
 	Decided bool   // a person has approved it, and it is as in the last commit
+	// Outdated says why the loop does not go by that one any more, because the project has changed. It is empty if it does.
+	Outdated string
+	// Before is what a person has to know before a session writes the file.
+	Before []string
 }
 
 // ReadOnboarding looks at the project that has this directory. It is an error if nobody could approve its PROJECT.md now, so

@@ -132,3 +132,6 @@ func (f *facts) filesIn(setting string) []string {
 	}
 	return files
 }
+
+// Outdated says why the loop refuses an approved PROJECT.md until it is refreshed, or nothing.
+func (s *Service) Outdated() (string, error) { return "", nil }

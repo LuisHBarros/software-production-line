@@ -221,19 +221,19 @@ func TestNextHasTheBlockersOfTheLoop(t *testing.T) {
 			r.write("bill.go", "package bill\n")
 			r.save("")
 			return []blocker{{workflow.Sources, r.at(projectFile, "- Sources") +
-				"changed since PROJECT.md was written: README.md. Refresh it with project-discovery"}}
+				"changed since PROJECT.md was written: README.md. Refresh PROJECT.md with spl init"}}
 		},
 		"an unknown commit": func(r repo) []blocker {
 			r.edit(projectFile, "- Discovered at: ", "- Discovered at: 0123456")
 			r.save("")
 			return []blocker{{workflow.Sources, r.at(projectFile, "- Discovered at") +
-				"no commit of this repository. Refresh PROJECT.md with project-discovery"}}
+				"no commit of this repository. Refresh PROJECT.md with spl init"}}
 		},
 		"a branch as the commit": func(r repo) []blocker {
 			r.edit(projectFile, "- Discovered at: "+r.git("rev-parse", "HEAD^"), "- Discovered at: feature/x")
 			r.save("")
 			return []blocker{{workflow.Sources, r.at(projectFile, "- Discovered at") +
-				"no commit of this repository. Refresh PROJECT.md with project-discovery"}}
+				"no commit of this repository. Refresh PROJECT.md with spl init"}}
 		},
 		"an open dependency": func(r repo) []blocker {
 			r.edit(tasks, "Depends on: none", "Depends on: T02, T03 and FIX-001")
@@ -275,7 +275,7 @@ func TestNextHasTheBlockersOfTheLoop(t *testing.T) {
 				{workflow.Protected, r.at(projectFile, "- Protected branches") + "feature/x is a protected branch"},
 				{workflow.Changed, "uncommitted changes: go.mod"},
 				{workflow.Sources, r.at(projectFile, "- Sources") +
-					"changed since PROJECT.md was written: README.md. Refresh it with project-discovery"}}
+					"changed since PROJECT.md was written: README.md. Refresh PROJECT.md with spl init"}}
 		},
 	} {
 		r := newRepo(t)
@@ -699,7 +699,7 @@ func TestNextWaitsForTheLoopAfterAChangedSource(t *testing.T) {
 	r.describe()
 	r.ralph(changesASource)
 	r.expectBlockers(r.next().Blockers, workflow.Blocker{Kind: workflow.Stopped, Reason: r.stateFile() +
-		": T01 3-build was interrupted, and nobody checked it. Refresh PROJECT.md with project-discovery, because one of its sources changed. " +
+		": T01 3-build was interrupted, and nobody checked it. Refresh PROJECT.md with spl init, because one of its sources changed. " +
 		"Then start the loop once before you commit anything else"})
 }
 
@@ -765,7 +765,7 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 		"a loop that was killed":                 {func(r repo) { r.ralph(goodTest + `kill_loop`) }, "T01 2-test was interrupted, and nobody checked it. Start the loop once"},
 		"a killed loop on another branch":        {func(r repo) { r.ralph(goodTest + `kill_loop`); r.git("switch", "-qc", "elsewhere", "HEAD^") }, ""},
 		"a killed loop that left a change":       {func(r repo) { r.ralph(goodTest + `echo >>gate.txt; kill_loop`) }, "so put them away until then: git stash"},
-		"a killed loop that changed a source":    {func(r repo) { r.ralph(changesASource) }, "Refresh PROJECT.md with project-discovery"},
+		"a killed loop that changed a source":    {func(r repo) { r.ralph(changesASource) }, "Refresh PROJECT.md with spl init"},
 		"tests that are rejected":                {func(r repo) { r.ralph(badTest) }, "the loop stopped at T01 2-test"},
 		"rejected tests with a commit on top":    {func(r repo) { r.ralph(badTest); r.save("") }, ""},
 		"no PROJECT.md any more, which is worse": {func(r repo) { r.ralph(stage2 + `git rm -q ` + projectFile + `; commit build`) }, stopped},
@@ -875,6 +875,40 @@ func TestNoDecisionWaitsForALoopThatCannotStart(t *testing.T) {
 				t.Errorf("the loop does not start, and ends with %q", last)
 			}
 		})
+	}
+}
+
+// The loop looks only once PROJECT.md is refreshed, and its approval is a commit on top. So that one cannot wait for the loop.
+func TestARefreshGoesBeforeTheLook(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.ralph(changesASource)
+	const refresh = "Refresh PROJECT.md with spl init"
+	expect := func() {
+		t.Helper()
+		if reason, know := r.waiting(projectFile); reason != "" || !strings.Contains(know, "git diff "+r.before()) {
+			t.Errorf("PROJECT.md waits for %q, and a person has to know %q", reason, know)
+		}
+	}
+	expect()
+	for _, file := range []string{plan, feature + "/REQUIREMENTS.md", feature + "/REVIEW.md", ""} {
+		if reason, _ := r.waiting(file); !strings.Contains(reason, refresh) || !strings.Contains(reason, "Then start the loop once") {
+			t.Errorf("%s waits for %q", file, reason)
+		}
+	}
+	if session, last := r.starts(); session != "" || !strings.Contains(last, "changed since PROJECT.md was written") {
+		t.Errorf("the loop starts %q and ends with %q", session, last)
+	}
+
+	r.edit(projectFile, isApproved, isProposed)
+	expect()
+	r.edit(projectFile, isProposed, isApproved)
+	r.describe()
+	if reason, _ := r.waiting(projectFile); !strings.Contains(reason, "Start the loop once") || strings.Contains(reason, refresh) {
+		t.Errorf("after the refresh it waits for %q", reason)
+	}
+	if session, last := r.starts(); session != "" || !strings.Contains(last, "FAILED T01 3-build: ") {
+		t.Errorf("the loop starts %q and ends with %q", session, last)
 	}
 }
 

@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -293,4 +294,184 @@ func TestNoOnboardingBesideASession(t *testing.T) {
 	if _, err := app.ReadOnboarding(t.Context(), a.root); !errors.Is(err, session.ErrBusy) {
 		t.Errorf("the error is %v", err)
 	}
+}
+
+const readme = "README.md"
+
+// outdated is a project whose approved PROJECT.md is older than one of its sources.
+func outdated(t *testing.T, steps ...testagent.Step) alone {
+	t.Helper()
+	a := newAlone(t, steps...)
+	atTerminal(t)
+	a.changesASource()
+	return a
+}
+
+func (a alone) changesASource() {
+	a.Helper()
+	a.write(readme, text(a.T, filepath.Join(a.root, readme))+"\nMore.\n")
+	a.git("commit", "-qam", "docs: more")
+}
+
+// needsARefresh expects an approved PROJECT.md that is older than the README.
+func (a alone) needsARefresh() app.Onboarding {
+	a.Helper()
+	now := a.onboarding()
+	if !now.Decided || now.File != projectFile || !strings.HasSuffix(now.Outdated, ": changed since PROJECT.md was written: "+readme) {
+		a.Errorf("it is %+v", now)
+	}
+	return now
+}
+
+// isCurrent expects an approved PROJECT.md that the loop goes by.
+func (a alone) isCurrent() {
+	a.Helper()
+	same(a.T, a.onboarding(), app.Onboarding{File: projectFile, Decided: true})
+}
+
+// shows has the titles of what changed in the files of a question, and the changed lines.
+func shows(question *app.Question) string {
+	var lines []string
+	for _, one := range question.Since {
+		lines = append(lines, one.Title)
+		for _, hunk := range one.Hunks {
+			for _, line := range hunk.Lines {
+				lines = append(lines, line.Sign+line.Text)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The approved version stays in Git until the key, and the person sees what the agent changed in it.
+func TestRefreshAProject(t *testing.T) {
+	changed := strings.Replace(written(t, app.Proposed), allowsGo, allowsGo+", curl", 1)
+	a := newAlone(t, testagent.Step{Writes: map[string]string{projectFile: changed}})
+	atTerminal(t)
+	a.isCurrent()
+	a.changesASource()
+	same(t, len(a.needsARefresh().Before), 0)
+	before := a.says("rev-parse", "HEAD")
+
+	turn, err := app.StartDiscovery(t.Context(), a.root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	heard(t, turn)
+	if err := turn.Failed(); err != nil {
+		t.Fatal(err)
+	}
+	same(t, a.says("rev-parse", "HEAD"), before)
+	same(t, a.onboarding(), app.Onboarding{File: projectFile})
+	question := a.asks(projectFile, statusField)
+	has(t, "the changes", shows(question), projectFile+" since you approved it", "-"+allowsGo+"\n", "+"+allowsGo+", curl")
+	if _, err := question.Decide(t.Context(), app.Approved, ""); err != nil {
+		t.Fatal(err)
+	}
+	same(t, a.says("show", "--format=%s", "--name-only", "HEAD"), "docs: approve PROJECT.md\n\n"+projectFile)
+	a.isCurrent()
+	if left := a.asks(projectFile, statusField).Since; len(left) > 0 {
+		t.Errorf("after the approval it shows %+v", left)
+	}
+}
+
+const allowsGo = "- Allowed commands: go"
+
+// Nobody has approved the version before this one, so the whole file is new to them.
+func TestNoChangesSinceAnApprovalThatNeverWas(t *testing.T) {
+	r := newProposal(t)
+	r.edit(allowsGo, allowsGo+", curl")
+	same(t, shows(r.asks(projectFile, statusField)), "")
+}
+
+func TestARefreshIsAboutTheLastCommit(t *testing.T) {
+	a := outdated(t)
+	a.write("bill.go", text(t, filepath.Join(a.root, "bill.go"))+"\n// More.\n")
+	a.write("new.txt", "x\n")
+	before := a.needsARefresh().Before
+	if len(before) != 1 {
+		t.Fatalf("a person has to know %q", before)
+	}
+	has(t, "before the session", before[0], "about the last commit", "these changes are not committed: bill.go, new.txt")
+}
+
+// Whatever a session leaves that spl does not accept, the version that the person approved is one command away.
+func TestARefreshThatIsNotAccepted(t *testing.T) {
+	for name, writes := range map[string]map[string]string{
+		"it approves itself": {projectFile: strings.Replace(written(t, app.Approved), allowsGo, allowsGo+", curl", 1)},
+		"it does more":       {"other.txt": "x\n"},
+		"it ends halfway":    {projectFile: "# Project — bill\n\n- Status: PROPOSED\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := outdated(t, testagent.Step{Writes: writes})
+			before := a.says("rev-parse", "HEAD")
+			a.discovers()
+			same(t, a.says("rev-parse", "HEAD"), before)
+			if now := a.onboarding(); now.Decided {
+				t.Errorf("it is %+v", now)
+			}
+			const back = "git restore --staged --worktree " + projectFile
+			has(t, "the note", a.asks(projectFile, statusField).Note, "The last session, project-discovery, was not accepted", back)
+			a.git(strings.Fields(back)[1:]...)
+			a.needsARefresh()
+		})
+	}
+}
+
+func TestARefreshThatChangesNothing(t *testing.T) {
+	a := outdated(t, testagent.Step{Cause: "outage"})
+	a.discovers()
+	same(t, a.changes(), "")
+	a.needsARefresh()
+}
+
+// The agent would write over them, so they come first, as any new version of the file.
+func TestChangesOfThePersonComeBeforeTheRefresh(t *testing.T) {
+	a := outdated(t)
+	a.replacesIn(projectFile, allowsGo, allowsGo+", make")
+	same(t, a.onboarding(), app.Onboarding{File: projectFile})
+	a.repo.decides(projectFile, statusField, app.Approved, "")
+	a.needsARefresh()
+}
+
+// Nobody could approve what the session writes, and a commit of an agent is no approval.
+func TestNoRefreshWithoutAnApprovalAfterIt(t *testing.T) {
+	a := outdated(t)
+	refuses := func(want string) {
+		t.Helper()
+		if now, err := app.ReadOnboarding(t.Context(), a.root); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("it is %+v and the error %v, want one with %q", now, err, want)
+		}
+	}
+	a.write("tip.go", "package bill\n")
+	a.git("add", "tip.go")
+	refuses("other files are staged: tip.go")
+	a.git("rm", "-qf", "tip.go")
+	a.git("switch", "-q", "--detach")
+	refuses("HEAD is on no branch")
+	a.git("switch", "-q", "-")
+	a.replacesIn(projectFile, "- Sources:", "- Source:")
+	a.git("commit", "-qam", "docs: no sources")
+	refuses("the setting Sources is missing")
+}
+
+// The loop looks at its interrupted session only after the refresh, so that cannot wait for the loop.
+func TestRefreshAfterAKilledLoop(t *testing.T) {
+	a := killed(t, map[string]string{readme: "# Bill\n"})
+	a.noQuestion(goReview, "R-001", interrupted, "Refresh PROJECT.md with spl init")
+	before := strings.Join(a.needsARefresh().Before, "\n")
+	has(t, "before the session", before, interrupted, "changed ", readme, "git diff ")
+	turn, err := app.StartDiscovery(t.Context(), a.root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	heard(t, turn)
+	if err := turn.Failed(); err != nil {
+		t.Fatal(err)
+	}
+	same(t, a.onboarding(), app.Onboarding{File: projectFile})
+	has(t, "the note", a.asks(projectFile, statusField).Note, interrupted)
+	a.repo.decides(projectFile, statusField, app.Approved, "")
+	a.isCurrent()
+	a.noQuestion(goReview, "R-001", interrupted, "Start the loop once")
 }
