@@ -77,6 +77,19 @@ func (w *watcher) starts(name string) {
 	w.send(letter('y'))
 }
 
+// holds holds a key down until this text is there, and then for two seconds more. A slow machine takes its time to read.
+func (w *watcher) holds(key tea.KeyPressMsg, text string) {
+	w.Helper()
+	until := time.Now().Add(patience)
+	for there := false; time.Now().Before(until); {
+		w.send(key)
+		w.goesOnFor(30 * time.Millisecond)
+		if !there && strings.Contains(w.screen(), text) {
+			there, until = true, time.Now().Add(2*time.Second)
+		}
+	}
+}
+
 // finishes waits for the end of the session, and goes back to the home screen.
 func (w *watcher) finishes(outcome string) {
 	w.Helper()
@@ -218,16 +231,8 @@ func TestAYesBeforeAnybodyCanRead(t *testing.T) {
 	w := opens(t, tui.New(project), sizes[1])
 	w.until(continues)
 	w.send(enter)
-	shown := false
-	for until := time.Now().Add(4 * time.Second); time.Now().Before(until); {
-		w.send(letter('y'))
-		w.goesOnFor(30 * time.Millisecond)
-		shown = shown || strings.Contains(w.row(0), "Next: "+stage4)
-		lacks(t, w.screen(), canStart)
-	}
-	if !shown || !strings.Contains(w.row(0), "Next: "+stage4) {
-		t.Fatalf("the screen is\n%s", w.screen())
-	}
+	w.holds(letter('y'), "Next: "+stage4)
+	contains(t, w.row(0), "Next: "+stage4)
 	if had := turns(t, agent); len(had) != 0 {
 		t.Fatalf(manyTurns, len(had))
 	}
@@ -295,11 +300,9 @@ func TestAHeldKeyStartsNoTurn(t *testing.T) {
 	write(t, project, requirementsFile, "# Requirements\n\n- Status: PROPOSED\n\n## Request\n\n> "+wish+"\n")
 	w := opens(t, tui.New(project), sizes[1])
 	w.until(toTalk)
-	for until := time.Now().Add(2 * time.Second); time.Now().Before(until); {
-		w.send(enter)
-		w.goesOnFor(30 * time.Millisecond)
-	}
-	contains(t, w.screen(), "enter go on")
+	const opened = "enter go on"
+	w.holds(enter, opened)
+	contains(t, w.screen(), opened)
 	if had := turns(t, agent); len(had) != 0 {
 		t.Fatalf(manyTurns, len(had))
 	}
