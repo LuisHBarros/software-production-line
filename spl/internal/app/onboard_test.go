@@ -394,6 +394,11 @@ func TestNoChangesSinceAnApprovalThatNeverWas(t *testing.T) {
 	r := newProposal(t)
 	r.edit(allowsGo, allowsGo+", curl")
 	same(t, shows(r.asks(projectFile, statusField)), "")
+
+	// An approved plan gets a new version in a conversation, and never in a refresh.
+	a := newAlone(t)
+	a.replacesIn(goPlan, "# ", "# The ")
+	same(t, shows(a.asks(goPlan, statusField)), "")
 }
 
 func TestARefreshIsAboutTheLastCommit(t *testing.T) {
@@ -435,6 +440,9 @@ func TestARefreshThatChangesNothing(t *testing.T) {
 	a.discovers()
 	same(t, a.changes(), "")
 	a.needsARefresh()
+	if note := a.asks(projectFile, statusField).Note; !strings.Contains(note, "was not accepted") || strings.Contains(note, "git restore") {
+		t.Errorf("the note is %q", note)
+	}
 }
 
 // The agent would write over them, so they come first, as any new version of the file.
@@ -477,7 +485,11 @@ func TestRefreshAfterAKilledLoop(t *testing.T) {
 	a.hasDefault("first")
 	a.refreshes()
 	same(t, a.onboarding(), app.Onboarding{File: projectFile})
-	has(t, "the note", a.asks(projectFile, statusField).Note, interrupted)
+	question := a.asks(projectFile, statusField)
+	has(t, "the note", question.Note, interrupted)
+	if len(question.Since) != 1 || question.Since[0].Title != projectFile+" since T01 3-build began" {
+		t.Errorf("it shows\n%s", shows(question))
+	}
 	a.repo.decides(projectFile, statusField, app.Approved, "")
 	a.isCurrent()
 	a.noQuestion(goReview, "R-001", interrupted, "Start the loop once")

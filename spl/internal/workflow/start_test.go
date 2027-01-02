@@ -93,21 +93,22 @@ func TestTheScriptsThatAreNotInGit(t *testing.T) {
 
 // It is the same that the loop asks for before its first session.
 func TestAnOutdatedProject(t *testing.T) {
-	const changed = "changed since PROJECT.md was written: "
+	const source, other = "README.md", "# New\n"
+	const changed = "changed since PROJECT.md was written: " + source
 	for name, test := range map[string]struct {
 		prepare func(r repo)
 		want    string // a part of the reason, or empty
 	}{
 		"as it was written":              {func(repo) {}, ""},
 		"another file":                   {func(r repo) { r.write("other.txt", "x"); r.save("") }, ""},
-		"a source":                       {func(r repo) { r.write("README.md", "# New\n"); r.save("") }, changed + "README.md"},
-		"a source that is gone":          {func(r repo) { r.remove("README.md"); r.save("") }, changed + "README.md"},
-		"a source that is not committed": {func(r repo) { r.write("README.md", "# New\n") }, ""},
+		"a source":                       {func(r repo) { r.write(source, other); r.save("") }, changed},
+		"a source that is gone":          {func(r repo) { r.remove(source); r.save("") }, changed},
+		"a source that is not committed": {func(r repo) { r.write(source, other) }, ""},
 		"a source that is as before": {func(r repo) {
-			before := r.read("README.md")
-			r.write("README.md", "# New\n")
+			before := r.read(source)
+			r.write(source, other)
 			r.save("")
-			r.write("README.md", before)
+			r.write(source, before)
 			r.save("")
 		}, ""},
 		"an unknown commit": {func(r repo) {
