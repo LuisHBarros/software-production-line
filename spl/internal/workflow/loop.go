@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
+	"github.com/LuisHBarros/software-production-line/spl/internal/project"
 )
 
 // This file reads what the loop left, by the rules of scripts/loop/recovery.sh.
@@ -101,31 +102,100 @@ func (f *facts) stopped(next NextAction, loop bool, add adder) {
 	file := f.shown(f.git.Session)
 	switch {
 	case ended == "":
-		if !loop {
-			add(Stopped, file+interrupted(recorded))
+		if !loop && f.isApproved() {
+			add(Stopped, file+interrupted(recorded)+f.startOnce())
 		}
-	case recorded["branch"] != f.git.Branch:
+	case recorded["branch"] != f.git.Branch && !f.someoneSince(ended):
 		add(Stopped, file+beganElsewhere(recorded))
 	case f.rejected(task, recorded, add):
 	case f.untagged(task, recorded):
 		add(Stopped, file+": the loop does not accept the tests of "+task+", because a commit of its session does "+
 			`not have the trailer "`+task+` test". A commit on top does not change that: revert the commits of the task`)
 	case f.waits(recorded):
-		add(Stopped, file+notAccepted(recorded))
+		add(Stopped, file+f.notAccepted(recorded))
+	}
+}
+
+// waitsFor adds the blocker of a decision, which is a commit on top whatever it is about.
+func (f *facts) waitsFor(add adder) {
+	if reason, _ := f.sessions(); reason != "" {
+		add(Stopped, reason)
 	}
 }
 
 func interrupted(recorded map[string]string) string {
-	return ": " + recorded["task"] + " " + recorded["stage"] + " was interrupted, and nobody checked it. Start the loop once before you commit"
+	return ": " + recorded["task"] + " " + recorded["stage"] + " was interrupted, and nobody checked it. "
+}
+
+const sayItIsSeen = "git commit --allow-empty -m seen"
+
+// checkedLater is for a loop that was killed and that cannot start before a decision. A commit does no harm then: the loop
+// judges it with those of the session, and does not take it for the look.
+const checkedLater = "The loop checks it when it starts again, and your commits since then with it. " +
+	"If it names only what you did yourself, commit on top: " + sayItIsSeen
+
+// startOnce is how the loop gets to look at a session that was interrupted.
+func (f *facts) startOnce() string {
+	if f.isOutdated() {
+		return "Refresh PROJECT.md with project-discovery, because one of its sources changed. Then start the loop once before you commit anything else"
+	}
+	changed, err := f.repository.Uncommitted()
+	f.keep(err)
+	if len(changed) > 0 {
+		return "Start the loop once before you commit. It does not start with changes that are not committed, so put them away until then: git stash"
+	}
+	return "Start the loop once before you commit"
 }
 
 func beganElsewhere(recorded map[string]string) string {
-	return ": the session of " + recorded["task"] + " " + recorded["stage"] + " began on the branch " + recorded["branch"] + ". Go back to it"
+	return ": the session of " + recorded["task"] + " " + recorded["stage"] + " began on the branch " + recorded["branch"] +
+		". Go back to it, or commit on top to go on here"
 }
 
-func notAccepted(recorded map[string]string) string {
+func (f *facts) notAccepted(recorded map[string]string) string {
+	next := "start the loop again or commit on top"
+	if !f.isApproved() || f.isOutdated() {
+		next = "commit on top: " + sayItIsSeen
+	}
 	return ": the loop stopped at " + recorded["task"] + " " + recorded["stage"] + " and did not accept it. " +
-		"Look at what the session did, then start the loop again or commit on top"
+		"Look at what the session did, then " + next
+}
+
+// isApproved says if the loop for the feature finds the approvals that it asks for before it looks at its last session:
+// require_approved_artifacts in scripts/loop/start.sh. Only a person gives them.
+func (f *facts) isApproved() bool {
+	loop := f.ofTheProject()
+	if loop == nil {
+		return false
+	}
+	plan, err := os.ReadFile(filepath.Join(f.repository.Root, f.name("PLAN.md")))
+	if err != nil {
+		return false // the directory has another name, or there is no plan any more
+	}
+	status, _ := project.SettingIn(string(plan), theStatus)
+	return status == approved && loop.setting(theStatus).Text == approved
+}
+
+// isOutdated says if the loop does not start because of a source of PROJECT.md.
+func (f *facts) isOutdated() (outdated bool) {
+	if loop := f.ofTheProject(); loop != nil {
+		loop.sources(func(BlockerKind, string) { outdated = true })
+		f.keep(loop.err)
+	}
+	return outdated
+}
+
+// ofTheProject has PROJECT.md as it is now, and is nil if nobody can read it.
+func (f *facts) ofTheProject() *facts {
+	found, err := project.Find(f.repository.Root)
+	if err != nil {
+		return nil
+	}
+	loop, err := (&Service{Root: f.repository.Root}).facts(found)
+	if err != nil {
+		return nil
+	}
+	return loop
 }
 
 // waits says if nobody has looked at a session that ended: person_committed_since.
@@ -140,19 +210,25 @@ func (f *facts) waits(recorded map[string]string) bool {
 
 // nobodySince says if HEAD has this commit, and no commit of a person on top.
 func (f *facts) nobodySince(ended string) bool {
+	contains, looked := f.since(ended)
+	return contains && !looked // or a person took commits away or changed them
+}
+
+// someoneSince says if HEAD has this commit, and one of a person on top.
+func (f *facts) someoneSince(ended string) bool {
+	contains, looked := f.since(ended)
+	return contains && looked
+}
+
+func (f *facts) since(ended string) (contains, looked bool) {
 	contains, err := f.repository.Contains(ended)
 	f.keep(err)
 	if !contains || !f.ok() {
-		return false // a person took commits away or changed them
+		return false, false
 	}
 	since, err := f.repository.Since(ended)
 	f.keep(err)
-	for _, commit := range since {
-		if commit.Trailer == "" || f.own(commit.Commit) {
-			return false
-		}
-	}
-	return true
+	return f.ok(), slices.ContainsFunc(since, func(commit gitx.Entry) bool { return commit.Trailer == "" || f.own(commit.Commit) })
 }
 
 // rejected adds a blocker if the last verdict says that the red of the task is not valid, and the
@@ -283,8 +359,16 @@ func (f *facts) shown(path string) string {
 // Waiting says which session of the loop waits until a person has looked at what it left, and is empty if none does. Any
 // commit on top tells the loop that somebody has. So spl makes none before that, about no feature and on no branch that has
 // the commits of the session. While a loop runs, its session is one of these too.
-func (s *Service) Waiting() (string, error) {
+//
+// If the loop was killed and wants an approval before it looks, nobody can look first. Then nothing waits, and know is what
+// the person has to know.
+func (s *Service) Waiting() (reason, know string, err error) {
 	f := &facts{repository: gitx.Repository{Root: s.Root}}
+	reason, know = f.sessions()
+	return reason, know, f.err
+}
+
+func (f *facts) sessions() (reason, know string) {
 	files, err := f.repository.SessionFiles()
 	f.keep(err)
 	branch, _, err := f.repository.Head()
@@ -295,28 +379,38 @@ func (s *Service) Waiting() (string, error) {
 		}
 		recorded, err := gitx.Recorded(file)
 		f.keep(err)
-		f.feature = recorded["feature"]
-		if reason := f.waiting(recorded, branch); reason != "" {
-			return f.shown(file) + reason, f.err
+		of := &facts{repository: f.repository, feature: recorded["feature"], err: f.err}
+		waits, text := of.waiting(recorded, branch)
+		f.keep(of.err)
+		switch {
+		case waits:
+			return f.shown(file) + text, ""
+		case text != "":
+			know = f.shown(file) + text
 		}
 	}
-	return "", f.err
+	return "", know
 }
 
-// waiting says why a commit on this branch has to wait for a look at the session, or is empty.
-func (f *facts) waiting(recorded map[string]string, branch string) string {
+// waiting says if a commit on this branch has to wait for a look at the session, and why. If it does not wait, the text is
+// what a person has to know.
+func (f *facts) waiting(recorded map[string]string, branch string) (waits bool, text string) {
 	switch {
 	case recorded["task"] == "": // the loop has just removed it
 	case recorded["ended"] == "":
-		if recorded["branch"] == branch {
-			return interrupted(recorded)
+		switch {
+		case recorded["branch"] != branch:
+		case f.isApproved():
+			return true, interrupted(recorded) + f.startOnce()
+		default:
+			return false, interrupted(recorded) + checkedLater
 		}
 	case recorded["branch"] != branch && recorded["ended_on"] == branch:
 		if f.nobodySince(recorded["ended"]) {
-			return beganElsewhere(recorded)
+			return true, beganElsewhere(recorded)
 		}
 	case f.waits(recorded):
-		return notAccepted(recorded)
+		return true, f.notAccepted(recorded)
 	}
-	return ""
+	return false, ""
 }

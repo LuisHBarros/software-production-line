@@ -131,9 +131,10 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if err != nil {
 		return nil, err
 	}
+	know := ""
 	locked, err := gitx.Repository{Root: root}.Locked()
 	if err == nil && !locked {
-		err = nothingWaits(root)
+		know, err = nothingWaits(root)
 	}
 	if err != nil {
 		return nil, err
@@ -145,17 +146,18 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if locked { // a person can read the question, and the key waits for the end of the session
 		return q, nil
 	}
+	q.notes(know)
 	return q, q.aboutTheLastSession(ctx, unknown)
 }
 
 // nothingWaits is an error while the loop waits for a person to look at a session, because a decision is a commit on top,
-// and the loop would take that for the look.
-func nothingWaits(root string) error {
-	reason, err := (&workflow.Service{Root: root}).Waiting()
+// and the loop would take that for the look. It returns what the person has to know of a session that cannot be looked at.
+func nothingWaits(root string) (know string, err error) {
+	reason, know, err := (&workflow.Service{Root: root}).Waiting()
 	if err == nil && reason != "" {
 		err = errors.New(reason)
 	}
-	return err
+	return know, err
 }
 
 // aboutTheLastSession adds to the note what a person has to know of the session that can have written the file. What spl
@@ -171,10 +173,15 @@ func (q *Question) aboutTheLastSession(ctx context.Context, unknown string) erro
 			said = noLastStage(err)
 		}
 	}
+	q.notes(said)
+	return nil
+}
+
+// notes puts this before the rest of the note.
+func (q *Question) notes(said string) {
 	if said != "" {
 		q.Note = strings.TrimSpace(strings.TrimSuffix(Visible(said), ".") + ". " + q.Note)
 	}
-	return nil
 }
 
 func (q *Question) read(file string) error {
@@ -483,7 +490,7 @@ func takesADecision(repository gitx.Repository, names []string, belongs func(fil
 		return fmt.Errorf("other files are staged: %s. Commit them, or take them back with git restore --staged",
 			strings.Join(staged, ", "))
 	}
-	if err := nothingWaits(repository.Root); err != nil {
+	if _, err := nothingWaits(repository.Root); err != nil {
 		return err
 	}
 	return repository.CanCommit(names)

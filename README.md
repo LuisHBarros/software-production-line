@@ -519,6 +519,11 @@ branch. It also refuses in two cases in which an agent can have decided somethin
   have. So look at the commits of that session first. Then start the loop again, take them back, or say that you have seen
   them: `git commit --allow-empty -m seen`.
 
+If the loop was killed in the middle of a session, only the loop can look at that first, and a commit on top does not help.
+So start it once before you decide. If it cannot start because `PLAN.md` or `PROJECT.md` is not approved, you can decide, and
+a note above the file says what happened. At its next start the loop checks your commits together with those of the session,
+and can stop because of them. If it names only what you did, a commit on top is enough then.
+
 If the last session outside the loop was not accepted, or `spl` was killed while it ran, a note above the file says so, because
 that session can have written the file. If somebody saves a file at the last moment, that edit is not in the commit and stays on the disk as a change.
 

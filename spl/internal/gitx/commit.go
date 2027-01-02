@@ -376,6 +376,15 @@ func (r Repository) Staged() ([]string, error) {
 	return git.paths("diff", "--cached", "--name-only", noRenames, "--ignore-submodules=none", "-z"), git.err
 }
 
+// Uncommitted has the tracked files that are not as in HEAD.
+func (r Repository) Uncommitted() ([]string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	return git.changed(), git.err
+}
+
 // Loose has the files that are not as in HEAD, the changed ones first and then the new ones that Git does not ignore.
 func (r Repository) Loose() ([]string, error) {
 	git, err := r.reader()
