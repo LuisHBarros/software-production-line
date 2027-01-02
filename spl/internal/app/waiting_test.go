@@ -143,3 +143,63 @@ func TestContinueNamesWhatASessionDoesNotSee(t *testing.T) {
 	}
 	same(t, len(a.nextIs("5-fix-planning", "5-fix-planning: first (stage 5-fix-planning), the tool decides, the tool decides").Warnings), 0)
 }
+
+// Stage 7 reads the code of the fixes.
+func TestAVerificationDoesNotSeeWhatIsNotCommitted(t *testing.T) {
+	a := goingOn(t)
+	a.write(goTasks, strings.ReplaceAll(text(t, filepath.Join(a.root, goTasks)), "- [ ]", "- [x]"))
+	a.git("commit", "-qam", "the fixes are done")
+	same(t, strings.Join(a.plans().Warnings, "\n"), "")
+	a.write("bill.go", text(t, filepath.Join(a.root, "bill.go"))+"\n// More.\n")
+	same(t, a.plans().Status.Next.Stage, workflow.Verification)
+	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), "these changes are not committed: bill.go")
+}
+
+// The loop wants the approval before it looks at the session that was interrupted, so the decision cannot wait for that.
+func TestADecisionThatAKilledLoopNeeds(t *testing.T) {
+	a := goingOn(t, testagent.Step{Stage: workflow.Test}, testagent.Step{Stage: workflow.Build, Commits: true})
+	if code, _, err := app.RunLoop(a.root, []string{"--agent", "first", goTips, "1"}, "", nil, nil, nil); err != nil || code == 0 {
+		t.Fatalf("the loop ends with %d, %v", code, err)
+	}
+	a.forgetsTheEnd()
+	const interrupted = "T01 3-build was interrupted, and nobody checked it"
+	a.noQuestion(goReview, "R-001", interrupted, "Start the loop once")
+
+	a.replacesIn(goPlan, isApproved, isProposed)
+	same(t, len(a.nextIs("decide").Status.Next.Blockers), 0)
+	has(t, "the note", a.asks(goPlan, statusField).Note, interrupted, "commit on top")
+	a.replacesIn(projectFile, isApproved, isProposed)
+	same(t, len(a.nextIs("decide").Status.Next.Blockers), 0)
+	same(t, a.onboarding(), app.Onboarding{File: projectFile})
+	question := a.asks(projectFile, statusField)
+	has(t, "the note", question.Note, interrupted, "commit on top")
+	same(t, strings.Count(question.Note, ".."), 0)
+	a.replacesIn(projectFile, "# ", "# The ") // so that there is something to commit
+	a.repo.decides(projectFile, statusField, app.Approved, "")
+	a.replacesIn(goPlan, "# ", "# The ")
+	a.repo.decides(goPlan, statusField, app.Approved, "")
+	a.noQuestion(goReview, "R-001", interrupted, "Start the loop once")
+}
+
+// forgetsTheEnd makes the last session of the loop one that had none, because the loop was killed.
+func (a alone) forgetsTheEnd() {
+	a.Helper()
+	files, err := filepath.Glob(filepath.Join(a.root, ".git", "production-line.*"))
+	if err != nil {
+		a.Fatal(err)
+	}
+	for _, file := range files {
+		if filepath.Ext(file) == ".lock" {
+			continue
+		}
+		values := strings.Split(text(a.T, file), "\x00")
+		for i, value := range values {
+			if strings.HasPrefix(value, "ended=") {
+				values[i] = "ended="
+			}
+		}
+		if err := os.WriteFile(file, []byte(strings.Join(values, "\x00")), 0o600); err != nil {
+			a.Fatal(err)
+		}
+	}
+}

@@ -73,6 +73,19 @@ func (r repo) describe() {
 	}
 }
 
+// The lines with the status of a file.
+const (
+	isApproved = "- Status: APPROVED"
+	isProposed = "- Status: PROPOSED"
+	isRejected = "- Status: REJECTED"
+)
+
+// empty makes a commit that changes nothing.
+func (r repo) empty(message string) {
+	r.Helper()
+	r.git("commit", "-q", "--allow-empty", "-m", message)
+}
+
 // ralph runs the real loop. The agent is this piece of Bash, which can kill the loop and commit.
 // It returns the last line that the loop prints.
 func (r repo) ralph(agent string) string {
@@ -354,6 +367,7 @@ func TestNextWaitsForALoopThatRuns(t *testing.T) {
 	for name, prepare := range map[string]func(r *repo){
 		"an open task": func(r *repo) {},
 		"a decision":   func(r *repo) { r.tasksDone(); r.decide("PENDING") },
+		"the project":  func(r *repo) { r.edit(projectFile, isApproved, isProposed) },
 		"another worktree": func(r *repo) {
 			other := filepath.Join(r.TempDir(), "worktree")
 			r.git("worktree", "add", "-q", "-b", "other", other)
@@ -430,7 +444,7 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 		"another feature went on": {
 			func(r repo) {
 				r.ralph(stage2 + `echo >>gate.txt; commit build`)
-				r.git("commit", "-q", "--allow-empty", "-m", "x\n\nProduction-Line: other/T01 test")
+				r.empty("x\n\nProduction-Line: other/T01 test")
 			},
 			"STATE" + strings.Replace(stopped, "%s", "3-build", 1), true},
 		"a person took the commits away": {prepare: func(r repo) {
@@ -443,7 +457,8 @@ func TestNextKnowsWhatTheLoopWaitsFor(t *testing.T) {
 			"STATE" + strings.Replace(stopped, "%s", "3-build", 1), false},
 		"a session that left the branch": {
 			func(r repo) { r.ralph(`git switch -qc other`) },
-			"STATE: the session of T01 2-test began on the branch feature/x. Go back to it", true},
+			"STATE: the session of T01 2-test began on the branch feature/x. Go back to it, or commit on top to go on here", true},
+		"a session that left the branch, and a commit on top": {prepare: func(r repo) { r.ralph(`git switch -qc other`); r.save("") }},
 		"a rejected test": {
 			func(r repo) { r.ralph(badTest) },
 			evidence("T01") + strings.Replace(rejected, "%s", "T01", 1), true},
@@ -558,7 +573,7 @@ func TestNextFollowsTheRevertsOfRejectedTests(t *testing.T) {
 			r.git("switch", "-q", branch)
 			r.git("merge", "-q", "--no-ff", "-m", "merge", "side")
 		}, func(r repo) {
-			r.git("commit", "-q", "--allow-empty", "-m", "This reverts commit "+r.git("rev-parse", "HEAD^")+".")
+			r.empty("This reverts commit " + r.git("rev-parse", "HEAD^") + ".")
 		}},
 	} {
 		r := newRepo(t)
@@ -674,6 +689,28 @@ func TestNextLetsTheLoopLookAtAKilledSession(t *testing.T) {
 	r.expectBlockers(r.next().Blockers)
 }
 
+// A stage outside the loop goes by what the session committed, so it waits also if the loop needs something else first.
+func TestNextWaitsForTheLoopAfterAChangedSource(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.withoutFixes()
+	r.describe()
+	r.ralph(changesASource)
+	r.expectBlockers(r.next().Blockers, workflow.Blocker{Kind: workflow.Stopped, Reason: r.stateFile() +
+		": T01 3-build was interrupted, and nobody checked it. Refresh PROJECT.md with project-discovery, because one of its sources changed. " +
+		"Then start the loop once before you commit anything else"})
+}
+
+// waiting is what Waiting says.
+func (r repo) waiting() (reason, know string) {
+	r.Helper()
+	reason, know, err := (&workflow.Service{Root: r.root}).Waiting()
+	if err != nil {
+		r.Fatal(err)
+	}
+	return reason, know
+}
+
 // A decision is a commit on top, and that tells the loop that a person has looked at the session. So it waits as long as
 // the loop does, whatever feature or file it is about.
 func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
@@ -693,7 +730,7 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 		"a commit on top":            {func(r repo) { r.ralph(gate); r.save("") }, ""},
 		"another feature on top": {func(r repo) {
 			r.ralph(gate)
-			r.git("commit", "-q", "--allow-empty", "-m", "x\n\nProduction-Line: other/T01 test")
+			r.empty("x\n\nProduction-Line: other/T01 test")
 		}, stopped},
 		"the trailer of this feature on top, which a person copied": {func(r repo) { r.ralph(gate); r.save("T01 build") }, ""},
 		"the commits are gone": {func(r repo) {
@@ -711,6 +748,8 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 		"another branch with a commit on top":    {func(r repo) { r.ralph(`git switch -qc other`); r.save("") }, ""},
 		"a loop that was killed":                 {func(r repo) { r.ralph(goodTest + `kill_loop`) }, "T01 2-test was interrupted, and nobody checked it. Start the loop once"},
 		"a killed loop on another branch":        {func(r repo) { r.ralph(goodTest + `kill_loop`); r.git("switch", "-qc", "elsewhere", "HEAD^") }, ""},
+		"a killed loop that left a change":       {func(r repo) { r.ralph(goodTest + `echo >>gate.txt; kill_loop`) }, "so put them away until then: git stash"},
+		"a killed loop that changed a source":    {func(r repo) { r.ralph(changesASource) }, "Refresh PROJECT.md with project-discovery"},
 		"tests that are rejected":                {func(r repo) { r.ralph(badTest) }, "the loop stopped at T01 2-test"},
 		"rejected tests with a commit on top":    {func(r repo) { r.ralph(badTest); r.save("") }, ""},
 		"no PROJECT.md any more, which is worse": {func(r repo) { r.ralph(stage2 + `git rm -q ` + projectFile + `; commit build`) }, stopped},
@@ -721,12 +760,12 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 			r := repo{t, r.root}
 			r.quick()
 			test.prepare(r)
-			got, err := (&workflow.Service{Root: r.root}).Waiting()
-			if err != nil {
-				t.Fatal(err)
-			}
+			got, know := r.waiting()
 			if (got == "") != (test.want == "") || !strings.Contains(got, test.want) {
 				t.Errorf("the reason is %q, want %q", got, test.want)
+			}
+			if know != "" {
+				t.Errorf("a person has to know %q", know)
 			}
 		})
 	}
@@ -750,4 +789,124 @@ func TestADecisionBesideOthersIsBlocked(t *testing.T) {
 		"(a finding without a decision is PENDING), or commit it yourself if it is yours"})
 	r.save("")
 	r.expectBlockers(r.next().Blockers)
+}
+
+// changesASource is a killed build that changes what PROJECT.md is about, and ticks its task.
+const changesASource = stage2 + `echo >src/T01; echo >>.production-line/check.sh; tick; commit build; kill_loop`
+
+// Before the loop looks at a session that was interrupted, it wants approvals. So a decision cannot wait for the loop then.
+func TestNoDecisionWaitsForALoopThatCannotStart(t *testing.T) {
+	const renamed = ".production-line/features/other"
+	interrupted := func(r repo) { r.ralph(stage2 + `echo >src/T01; commit build; kill_loop`) }
+	for name, test := range map[string]struct {
+		prepare func(r repo)
+		feature string
+		stage   string       // the next one
+		refuses string       // what the loop says before the decision
+		decide  func(r repo) // what the person does then
+	}{
+		"another plan": {func(r repo) { interrupted(r); r.edit(plan, isApproved, isProposed) }, feature, workflow.Decide,
+			"PLAN.md is not APPROVED", func(r repo) { r.edit(plan, isProposed, isApproved); r.write(plan, r.read(plan)+"\nMore.\n") }},
+		"a rejected plan": {func(r repo) { interrupted(r); r.edit(plan, isApproved, isRejected); r.save("") }, feature, workflow.Plan,
+			"PLAN.md is not APPROVED", func(r repo) { r.edit(plan, isRejected, isApproved) }},
+		"another PROJECT.md": {func(r repo) { interrupted(r); r.edit(projectFile, isApproved, isProposed) }, feature, workflow.Decide,
+			"PROJECT.md is not APPROVED", func(r repo) {
+				r.edit(projectFile, isProposed, isApproved)
+				r.write(projectFile, r.read(projectFile)+"\nMore.\n")
+			}},
+		"a changed source": {func(r repo) {
+			r.ralph(changesASource)
+			r.edit(projectFile, isApproved, isProposed)
+		}, feature, workflow.Decide, "PROJECT.md is not APPROVED", func(r repo) { r.edit(projectFile, isProposed, isApproved); r.describe() }},
+		"another name": {func(r repo) {
+			interrupted(r)
+			r.git("mv", feature, renamed)
+			r.save("")
+			r.edit(renamed+"/PLAN.md", isApproved, isProposed)
+		}, renamed, workflow.Decide, "usage: ", nil},
+	} {
+		r := newRepo(t)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := repo{t, r.root}
+			r.quick()
+			test.prepare(r)
+
+			reason, know := r.waiting()
+			if want := "was interrupted, and nobody checked it. The loop checks it"; reason != "" || !strings.Contains(know, want) {
+				t.Errorf("it waits for %q, and a person has to know %q, want %q", reason, know, want)
+			}
+			next, err := (&workflow.Service{Root: r.root}).Next(t.Context(), test.feature)
+			if err != nil || next.Stage != test.stage {
+				t.Fatalf("the next action is %+v, %v, want %s", next, err, test.stage)
+			}
+			for _, blocker := range next.Blockers {
+				if blocker.Kind == workflow.Stopped {
+					t.Errorf("the next action has the blocker %+v", blocker)
+				}
+			}
+			if session, last := r.starts(); session != "" || !strings.Contains(last, test.refuses) {
+				t.Errorf("the loop starts %q and ends with %q, want %q", session, last, test.refuses)
+			}
+			if test.decide == nil {
+				return
+			}
+			// The loop takes the commit of the decision for one of the session, and the next one for the look.
+			test.decide(r)
+			r.save("")
+			if session, last := r.starts(); session != "" || !strings.Contains(last, "FAILED T01 3-build: ") {
+				t.Errorf("the loop starts %q and ends with %q", session, last)
+			}
+			if reason, _ := r.waiting(); !strings.Contains(reason, "did not accept it") {
+				t.Errorf("nothing waits after that, but %q", reason)
+			}
+			r.empty("seen")
+			if reason, know := r.waiting(); reason+know != "" {
+				t.Errorf("it waits for %q, and a person has to know %q", reason, know)
+			}
+			if session, last := r.starts(); session == "" {
+				t.Errorf("the loop does not start, and ends with %q", last)
+			}
+		})
+	}
+}
+
+// Then the loop cannot start again either, so only a commit on top is left.
+func TestAStoppedLoopThatCannotStart(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.ralph(stage2 + `echo >>gate.txt; commit build`)
+	r.edit(plan, isApproved, isProposed)
+	want := r.stateFile() + ": the loop stopped at T01 3-build and did not accept it. " +
+		"Look at what the session did, then commit on top: git commit --allow-empty -m seen"
+	if got, _ := r.waiting(); got != want {
+		t.Errorf("the reason is\n%s, want\n%s", got, want)
+	}
+	stopped := workflow.Blocker{Kind: workflow.Stopped, Reason: want}
+	r.expectBlockers(r.next().Blockers, stopped)
+	r.edit(projectFile, isApproved, isProposed)
+	r.expectBlockers(r.next().Blockers, stopped)
+	r.empty("seen")
+	r.expectBlockers(r.next().Blockers)
+}
+
+// Every feature and branch has a file of its own, and each of them can be the one that waits.
+func TestTheLoopWaitsWithSeveralSessions(t *testing.T) {
+	r := newRepo(t)
+	r.quick()
+	r.ralph(goodTest + `kill_loop`)
+	state := r.read(r.stateFile())
+	for _, name := range []string{"0", "g"} { // one before the other file, and one after it
+		r.write(".git/production-line."+name, strings.ReplaceAll(state, "branch="+branch, "branch=gone"))
+	}
+	if reason, _ := r.waiting(); !strings.Contains(reason, "T01 2-test was interrupted") {
+		t.Errorf("the reason is %q", reason)
+	}
+	for _, file := range []string{projectFile, plan} {
+		r.edit(file, isApproved, isProposed)
+		if reason, know := r.waiting(); reason != "" || know == "" {
+			t.Errorf("%s: it waits for %q, and a person has to know %q", file, reason, know)
+		}
+		r.edit(file, isProposed, isApproved)
+	}
 }

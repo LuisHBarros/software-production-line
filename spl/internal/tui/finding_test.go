@@ -386,16 +386,19 @@ func TestTheDiffSaysWhatElseTheDecisionCommits(t *testing.T) {
 	}
 }
 
+// theirs is the commit of somebody else.
+const theirs = "docs: theirs"
+
 // Somebody else commits the review, and the file on the disk does not have that. A second key would take it back.
 func TestADecisionThatTakesACommitBack(t *testing.T) {
 	project := undecided(t)
 	p := beside(t, project, sizes[1])
 	ours := text(t, project, reviewFile)
 	replace(t, project, reviewFile, "- Severity: P3", "- Severity: P2")
-	commit(t, project, "docs: theirs")
+	commit(t, project, theirs)
 	write(t, project, reviewFile, ours)
 	p.press(letter('a'), letter('a'), letter('r'))
-	contains(t, message(t, project), "docs: theirs")
+	contains(t, message(t, project), theirs)
 	contains(t, p.screen(), "Nothing was decided", "there is another commit of it", "Also commits: R-003", "enter decide on the new version")
 	p.press(enter)
 	contains(t, p.screen(), "### R-001", "Also commits: R-003", "a approve")
@@ -409,10 +412,10 @@ func TestADecisionThatTakesAnotherOneBack(t *testing.T) {
 	p := beside(t, project, sizes[1])
 	ours := text(t, project, reviewFile)
 	replace(t, project, reviewFile, "- Decision: REJECTED", "- Decision: APPROVED")
-	commit(t, project, "docs: theirs")
+	commit(t, project, theirs)
 	write(t, project, reviewFile, ours)
 	p.press(letter('a'), enter, letter('a'))
-	contains(t, message(t, project), "docs: theirs")
+	contains(t, message(t, project), theirs)
 	contains(t, p.screen(), "R-003 is REJECTED, and the last commit does not have that")
 }
 
