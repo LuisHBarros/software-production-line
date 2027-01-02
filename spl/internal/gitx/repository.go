@@ -228,34 +228,43 @@ func (r Repository) SessionFile(branch, feature string) (string, error) {
 	return file, git.err
 }
 
-// RunningSession has the values of the state file for the session that a loop has just started in this worktree, before
-// it commits anything, and none if there is no such file. A loop that was killed can leave files for other features:
-// they count only if they fit the branch and HEAD, and of those the one that was written last.
-func (r Repository) RunningSession() (map[string]string, error) {
+// SessionFiles are the files of the loop in this worktree, each about a session that it has not accepted.
+func (r Repository) SessionFiles() ([]string, error) {
 	directory, err := r.Directory()
 	if err != nil {
 		return nil, err
 	}
+	entries, err := os.ReadDir(directory)
+	var files []string
+	for _, entry := range entries {
+		if isSessionFile(entry.Name()) {
+			files = append(files, filepath.Join(directory, entry.Name()))
+		}
+	}
+	return files, err
+}
+
+// RunningSession has the values of the state file for the session that a loop has just started in this worktree, before
+// it commits anything, and none if there is no such file. A loop that was killed can leave files for other features:
+// they count only if they fit the branch and HEAD, and of those the one that was written last.
+func (r Repository) RunningSession() (map[string]string, error) {
 	branch, head, err := r.Head()
 	if err != nil {
 		return nil, err
 	}
-	entries, err := os.ReadDir(directory)
+	files, err := r.SessionFiles()
 	if err != nil {
 		return nil, err
 	}
 	git := &reader{}
 	var last time.Time
 	var found map[string]string
-	for _, entry := range entries {
-		if !isSessionFile(entry.Name()) {
-			continue
-		}
-		info, err := entry.Info()
+	for _, file := range files {
+		info, err := os.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(last) {
 			continue // the loop can have removed it
 		}
-		session := git.recorded(filepath.Join(directory, entry.Name()))
+		session := git.recorded(file)
 		if session["feature"] != "" && session["branch"] == branch && session["before"] == head && session["ended"] == "" {
 			last, found = info.ModTime(), session
 		}

@@ -376,6 +376,16 @@ func (r Repository) Staged() ([]string, error) {
 	return git.paths("diff", "--cached", "--name-only", noRenames, "--ignore-submodules=none", "-z"), git.err
 }
 
+// Loose has the files that are not as in HEAD, the changed ones first and then the new ones that Git does not ignore.
+func (r Repository) Loose() ([]string, error) {
+	git, err := r.reader()
+	if err != nil {
+		return nil, err
+	}
+	changed := git.changed()
+	return append(changed, git.untracked()...), git.err
+}
+
 // Differ says if one of the files is not as in HEAD, also because it is new.
 func (r Repository) Differ(files []string) (bool, error) {
 	git, err := r.reader()

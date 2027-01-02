@@ -695,6 +695,7 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 			r.ralph(gate)
 			r.git("commit", "-q", "--allow-empty", "-m", "x\n\nProduction-Line: other/T01 test")
 		}, stopped},
+		"the trailer of this feature on top, which a person copied": {func(r repo) { r.ralph(gate); r.save("T01 build") }, ""},
 		"the commits are gone": {func(r repo) {
 			before := r.git("rev-parse", "HEAD")
 			r.ralph(gate)
@@ -707,6 +708,7 @@ func TestTheLoopWaitsForAPersonBeforeADecision(t *testing.T) {
 			r.git("switch", "-qc", "elsewhere", before)
 		}, ""},
 		"another branch of the session":          {func(r repo) { r.ralph(`git switch -qc other`) }, "began on the branch feature/x. Go back to it"},
+		"another branch with a commit on top":    {func(r repo) { r.ralph(`git switch -qc other`); r.save("") }, ""},
 		"a loop that was killed":                 {func(r repo) { r.ralph(goodTest + `kill_loop`) }, "T01 2-test was interrupted, and nobody checked it. Start the loop once"},
 		"a killed loop on another branch":        {func(r repo) { r.ralph(goodTest + `kill_loop`); r.git("switch", "-qc", "elsewhere", "HEAD^") }, ""},
 		"tests that are rejected":                {func(r repo) { r.ralph(badTest) }, "the loop stopped at T01 2-test"},
@@ -744,7 +746,8 @@ func TestADecisionBesideOthersIsBlocked(t *testing.T) {
 		t.Errorf("next is %+v", got)
 	}
 	r.expectBlockers(got.Blockers, workflow.Blocker{Kind: workflow.Uncommitted, Reason: review +
-		": R-001 is REJECTED, and the last commit does not have that. Set it back to PENDING, or commit it yourself if it is yours"})
+		": R-001 is REJECTED, and the last commit does not have that. Take it back in the file " +
+		"(a finding without a decision is PENDING), or commit it yourself if it is yours"})
 	r.save("")
 	r.expectBlockers(r.next().Blockers)
 }

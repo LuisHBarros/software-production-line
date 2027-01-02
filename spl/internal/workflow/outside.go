@@ -433,6 +433,32 @@ func (o *Outside) decides(name, text string) string {
 // value is a decision of a person, or the ENFORCED that stage 9 makes of one.
 type value struct{ Of, Value string }
 
+// Strays says which decisions in a file are not those of its last commit, without the one of a finding or a learning that a
+// person decides now. Nobody may commit them with that one: a session can have written them. It is empty if there are none.
+func Strays(file, committed, text, of string) string {
+	was, is := valuesIn(file, committed), valuesIn(file, text)
+	var found []string
+	for _, one := range is {
+		if one.Of != of && !slices.Contains(was, one) {
+			found = append(found, one.Of+" is "+one.Value)
+		}
+	}
+	for _, one := range was {
+		if one.Of != of && !slices.ContainsFunc(is, func(now value) bool { return now.Of == one.Of }) {
+			found = append(found, one.Of+" is not "+one.Value+" any more")
+		}
+	}
+	if len(found) == 0 {
+		return ""
+	}
+	open := "a learning without a decision is PROPOSED"
+	if path.Base(file) == reviewName {
+		open = "a finding without a decision is PENDING"
+	}
+	return fmt.Sprintf("%s: %s, and the last commit does not have that. Take it back in the file (%s), or commit it yourself if it is yours",
+		file, strings.Join(found, ", "), open)
+}
+
 func valuesIn(file, text string) []value {
 	var found []value
 	for _, one := range artifacts.Decisions(file, text) {

@@ -104,7 +104,7 @@ func (s *NextStep) look(ctx context.Context, root string) error {
 	if unknown != "" {
 		s.warns(unknown)
 	} else if said, err := lastStage(ctx, root, s.at.sha); err != nil {
-		s.warns("spl cannot say how the last session ended: " + err.Error())
+		s.warns(noLastStage(err))
 	} else if said != "" {
 		s.warns(said)
 	}
@@ -112,6 +112,9 @@ func (s *NextStep) look(ctx context.Context, root string) error {
 		if err := takesADecision(gitx.Repository{Root: root}, nil, func(string) bool { return false }); err != nil {
 			s.warns("You decide about what this session writes, and spl could not commit that now: " + err.Error())
 		}
+	}
+	if err := s.lookAtTheCode(root); err != nil {
+		return err
 	}
 	if s.Status.Feature == "" || s.Status.Next.Stage == workflow.Verification { // that one writes it again
 		return nil
@@ -122,6 +125,25 @@ func (s *NextStep) look(ctx context.Context, root string) error {
 		s.warns(report + " is not as in the last commit. spl commits no report: read it, and commit it yourself")
 	}
 	return err
+}
+
+// lookAtTheCode names what is in no commit, before a session whose report is about a commit.
+func (s *NextStep) lookAtTheCode(root string) error {
+	if !slices.Contains([]string{workflow.Review, workflow.Verification}, s.Status.Next.Stage) {
+		return nil
+	}
+	files, err := gitx.Repository{Root: root}.Loose()
+	report := s.Status.Feature + "/" + verificationName // that has a warning of its own
+	files = slices.DeleteFunc(files, func(name string) bool { return name == report })
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	s.warns("The report will be about the last commit, and these changes are not committed: " + few(files))
+	return nil
+}
+
+func noLastStage(err error) string {
+	return "spl cannot say how the last session ended: " + err.Error()
 }
 
 // lastStage says what a person has to know of the last session, if that was a stage or a turn and spl did not accept it. The

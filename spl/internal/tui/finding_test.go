@@ -403,11 +403,12 @@ func TestADecisionThatTakesACommitBack(t *testing.T) {
 	contains(t, message(t, project), "docs: approve R-001 of tips")
 }
 
-// swapped gives the first two findings the ID of each other.
+// swapped gives the first two findings the ID of each other, in a commit, so that no decision of them is a new one.
 func swapped(t *testing.T, project string) {
 	t.Helper()
 	changed := strings.NewReplacer("### R-001", "### R-002", "### R-002", "### R-001").Replace(text(t, project, reviewFile))
 	write(t, project, reviewFile, changed)
+	commit(t, project, "docs: other IDs")
 }
 
 const another = "has another finding R-001 now"
@@ -485,6 +486,7 @@ func TestTheTitleOfAFindingDoesNoHarm(t *testing.T) {
 	// So can the name of the feature.
 	other := strings.Replace(reviewFile, "tips", "ti\x1b[2Jps", 1)
 	write(t, project, other, text(t, project, reviewFile))
+	commit(t, project, "docs: another feature")
 	p = &person{t, tui.Decide(project, other, "R-001", "APPROVED"), sizes[0]}
 	p.resize(sizes[0])
 	p.run(p.app.Init())

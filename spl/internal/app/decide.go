@@ -17,6 +17,7 @@ import (
 	"github.com/LuisHBarros/software-production-line/spl/internal/artifacts"
 	"github.com/LuisHBarros/software-production-line/spl/internal/gitx"
 	"github.com/LuisHBarros/software-production-line/spl/internal/project"
+	"github.com/LuisHBarros/software-production-line/spl/internal/workflow"
 )
 
 // Question is something that a person decides, with the files that the decision commits, as they are shown for it.
@@ -130,14 +131,50 @@ func ReadQuestion(ctx context.Context, directory, file, of string) (*Question, e
 	if err != nil {
 		return nil, err
 	}
+	locked, err := gitx.Repository{Root: root}.Locked()
+	if err == nil && !locked {
+		err = nothingWaits(root)
+	}
+	if err != nil {
+		return nil, err
+	}
 	q := &Question{root: root, of: of, asked: true}
 	if err := q.read(file); err != nil {
 		return nil, err
 	}
-	if unknown != "" {
-		q.Note = strings.TrimSpace(Visible(unknown) + ". " + q.Note)
+	if locked { // a person can read the question, and the key waits for the end of the session
+		return q, nil
 	}
-	return q, nil
+	return q, q.aboutTheLastSession(ctx, unknown)
+}
+
+// nothingWaits is an error while the loop waits for a person to look at a session, because a decision is a commit on top,
+// and the loop would take that for the look.
+func nothingWaits(root string) error {
+	reason, err := (&workflow.Service{Root: root}).Waiting()
+	if err == nil && reason != "" {
+		err = errors.New(reason)
+	}
+	return err
+}
+
+// aboutTheLastSession adds to the note what a person has to know of the session that can have written the file. What spl
+// does not know about its commits is unknown.
+func (q *Question) aboutTheLastSession(ctx context.Context, unknown string) error {
+	_, head, err := gitx.Repository{Root: q.root}.Head()
+	if err != nil {
+		return err
+	}
+	said := unknown
+	if said == "" {
+		if said, err = lastStage(ctx, q.root, head); err != nil {
+			said = noLastStage(err)
+		}
+	}
+	if said != "" {
+		q.Note = strings.TrimSpace(strings.TrimSuffix(Visible(said), ".") + ". " + q.Note)
+	}
+	return nil
 }
 
 func (q *Question) read(file string) error {
@@ -445,6 +482,9 @@ func takesADecision(repository gitx.Repository, names []string, belongs func(fil
 	if staged = slices.DeleteFunc(staged, belongs); len(staged) > 0 {
 		return fmt.Errorf("other files are staged: %s. Commit them, or take them back with git restore --staged",
 			strings.Join(staged, ", "))
+	}
+	if err := nothingWaits(repository.Root); err != nil {
+		return err
 	}
 	return repository.CanCommit(names)
 }

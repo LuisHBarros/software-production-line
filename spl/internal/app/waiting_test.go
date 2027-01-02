@@ -41,7 +41,7 @@ func TestNoDecisionCommitsTheOneOfAnAgent(t *testing.T) {
 	if ending.Outcome != "FAILED" {
 		t.Fatalf(theEnding, ending)
 	}
-	has(t, "what to do", strings.Join(ending.Steps, "\n"), "remove the file")
+	has(t, "what to do", strings.Join(ending.Steps, "\n"), "or remove the file")
 
 	a.noQuestion(goReview, "R-002", "R-001 is APPROVED", "the last commit does not have that")
 	step := a.nextIs("decide")
@@ -58,13 +58,13 @@ func TestNoDecisionCommitsTheOneOfAnAgent(t *testing.T) {
 func TestNoDecisionOverASessionThatTheLoopRefused(t *testing.T) {
 	a := goingOn(t, testagent.Step{Stage: workflow.Test}, testagent.Step{Stage: workflow.Build, Commits: true,
 		Writes: map[string]string{goReview: twice(t, "APPROVED", "PENDING")}})
-	before := a.asks(goPlan, statusField)
+	before := a.asks(projectFile, statusField)
 	if code, _, err := app.RunLoop(a.root, []string{"--agent", "first", goTips, "1"}, "", nil, nil, nil); err != nil || code == 0 {
 		t.Fatalf("the loop ends with %d, %v", code, err)
 	}
 	head := a.says("rev-parse", "HEAD")
 	const stopped = "the loop stopped at T01 3-build and did not accept it"
-	if _, err := before.Decide(t.Context(), app.Rejected, "no"); err == nil || !strings.Contains(err.Error(), stopped) {
+	if _, err := before.Decide(t.Context(), app.Approved, ""); err == nil || !strings.Contains(err.Error(), stopped) {
 		t.Errorf("the key: the error is %v, want one with %q", err, stopped)
 	}
 	a.noQuestion(goReview, "R-002", stopped, "commit on top")
@@ -96,6 +96,15 @@ func TestAQuestionWhileTheLoopRuns(t *testing.T) {
 	}
 }
 
+// The session of a stage has no end yet then, but nobody has stopped spl.
+func TestAQuestionWhileAStageRuns(t *testing.T) {
+	a := goingOn(t, testagent.Step{Hangs: true}).built()
+	if _, err := a.starts(workflow.Review); err != nil {
+		t.Fatal(err)
+	}
+	same(t, a.asks(goPlan, statusField).Note, "")
+}
+
 // The file is what the person decides about, so they have to know that nobody accepted the session that wrote it.
 func TestADecisionAfterASessionThatIsNotAccepted(t *testing.T) {
 	a := goingOn(t, testagent.Step{Stage: workflow.Review, Writes: map[string]string{"other.txt": "more\n"}}).built()
@@ -119,7 +128,7 @@ func TestContinueNamesWhatASessionDoesNotSee(t *testing.T) {
 	for _, name := range []string{"one.go", "two.go", "zoo.go"} {
 		a.write(name, "package bill\n")
 	}
-	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), "not committed: bill.go, one.go, two.go and 1 more")
+	has(t, theWarning, strings.Join(a.plans().Warnings, "\n"), "these changes are not committed: bill.go, one.go, two.go and 1 more")
 	same(t, len(a.turns()), 0)
 	a.git("add", "-A")
 	a.git("commit", "-qm", "more")

@@ -443,7 +443,8 @@ func (w way) String() string {
 }
 
 // takeBackDecisions is for a session that wrote what only a person writes.
-const takeBackDecisions = "Take back what the session did to a decision of yours: git diff shows it, and git restore <file> brings the last commit back."
+const takeBackDecisions = "Take back what the session did to a decision of yours: git diff shows it, and git restore <file> brings the last commit back. " +
+	"If Git does not have the file yet, take the value back in it, or remove the file."
 
 // afterAStage has the reasons with which spl refuses what a stage without the loop left. A reason can have several of them.
 var afterAStage = []advice{

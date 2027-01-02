@@ -91,7 +91,7 @@ func (f *facts) reverted(commits []gitx.Entry) func(sha string) bool {
 func (f *facts) stopped(next NextAction, loop bool, add adder) {
 	recorded, err := gitx.Recorded(f.git.Session)
 	f.keep(err)
-	task, stage, ended := recorded["task"], recorded["stage"], recorded["ended"]
+	task, ended := recorded["task"], recorded["ended"]
 	if task == "" { // no session, but the loop judges the tests of a task each time that it starts
 		if next.Stage == Build {
 			f.rejected(next.Task, nil, add)
@@ -102,20 +102,30 @@ func (f *facts) stopped(next NextAction, loop bool, add adder) {
 	switch {
 	case ended == "":
 		if !loop {
-			add(Stopped, file+": "+task+" "+stage+" was interrupted, and nobody checked it. "+
-				"Start the loop once before you commit")
+			add(Stopped, file+interrupted(recorded))
 		}
 	case recorded["branch"] != f.git.Branch:
-		add(Stopped, file+": the session of "+task+" "+stage+" began on the branch "+recorded["branch"]+
-			". Go back to it")
+		add(Stopped, file+beganElsewhere(recorded))
 	case f.rejected(task, recorded, add):
 	case f.untagged(task, recorded):
 		add(Stopped, file+": the loop does not accept the tests of "+task+", because a commit of its session does "+
 			`not have the trailer "`+task+` test". A commit on top does not change that: revert the commits of the task`)
 	case f.waits(recorded):
-		add(Stopped, file+": the loop stopped at "+task+" "+stage+" and did not accept it. "+
-			"Look at what the session did, then start the loop again or commit on top")
+		add(Stopped, file+notAccepted(recorded))
 	}
+}
+
+func interrupted(recorded map[string]string) string {
+	return ": " + recorded["task"] + " " + recorded["stage"] + " was interrupted, and nobody checked it. Start the loop once before you commit"
+}
+
+func beganElsewhere(recorded map[string]string) string {
+	return ": the session of " + recorded["task"] + " " + recorded["stage"] + " began on the branch " + recorded["branch"] + ". Go back to it"
+}
+
+func notAccepted(recorded map[string]string) string {
+	return ": the loop stopped at " + recorded["task"] + " " + recorded["stage"] + " and did not accept it. " +
+		"Look at what the session did, then start the loop again or commit on top"
 }
 
 // waits says if nobody has looked at a session that ended: person_committed_since.
@@ -125,7 +135,11 @@ func (f *facts) waits(recorded map[string]string) bool {
 	if recorded["before"] == recorded["ended"] && !left {
 		return false
 	}
-	ended := recorded["ended"]
+	return f.nobodySince(recorded["ended"])
+}
+
+// nobodySince says if HEAD has this commit, and no commit of a person on top.
+func (f *facts) nobodySince(ended string) bool {
 	contains, err := f.repository.Contains(ended)
 	f.keep(err)
 	if !contains || !f.ok() {
@@ -266,5 +280,43 @@ func (f *facts) shown(path string) string {
 	return strings.TrimPrefix(path, root+"/")
 }
 
-// Waiting says which session of the loop waits for a person, or is empty.
-func (s *Service) Waiting() (string, error) { return "", nil }
+// Waiting says which session of the loop waits until a person has looked at what it left, and is empty if none does. Any
+// commit on top tells the loop that somebody has. So spl makes none before that, about no feature and on no branch that has
+// the commits of the session. While a loop runs, its session is one of these too.
+func (s *Service) Waiting() (string, error) {
+	f := &facts{repository: gitx.Repository{Root: s.Root}}
+	files, err := f.repository.SessionFiles()
+	f.keep(err)
+	branch, _, err := f.repository.Head()
+	f.keep(err)
+	for _, file := range files {
+		if !f.ok() {
+			break
+		}
+		recorded, err := gitx.Recorded(file)
+		f.keep(err)
+		f.feature = recorded["feature"]
+		if reason := f.waiting(recorded, branch); reason != "" {
+			return f.shown(file) + reason, f.err
+		}
+	}
+	return "", f.err
+}
+
+// waiting says why a commit on this branch has to wait for a look at the session, or is empty.
+func (f *facts) waiting(recorded map[string]string, branch string) string {
+	switch {
+	case recorded["task"] == "": // the loop has just removed it
+	case recorded["ended"] == "":
+		if recorded["branch"] == branch {
+			return interrupted(recorded)
+		}
+	case recorded["branch"] != branch && recorded["ended_on"] == branch:
+		if f.nobodySince(recorded["ended"]) {
+			return beganElsewhere(recorded)
+		}
+	case f.waits(recorded):
+		return notAccepted(recorded)
+	}
+	return ""
+}
